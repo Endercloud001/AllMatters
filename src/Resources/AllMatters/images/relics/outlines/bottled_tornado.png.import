@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://cgu3bni8ia2t5"
-path="res://.godot/imported/bottled_lightning.svg-43898a5f9ee1f0763034871dc54f110d.ctex"
+uid="uid://bgc75hy638cal"
+path="res://.godot/imported/bottled_tornado.png-ff1b43903090b7de36593e339b813962.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://AllMatters/images/relics/outlines/bottled_lightning.svg"
-dest_files=["res://.godot/imported/bottled_lightning.svg-43898a5f9ee1f0763034871dc54f110d.ctex"]
+source_file="res://AllMatters/images/relics/outlines/bottled_tornado.png"
+dest_files=["res://.godot/imported/bottled_tornado.png-ff1b43903090b7de36593e339b813962.ctex"]
 
 [params]
 
@@ -38,6 +38,3 @@ process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
 process/size_limit=0
 detect_3d/compress_to=1
-svg/scale=1.0
-editor/scale_with_editor_scale=false
-editor/convert_colors_with_editor_theme=false

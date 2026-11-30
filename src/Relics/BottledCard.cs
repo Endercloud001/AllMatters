@@ -22,7 +22,7 @@ public abstract class BottledCard : ModRelicTemplate
     public override RelicRarity Rarity => RelicRarity.Event;
     public override RelicAssetProfile AssetProfile => new(
         IconPath: $"res://AllMatters/images/relics/{IconName}.png",
-        IconOutlinePath: $"res://AllMatters/images/relics/outlines/{IconName}.svg",
+        IconOutlinePath: $"res://AllMatters/images/relics/outlines/{IconName}.png",
         BigIconPath: $"res://AllMatters/images/relics/{IconName}.png");
 
     public bool CanBind(CardModel card) => card.Type == BoundType

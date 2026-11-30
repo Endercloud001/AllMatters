@@ -13,7 +13,8 @@ internal static class EventFeedbackTests
     public static readonly (string Name, Func<Task> Test)[] Cases =
     [
         ("Event feedback card keywords appear once in bilingual descriptions and previews", Descriptions),
-        ("Event feedback relic artwork fills its icon and insect tip matches its duration", Relics),
+        ("Event feedback relic artwork follows the native inventory geometry", RelicArtworkTests.Inventory),
+        ("Event feedback insect tip matches its duration", Relics),
         ("Event feedback Alpha and Beta preview the actual generated draw-pile card", ChainPreview),
     ];
 
@@ -50,13 +51,6 @@ internal static class EventFeedbackTests
 
     private static Task Relics()
     {
-        foreach (var relic in new RelicModel[] { ModelDb.Relic<AllMatters.Relics.Omamori>(), ModelDb.Relic<AllMatters.Relics.PreservedInsect>(), ModelDb.Relic<AllMatters.Relics.Inserter>() })
-        {
-            var image = relic.Icon.GetImage();
-            var bounds = image.GetUsedRect().Size;
-            NativeEventTests.Check(Math.Max(bounds.X, bounds.Y) >= image.GetWidth() * 0.85, $"Relic artwork fills its canvas: {relic.Id}, {bounds}");
-            NativeEventTests.Check(relic.Icon.GetSize() == relic.IconOutline.GetSize(), "Icon and outline canvases align.");
-        }
         try
         {
             foreach (string language in new[] { "eng", "zhs" })

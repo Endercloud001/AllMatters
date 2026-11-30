@@ -17,7 +17,7 @@ public sealed class ChampionBelt : ModRelicTemplate
     public override RelicAssetProfile AssetProfile => new(
         IconPath: "res://AllMatters/images/relics/champion_belt.png",
         IconOutlinePath: "res://AllMatters/images/relics/outlines/champion_belt.png",
-        BigIconPath: "res://AllMatters/images/relics/champion_belt.png");
+        BigIconPath: "res://AllMatters/images/relics/big/champion_belt.png");
     protected override IEnumerable<IHoverTip> AdditionalHoverTips => [HoverTipFactory.FromPower<VulnerablePower>(), HoverTipFactory.FromPower<WeakPower>()];
 
     public override async Task AfterPowerAmountChanged(PlayerChoiceContext choiceContext, PowerModel power,

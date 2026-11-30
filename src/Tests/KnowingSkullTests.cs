@@ -551,6 +551,7 @@ internal static class KnowingSkullTests
             foreach (string language in new[] { "eng", "zhs" })
             {
                 LocManager.Instance.SetLanguage(language);
+                string summon = language == "zhs" ? "[gold]召唤[/gold]" : "[gold]Summon[/gold]";
                 foreach (var (page, spans) in new (string, string[])[]
                 {
                     ("INITIAL", ["[green]", "[jitter]", "[orange]"]), ("WEALTH", ["[gold]", "[jitter]"]),
@@ -568,13 +569,18 @@ internal static class KnowingSkullTests
                         Check(option.Title.GetFormattedText().Length > 0 && !option.Description.GetFormattedText().Contains('{') &&
                             (page is "WEALTH" or "LEAVE" || option.HoverTips.Any()), "Options format variables and provide relic hover tips.");
                         await option.Chosen();
+                        if (page == "LONGEVITY")
+                        {
+                            string held = player.Relics.OfType<MiniLeftHand>().Single().DynamicDescription.GetFormattedText();
+                            Check(held.Contains(summon) && held.Contains("[blue]23[/blue]"), $"The held hand highlights Summon and its stored amount: {held}");
+                        }
                     }
                     string description = model.Description!.GetFormattedText();
                     Check(description.Length > 20 && spans.All(span => description.Contains(span)), $"Load the {language} {page} text and its exact markup.");
                 }
                 var hand = ModelDb.Relic<MiniLeftHand>();
                 string generic = hand.DynamicDescription.GetFormattedText();
-                Check(generic.Contains(language == "zhs" ? "召唤一定数值" : "Summon a certain amount") &&
+                Check(generic.Contains(summon + (language == "zhs" ? "一定数值" : " a certain amount")) &&
                     ModelDb.Relic<KnowingSkullRelic>().DynamicDescription.GetFormattedText().Contains("[gold]"),
                     "The compendium has the generic hand text and the skull highlights its draw pile.");
             }
