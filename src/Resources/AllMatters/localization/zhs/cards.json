@@ -36,5 +36,7 @@
   "ALL_MATTERS_FOREIGN_INFLUENCE.title": "他山之石",
   "ALL_MATTERS_FOREIGN_INFLUENCE.description": "从3张其他角色的{IfUpgraded:show:升级过的|}技能牌中选择1张加入手牌。本回合其耗能为0。",
   "ALL_MATTERS_OMNISCIENCE.title": "通晓万物",
-  "ALL_MATTERS_OMNISCIENCE.description": "选择抽牌堆中的一张牌。将其打出两次，然后消耗。"
+  "ALL_MATTERS_OMNISCIENCE.description": "选择抽牌堆中的一张牌。将其打出两次，然后消耗。",
+  "ALL_MATTERS_BITE.title": "噬咬",
+  "ALL_MATTERS_BITE.description": "造成{Damage:diff()}点伤害。\n回复{Heal:diff()}点生命。"
 }
