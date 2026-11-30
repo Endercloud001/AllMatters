@@ -8,6 +8,7 @@ const EVENT_PORTRAIT_SOURCES = [
     "res://AllMatters/images/events/cursed_tome.png",
     "res://AllMatters/images/events/mind_bloom.png",
     "res://AllMatters/images/events/old_beggar.png",
+    "res://AllMatters/images/events/sensory_stone.png",
     "res://AllMatters/images/events/the_divine_fountain.png",
     "res://AllMatters/images/events/the_library.png",
     "res://AllMatters/images/events/tomb_of_lord_red_mask.png",
