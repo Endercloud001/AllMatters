@@ -167,3 +167,9 @@ Champion Belt icon and outline are resized from the same owned STS1 source entri
 
 - The five files in `src/Resources/AllMatters/monsters/torch_head/` come from `Assets/ActsFromPast/ActsFromThePast/monsters/torch_head/` in MT-SUPER-POWER/STS2-Balance-MOD, revision `d9eff9e067b07689e722c5283e7c3e7c451961ca`. The repository declares GPLv3 and credits ActsFromThePast. Texture and binary skeleton are unchanged; scene, skeleton-data and atlas paths use AllMatters identities, and the scene's foreign script is replaced by the existing RitsuLib creature-visual factory.
 - Original game artwork retains its Mega Crit / original artists ownership; the project's code license does not relicense those assets. AllMatters implements the approved independent Torch Head and Queen hunting behavior; it does not substitute the native Torch Head Amalgam model or ship the reference mod's DLL/PCK.
+
+## Vampires event and Bite portrait (#111)
+
+The Bite portrait in `src/Resources/AllMatters/images/card_portraits/bite.png` comes from the locally owned Slay the Spire archive `desktop-1.0.jar`, entry `images/1024Portraits/colorless/attack/bite.png`. The artwork retains its original Mega Crit / artist ownership.
+
+The event illustration in `src/Resources/AllMatters/images/events/vampires.png` uses the project reference image `docs/images/Vampires(？).png`. The available project records identify the source file. The original artist and license are unverified.
