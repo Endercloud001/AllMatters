@@ -1,4 +1,5 @@
 using AllMatters;
+using System.Diagnostics;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
@@ -137,9 +138,21 @@ internal static class HelloWorldTests
             Check(selected.Length > 0, "No test matches the supplied filter.");
             foreach (var test in selected)
             {
+                // The host logs initialization (through the first case) before this start line.
                 beforeTest?.Invoke(test.Name);
-                await test.Test();
+                WriteTiming($"start {test.Name}");
+                var clock = Stopwatch.StartNew();
+                try
+                {
+                    await test.Test();
+                }
+                catch (Exception)
+                {
+                    WriteTiming($"end fail {clock.ElapsedMilliseconds}ms {test.Name}");
+                    throw;
+                }
                 Console.WriteLine("PASS: " + test.Name);
+                WriteTiming($"end pass {clock.ElapsedMilliseconds}ms {test.Name}");
             }
             Console.WriteLine($"Passed {selected.Length} tests against {typeof(CardModel).Assembly.GetName().Version}.");
             return 0;
@@ -519,5 +532,12 @@ internal static class HelloWorldTests
         {
             throw new Exception(message);
         }
+    }
+
+    // Flush every timing line so an interrupted host still leaves the last START.
+    private static void WriteTiming(string line)
+    {
+        Console.Out.WriteLine("TIMING " + line);
+        Console.Out.Flush();
     }
 }

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.Loader;
 using Godot;
@@ -6,6 +7,7 @@ public partial class TestRunner : Node
 {
     public override async void _Ready()
     {
+        var hostClock = Stopwatch.StartNew();
         using var watchdog = new HeadlessTestWatchdog(GetTree(), stage =>
         {
             Console.Error.WriteLine($"FAIL: Test run timed out during {stage}.");
@@ -64,7 +66,16 @@ public partial class TestRunner : Node
                 throw new Exception("Build the AllMatters resource pack before running event tests.");
             var gameAssembly = Assembly.Load("sts2");
             Console.WriteLine($"Test loaded sts2: {gameAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}; location={gameAssembly.Location}");
+            bool initializationReported = false;
             int result = await HelloWorldTests.Run(OS.GetCmdlineUserArgs(), name =>
+            {
+                // Includes assembly loading, resource mounting and model injection before the first case.
+                if (!initializationReported)
+                {
+                    initializationReported = true;
+                    Console.Out.WriteLine($"TIMING init {hostClock.ElapsedMilliseconds}ms host-to-first-case");
+                    Console.Out.Flush();
+                }
                 // Activation starts two isolated hosts; completed Holes starts three
                 // sequential rounds of three endpoints. Each round is bounded to 50 seconds.
                 // Knowledge completes twelve real enemy turns, including their native animations.
@@ -72,7 +83,8 @@ public partial class TestRunner : Node
                 watchdog.Renew(name, name == "Jigsaw recovery native load lobby event-holes-completed all" ? 180 :
                     name == "Jigsaw Knowledge two native owners naturally stagger all three curse rounds" ? 180 :
                     name is "Jigsaw TestSubject native layout roles=1" or "Jigsaw TestSubject native layout roles=4" ? 180 :
-                    name == JigsawActivationTests.Name ? 120 : 60));
+                    name == JigsawActivationTests.Name ? 120 : 60);
+            });
             GetTree().Quit(result);
         }
         catch (Exception exception)

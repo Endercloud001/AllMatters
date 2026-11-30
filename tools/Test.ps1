@@ -40,6 +40,7 @@ try {
         $logPath = Join-Path $runDir "$targetBranch.log"
         Set-Content -LiteralPath $logPath -Value @("Testing $targetBranch : unknown", "Test command: $command", 'Host started: False')
         $hostStarted = $false
+        $summary = $null
         try {
             # Resolve preparation inside the target log so even a missing executable leaves evidence.
             $paths = & (Join-Path $PSScriptRoot 'ReadLocalPaths.ps1')
@@ -63,13 +64,25 @@ try {
                 "Testing $targetBranch : $($assembly.VersionInfo.ProductVersion) [$($assembly.FullName)]" | Tee-Object -FilePath $logPath -Append
             }
             Add-Content -LiteralPath $logPath -Value "Build command: dotnet build $testDir/AllMatters.Tests.csproj -p:GameBranch=$targetBranch --nologo"
-            & dotnet build (Join-Path $testDir 'AllMatters.Tests.csproj') "-p:GameBranch=$targetBranch" --nologo 2>&1 | Tee-Object -FilePath $logPath -Append
-            $buildExit = $LASTEXITCODE
+            $buildClock = [Diagnostics.Stopwatch]::StartNew()
+            try {
+                & dotnet build (Join-Path $testDir 'AllMatters.Tests.csproj') "-p:GameBranch=$targetBranch" --nologo 2>&1 | Tee-Object -FilePath $logPath -Append
+                $buildExit = $LASTEXITCODE
+            } finally {
+                Add-Content -LiteralPath $logPath -Value "TIMING build $($buildClock.ElapsedMilliseconds)ms"
+            }
             Add-Content -LiteralPath $logPath -Value "Test build exit: $buildExit"
             if ($buildExit -ne 0) { throw "Test build failed for $targetBranch (exit $buildExit)." }
-            if (!$resourcesReady) {
+            if ($resourcesReady) {
+                Add-Content -LiteralPath $logPath -Value 'TIMING export reused'
+            } else {
                 Add-Content -LiteralPath $logPath -Value "Export command: ExportResources.ps1 -GodotPath $godotExecutable"
-                & (Join-Path $PSScriptRoot 'ExportResources.ps1') -GodotPath $godotExecutable 2>&1 | Tee-Object -FilePath $logPath -Append
+                $exportClock = [Diagnostics.Stopwatch]::StartNew()
+                try {
+                    & (Join-Path $PSScriptRoot 'ExportResources.ps1') -GodotPath $godotExecutable 2>&1 | Tee-Object -FilePath $logPath -Append
+                } finally {
+                    Add-Content -LiteralPath $logPath -Value "TIMING export $($exportClock.ElapsedMilliseconds)ms"
+                }
                 $resourcesReady = $true
             }
             if ($DotNetRoot) { $env:DOTNET_ROOT = $DotNetRoot }
@@ -77,8 +90,13 @@ try {
             if ($Filter) { $arguments += '--', $Filter }
             Add-Content -LiteralPath $logPath -Value @("Host command: $godotExecutable $($arguments | ConvertTo-Json -Compress)", 'Host started: True')
             $hostStarted = $true
-            & $godotExecutable @arguments 2>&1 | Tee-Object -FilePath $logPath -Append
-            $hostExit = $LASTEXITCODE
+            $hostClock = [Diagnostics.Stopwatch]::StartNew()
+            try {
+                & $godotExecutable @arguments 2>&1 | Tee-Object -FilePath $logPath -Append
+                $hostExit = $LASTEXITCODE
+            } finally {
+                Add-Content -LiteralPath $logPath -Value "TIMING host $($hostClock.ElapsedMilliseconds)ms"
+            }
             Add-Content -LiteralPath $logPath -Value "Host exit: $hostExit"
             if ($hostExit -ne 0) { throw "Tests failed for $targetBranch (exit $hostExit)." }
         } catch {
@@ -102,6 +120,15 @@ try {
                 Write-Warning "Summary failed; raw evidence: $logPath. $_"
             }
             Write-Output "Test log: $logPath"
+            if ($summary) {
+                $buildText = if ($null -ne $summary.BuildMs) { "$($summary.BuildMs)ms" } else { 'none' }
+                $exportText = if ($summary.ExportReused) { 'reused' } elseif ($null -ne $summary.ExportMs) { "$($summary.ExportMs)ms" } else { 'none' }
+                $hostText = if ($null -ne $summary.HostMs) { "$($summary.HostMs)ms" } else { 'none' }
+                $initText = if ($null -ne $summary.InitializationMs) { "$($summary.InitializationMs)ms" } else { 'none' }
+                $slowestText = if ($null -ne $summary.SlowestCase) { "$($summary.SlowestCase) ($($summary.SlowestCaseMs)ms)" } else { 'none' }
+                $unpairedText = if ($null -ne $summary.LastUnpairedStart) { $summary.LastUnpairedStart } else { 'none' }
+                Write-Output "Timing for ${targetBranch}: build=$buildText; export=$exportText; host=$hostText; init=$initText; slowest completed=$slowestText; last unpaired START=$unpairedText"
+            }
         }
         if ($failure) { break }
     }

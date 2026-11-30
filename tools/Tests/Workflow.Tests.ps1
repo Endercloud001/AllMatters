@@ -66,7 +66,7 @@ exit $LASTEXITCODE
     "PASS: Check $scenario"
 }
 
-foreach ($scenario in @('compile-failure', 'export', 'host-failure', 'host-throw', 'fresh', 'reuse', 'missing-pack', 'missing-godot', 'engine', 'strict-engine', 'strict-metadata', 'strict-zero', 'missing-pass', 'last-copy-failure', 'last-copy-host-failure', 'pass-nonzero')) {
+foreach ($scenario in @('compile-failure', 'export', 'host-failure', 'host-throw', 'host-interrupt', 'fresh', 'reuse', 'missing-pack', 'missing-godot', 'engine', 'strict-engine', 'strict-metadata', 'strict-zero', 'missing-pass', 'last-copy-failure', 'last-copy-host-failure', 'pass-nonzero')) {
     New-Fixture "test-$scenario"
     Copy-Item -LiteralPath (Join-Path $repoDir 'tools/Test.ps1') -Destination (Join-Path $fixture 'tools/Test.ps1')
     foreach ($script in @('ReadTestLog.ps1', 'Check.ps1')) {
@@ -88,10 +88,21 @@ $scenario = Get-Content (Join-Path $PSScriptRoot 'failure.txt')
 if ($scenario -eq 'host-throw') { throw 'injected host invocation failure' }
 if ($scenario -in @('engine', 'strict-engine')) { 'ERROR: injected engine failure' }
 if ($scenario -eq 'strict-metadata') { '[ERROR] Attempting to register type Example, but it is not associated with any mod!' }
-if ($scenario -eq 'host-failure') {
+'TIMING init 1200ms host-to-first-case'
+if ($scenario -eq 'host-interrupt') {
+    'TIMING start Interrupted case'
+    'System.Exception: host stopped inside the case'
+    $global:LASTEXITCODE = 7
+} elseif ($scenario -eq 'host-failure') {
+    'TIMING start Failing case'
+    'TIMING end fail 42ms Failing case'
     'System.Exception: injected behavior failure'
     $global:LASTEXITCODE = 7
 } else {
+    'TIMING start First case'
+    'TIMING end pass 120ms First case'
+    'TIMING start Slower case'
+    'TIMING end pass 340ms Slower case'
     if ($scenario -eq 'strict-zero') { 'Passed 0 tests against fixture.' }
     elseif ($scenario -ne 'missing-pass') { 'Passed 2 tests against fixture.' }
     $global:LASTEXITCODE = if ($scenario -in @('pass-nonzero', 'last-copy-host-failure')) { 9 } else { 0 }
@@ -131,6 +142,32 @@ exit $LASTEXITCODE
     $report = Get-Content (Join-Path $archives[0].FullName 'summary.json') -Raw | ConvertFrom-Json
     Assert ($report.Success -eq $success -and $report.Targets.Count -eq $(if ($success) { 2 } else { 1 })) 'Unified summary includes only attempted targets and preserves failure.'
     Assert ($report.Targets[0].Command -match 'ArchiveName' -and (Test-Path $report.Targets[0].Source)) 'Summary records actual command and original archive path.'
+    $first = $report.Targets[0]
+    if ($scenario -in @('missing-pack', 'missing-godot')) {
+        Assert ($null -eq $first.BuildMs -and $null -eq $first.ExportMs -and $null -eq $first.HostMs) 'A dependency failure records no fabricated segment duration.'
+    } else {
+        Assert ($null -ne $first.BuildMs) "Build duration must be recorded for $scenario."
+    }
+    if ($scenario -eq 'reuse') {
+        Assert ($first.ExportReused -eq $true -and $null -eq $first.ExportMs) 'Explicit reuse must be recorded without an export duration.'
+    } elseif ($scenario -notin @('compile-failure', 'export', 'missing-pack', 'missing-godot')) {
+        Assert ($first.ExportReused -ne $true -and $null -ne $first.ExportMs) "An actual export must record its duration for $scenario."
+    }
+    Assert (($null -ne $first.HostMs) -eq [bool]$first.HostStarted) 'Host duration is recorded exactly when the host was invoked.'
+    if ($success) {
+        Assert ($report.Targets[1].ExportReused -eq $true -and $null -eq $report.Targets[1].ExportMs) 'A later branch must log export reuse instead of a fabricated duration.'
+    }
+    if ($scenario -in @('fresh', 'reuse', 'engine', 'strict-engine', 'strict-metadata', 'strict-zero', 'missing-pass', 'pass-nonzero', 'last-copy-failure', 'last-copy-host-failure')) {
+        Assert ($first.InitializationMs -eq 1200 -and $first.CompletedCases -eq 2) "Initialization through the first case and both completions are recorded for $scenario."
+        Assert ($first.SlowestCase -eq 'Slower case' -and $first.SlowestCaseMs -eq 340 -and !$first.Incomplete) "The slowest completed case is reported for $scenario."
+    } elseif ($scenario -eq 'host-failure') {
+        Assert ($first.CompletedCases -eq 1 -and $first.SlowestCase -eq 'Failing case' -and $first.SlowestCaseMs -eq 42 -and !$first.Incomplete) 'A failed case END keeps its real duration and pairs its START.'
+    } elseif ($scenario -eq 'host-interrupt') {
+        Assert ($first.CompletedCases -eq 0 -and $null -eq $first.SlowestCase -and $null -eq $first.SlowestCaseMs) 'An interrupted case must not receive a fabricated duration.'
+        Assert ($first.LastUnpairedStart -eq 'Interrupted case' -and $first.Incomplete) 'A host interruption is reported as the last unpaired START.'
+    } elseif ($scenario -eq 'host-throw') {
+        Assert ($null -eq $first.InitializationMs -and $first.CompletedCases -eq 0 -and $null -eq $first.LastUnpairedStart -and !$first.Incomplete) 'A host that never starts a case has no case timing.'
+    }
     if (!$success) {
         Assert (!(Test-Path (Join-Path $archives[0].FullName 'public.log'))) 'An unstarted second target must not acquire stale evidence.'
         Assert ((Get-Content (Join-Path $fixture '.local/tests/public-last.log')) -eq 'old public evidence') 'A failed first target leaves the old second-target last.log untouched.'
@@ -161,6 +198,10 @@ exit $LASTEXITCODE
             Assert ($summary.BuildExit -eq 1 -and $null -eq $summary.HostExit) 'Runner must log failed compilation without a host exit.'
         } elseif ($scenario -eq 'host-failure') {
             Assert ($summary.HostExit -eq 7 -and $summary.FirstException.Text -match 'injected behavior failure') 'Runner must preserve the actual host exit and assertion.'
+        } elseif ($scenario -eq 'host-interrupt') {
+            Assert ($summary.LastUnpairedStart -eq 'Interrupted case' -and $summary.Incomplete -and $summary.CompletedCases -eq 0) 'ReadTestLog must expose an interrupted case without a fabricated duration.'
+        } elseif ($scenario -eq 'host-throw') {
+            Assert ($null -ne $summary.HostMs -and $null -eq $summary.InitializationMs) 'Host time survives a failed invocation while case timing stays absent.'
         } elseif ($success) {
             Assert ($summary.HostExit -eq 0 -and $summary.Passed -eq 2) 'Runner must capture actual completed host output.'
         }
@@ -237,6 +278,61 @@ $summary = & (Join-Path $repoDir 'tools/ReadTestLog.ps1') -Path $testLog
 Assert ($summary.Passed -eq 31 -and $summary.ModMetadataErrors -eq 2) 'More than one unassociated-mod hint is counted.'
 Assert ($LASTEXITCODE -ne 0) 'More than one unassociated-mod hint fails the smoke gate.'
 "PASS: Test log summary keeps preparation, behavior, diagnostics and version separate"
+
+Write-FixtureFile 'host.log' @'
+Testing public-beta : 0.111.0 [isolated/sts2.dll]
+TIMING build 1200ms
+TIMING export 3400ms
+TIMING host 5600ms
+TIMING init 900ms host-to-first-case
+TIMING start Fast case
+TIMING end pass 100ms Fast case
+TIMING start Slow case
+TIMING end pass 250ms Slow case
+Passed 2 tests against 0.1.0.0.
+Host exit: 0
+'@
+$summary = & (Join-Path $repoDir 'tools/ReadTestLog.ps1') -Path $testLog
+Assert ($summary.BuildMs -eq 1200 -and $summary.ExportMs -eq 3400 -and $null -eq $summary.ExportReused -and $summary.HostMs -eq 5600) 'Build, export and host durations are parsed from the log.'
+Assert ($summary.InitializationMs -eq 900 -and $summary.CompletedCases -eq 2) 'Initialization through the first case and both completions are counted.'
+Assert ($summary.SlowestCase -eq 'Slow case' -and $summary.SlowestCaseMs -eq 250 -and $null -eq $summary.LastUnpairedStart -and !$summary.Incomplete) 'The slowest completed case is reported and every START is paired.'
+Assert ($LASTEXITCODE -eq 0) 'A timed completed run still passes the smoke gate.'
+
+Write-FixtureFile 'host.log' @'
+Testing public-beta : 0.111.0 [isolated/sts2.dll]
+TIMING build 1200ms
+TIMING export reused
+TIMING host 5600ms
+TIMING init 900ms host-to-first-case
+TIMING start Interrupted case
+Host exit: 1
+'@
+$summary = & (Join-Path $repoDir 'tools/ReadTestLog.ps1') -Path $testLog
+Assert ($summary.ExportReused -eq $true -and $null -eq $summary.ExportMs) 'Resource reuse is reported without an export duration.'
+Assert ($summary.CompletedCases -eq 0 -and $null -eq $summary.SlowestCase -and $null -eq $summary.SlowestCaseMs) 'An interrupted case is never given a fabricated duration.'
+Assert ($summary.LastUnpairedStart -eq 'Interrupted case' -and $summary.Incomplete -and $null -eq $summary.Passed) 'An interrupted host is incomplete at its last unpaired START.'
+
+Write-FixtureFile 'host.log' @'
+Testing public-beta : 0.111.0 [isolated/sts2.dll]
+TIMING host 5600ms
+TIMING start Failing case
+TIMING end fail 42ms Failing case
+System.Exception: injected behavior failure
+Host exit: 1
+'@
+$summary = & (Join-Path $repoDir 'tools/ReadTestLog.ps1') -Path $testLog
+Assert ($summary.CompletedCases -eq 1 -and $summary.SlowestCase -eq 'Failing case' -and $summary.SlowestCaseMs -eq 42 -and !$summary.Incomplete) 'A failed END records its real duration and pairs its START.'
+
+Write-FixtureFile 'host.log' @'
+Testing public-beta : 0.111.0 [isolated/sts2.dll]
+Test build exit: 0
+Passed 31 tests against 0.1.0.0.
+Host exit: 0
+'@
+$summary = & (Join-Path $repoDir 'tools/ReadTestLog.ps1') -Path $testLog
+Assert ($null -eq $summary.BuildMs -and $null -eq $summary.ExportMs -and $null -eq $summary.HostMs -and $null -eq $summary.InitializationMs) 'A legacy log without timing lines stays readable.'
+Assert ($null -eq $summary.LastUnpairedStart -and !$summary.Incomplete -and $summary.Passed -eq 31) 'A legacy log keeps its pass count and reports no false interruption.'
+"PASS: Test log timing keeps segments, slowest completed item and interruption separate"
 
 foreach ($scenario in @('fresh', 'reuse', 'missing-pack')) {
     New-Fixture "build-$scenario"
