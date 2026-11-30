@@ -474,6 +474,7 @@ try {
 # substituted; the task arguments and the check script are the repository versions.
 $stagedRoot = Join-Path $fixtureRoot 'staged-format'
 $stagedFixture = Join-Path $stagedRoot 'repo'
+$script:stagedHookTimings = [Collections.Generic.List[string]]::new()
 New-Item -ItemType Directory -Path $stagedFixture -Force | Out-Null
 
 function Get-StagedIndexSnapshot { ((git ls-files -s) -join "`n") }
@@ -492,8 +493,11 @@ function Write-StagedFile([string]$Relative, [string]$Text) {
 }
 function Invoke-StagedHook([string]$Name) {
     $log = Join-Path $stagedRoot "$Name.log"
+    $clock = [Diagnostics.Stopwatch]::StartNew()
     & git hook run pre-commit *> $log
-    return @{ Exit = $LASTEXITCODE; Output = (Get-Content -LiteralPath $log -Raw) }
+    $clock.Stop()
+    $script:stagedHookTimings.Add(("{0}={1}ms" -f $Name, $clock.ElapsedMilliseconds))
+    return @{ Exit = $LASTEXITCODE; Output = (Get-Content -LiteralPath $log -Raw); Ms = $clock.ElapsedMilliseconds }
 }
 function Reset-StagedFixture {
     $resolved = [IO.Path]::GetFullPath($stagedFixture)
@@ -528,7 +532,22 @@ try {
     foreach ($task in $stagedTasks.tasks) { $task.command = $shellExecutable }
     [IO.File]::WriteAllText((Join-Path $stagedFixture '.husky/task-runner.json'), ($stagedTasks | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
 
-    Write-StagedFile 'AllMatters.csproj' @'
+    $projectWithRemove = @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <Compile Remove="src/Tests/**/*.cs" />
+    <Compile Remove="src/Opposite.cs" />
+  </ItemGroup>
+</Project>
+'@
+    $projectWithoutRemove = @'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
@@ -542,6 +561,7 @@ try {
   </ItemGroup>
 </Project>
 '@
+    Write-StagedFile 'AllMatters.csproj' $projectWithRemove
     Write-StagedFile 'src/A.cs' @'
 namespace Fixture;
 
@@ -558,6 +578,14 @@ public class B
     public int Value;
 }
 '@
+    Write-StagedFile 'src/Opposite.cs' @'
+namespace Fixture;
+
+public class Opposite
+{
+    public int Value;
+}
+'@
     Write-StagedFile 'src/Tests/Excluded.cs' @'
 namespace Fixture;
 
@@ -567,6 +595,10 @@ internal class Excluded
 }
 '@
     Write-StagedFile 'docs/Note.md' 'baseline'
+    & dotnet new sln -n AllMatters --force 2>&1 | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must create its solution.'
+    & dotnet sln AllMatters.sln add AllMatters.csproj 2>&1 | Out-Null
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must add its project to the solution.'
     & git add -A
     Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must stage its baseline.'
     & git commit --quiet --no-verify -m baseline
@@ -738,7 +770,7 @@ public class Spaced
     Assert-StagedUnchanged 'A no-C# hook' $index $work
     'PASS: staged format allows commits without C#'
 
-    # Scope: the project removes test sources, matching the previous dotnet format scope.
+    # Scope: the index project removes test sources, matching the previous dotnet format scope.
     Reset-StagedFixture
     Write-StagedFile 'src/Tests/Excluded.cs' @'
 namespace Fixture;
@@ -753,9 +785,111 @@ internal class Excluded
     $work = Get-StagedWorktreeSnapshot
     $result = Invoke-StagedHook 'out-of-scope'
     Assert ($result.Exit -eq 0) "Staged sources outside the format project keep the previous scope; log: $stagedRoot/out-of-scope.log"
-    Assert ($result.Output -match 'Skipping 1 staged C# file') 'The hook must report sources outside the format project.'
+    Assert ($result.Output -match 'verified against AllMatters.sln') 'The solution still verifies staged C# outside its projects.'
     Assert-StagedUnchanged 'A scoped hook' $index $work
     'PASS: staged format preserves the dotnet format scope'
+
+    # A staged new file whose working-tree copy is deleted must still be checked.
+    Reset-StagedFixture
+    Write-StagedFile 'src/Gone.cs' @'
+namespace Fixture;
+
+public class Gone
+{
+    public  int  Value ;
+}
+'@
+    & git add -- src/Gone.cs
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must stage the new file.'
+    Remove-Item -LiteralPath (Join-Path $stagedFixture 'src/Gone.cs') -Force
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'staged-deleted'
+    Assert ($result.Exit -ne 0) "A staged bad file deleted from the working tree must fail; log: $stagedRoot/staged-deleted.log"
+    Assert ($result.Output -match 'src/Gone\.cs') 'The failure must name the staged file that no longer exists in the working tree.'
+    Assert-StagedUnchanged 'A staged-deletion check' $index $work
+    'PASS: staged content is checked after the working-tree file is removed'
+
+    # The index project excludes Opposite while the unstaged working-tree project includes it.
+    Reset-StagedFixture
+    Write-StagedFile 'AllMatters.csproj' $projectWithoutRemove
+    Write-StagedFile 'src/Opposite.cs' @'
+namespace Fixture;
+
+public class Opposite
+{
+    public  int  Value ;
+}
+'@
+    & git add -- src/Opposite.cs
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'index-excludes'
+    Assert ($result.Exit -eq 0) "The index project's exclusion must keep the unstaged working-tree include from failing; log: $stagedRoot/index-excludes.log"
+    Assert-StagedUnchanged 'An index-excludes check' $index $work
+    'PASS: an unstaged project include does not widen the index scope'
+
+    # The index project includes Opposite while the unstaged working-tree project excludes it.
+    Reset-StagedFixture
+    Write-StagedFile 'AllMatters.csproj' $projectWithoutRemove
+    & git add -- AllMatters.csproj
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must stage the project include.'
+    Write-StagedFile 'AllMatters.csproj' $projectWithRemove
+    Write-StagedFile 'src/Opposite.cs' @'
+namespace Fixture;
+
+public class Opposite
+{
+    public  int  Value ;
+}
+'@
+    & git add -- src/Opposite.cs
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'index-includes'
+    Assert ($result.Exit -ne 0) "The index project's include must fail even when the working-tree project excludes the file; log: $stagedRoot/index-includes.log"
+    Assert ($result.Output -match 'src/Opposite\.cs') 'The failure must name the file included by the index project.'
+    Assert-StagedUnchanged 'An index-includes check' $index $work
+    'PASS: an unstaged project exclusion does not narrow the index scope'
+
+    # Only A is staged; B has a completely unstaged unformatted change.
+    Reset-StagedFixture
+    Write-StagedFile 'src/A.cs' @'
+namespace Fixture;
+
+public class A
+{
+    public int Value;
+
+    public void Staged()
+    {
+        Value = 1;
+    }
+}
+'@
+    & git add -- src/A.cs
+    Write-StagedFile 'src/B.cs' @'
+namespace Fixture;
+
+public class B
+{
+    public int Value;
+
+    public  void  Unstaged( )
+    {
+        Value=2;
+    }
+}
+'@
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'a-staged-b-unstaged'
+    Assert ($result.Exit -eq 0) "A fully unstaged file must not be checked or rejected; log: $stagedRoot/a-staged-b-unstaged.log"
+    Assert-StagedUnchanged 'An A-staged/B-unstaged check' $index $work
+    Assert (((git diff --name-only) -join ',') -eq 'src/B.cs') 'The unstaged B edit must stay unstaged.'
+    'PASS: a fully unstaged file is ignored'
+
+    "Staged format hook timings: $($script:stagedHookTimings -join '; ')"
 } finally {
     Pop-Location
 }

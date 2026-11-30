@@ -1,18 +1,15 @@
 #Requires -Version 7
-param([string]$Project = 'AllMatters.csproj')
+param([string]$Target)
 $ErrorActionPreference = 'Stop'
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }
 
-# Verify formatting of the C# blobs in the index, not the working tree. The index is
-# materialized into a temporary project so partial staging stays untouched and the check
-# never writes to the repository.
+# Verify the staged C# blobs against the index project, not the working tree. The index's
+# solution/project and every tracked C# candidate are materialized into a temporary tree,
+# the real formatter runs there, and only staged files are compared afterwards. The
+# repository's index and working tree are never written.
 $repoRoot = (& git rev-parse --show-toplevel 2>$null)
 if ($LASTEXITCODE -ne 0 -or !$repoRoot) { throw 'CheckStagedFormat must run inside a Git work tree.' }
 $repoRoot = [IO.Path]::GetFullPath($repoRoot)
-$formatTarget = if ([IO.Path]::IsPathRooted($Project)) { $Project } else { Join-Path $repoRoot $Project }
-if (!(Test-Path -LiteralPath $formatTarget -PathType Leaf)) {
-    throw "Cannot find the format project '$Project'; the staged C# scope is unknown."
-}
 
 $staged = @(& git -C $repoRoot -c core.quotepath=false diff --cached --name-only --diff-filter=ACMR -- '*.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Cannot list staged C# files.' }
@@ -22,27 +19,17 @@ if ($staged.Count -eq 0) {
     exit 0
 }
 
-# Only files in the format project are checked. This keeps the previous scope: test and
-# tooling sources are not formatted by the solution today and must not start failing here.
-$itemJson = & dotnet msbuild $formatTarget -getItem:Compile -nologo -v:q 2>$null
-if ($LASTEXITCODE -ne 0) { throw "Cannot evaluate '$Project' to determine the formatted C# files." }
-$projectItems = @()
-try {
-    $projectItems = @((($itemJson -join "`n") | ConvertFrom-Json).Items.Compile |
-        ForEach-Object { ([string]$_.Identity) -replace '\\', '/' })
-} catch {
-    throw "Cannot read the Compile items of '$Project': $_"
+$tracked = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+foreach ($path in @(& git -C $repoRoot -c core.quotepath=false ls-files)) {
+    if ($path) { [void]$tracked.Add($path) }
 }
-$projectSet = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
-foreach ($path in $projectItems) { [void]$projectSet.Add($path) }
-$inScope = @($staged | Where-Object { $projectSet.Contains($_) })
-$skipped = @($staged | Where-Object { !$projectSet.Contains($_) })
-if ($skipped.Count -gt 0) {
-    Write-Host ("Skipping {0} staged C# file(s) outside {1}." -f $skipped.Count, (Split-Path -Leaf $formatTarget))
+if (!$Target) {
+    foreach ($candidate in @('AllMatters.sln', 'AllMatters.csproj')) {
+        if ($tracked.Contains($candidate)) { $Target = $candidate; break }
+    }
 }
-if ($inScope.Count -eq 0) {
-    Write-Host 'No staged C# files are in the format project.'
-    exit 0
+if (!$Target -or !$tracked.Contains($Target)) {
+    throw "Cannot find the solution or project to format in the index: '$Target'."
 }
 
 $tempRoot = Join-Path ([IO.Path]::GetTempPath()) ('allmatters-staged-format-' + [guid]::NewGuid().ToString('N'))
@@ -50,55 +37,94 @@ New-Item -ItemType Directory -Path $tempRoot -Force | Out-Null
 $failure = $null
 try {
     $prefix = $tempRoot.Replace('\', '/') + '/'
+    $indexFiles = [Collections.Generic.List[string]]::new()
+    $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    $patterns = @(
+        '*.cs', '.editorconfig', '*.editorconfig', 'global.json',
+        '*.sln', '*.csproj', '*.props', '*.targets', 'AllMatters.json',
+        'NuGet.config', 'nuget.config', 'Directory.Build.*', 'Directory.Packages.*'
+    )
+    foreach ($pattern in $patterns) {
+        foreach ($path in @(& git -C $repoRoot -c core.quotepath=false ls-files -- $pattern)) {
+            if ($path -and $seen.Add($path)) { $indexFiles.Add($path) }
+        }
+    }
+    if ($seen.Add($Target)) { $indexFiles.Add($Target) }
 
-    # The index's editorconfig and SDK pin are the rules and toolchain this commit targets.
-    $configFiles = @(& git -C $repoRoot -c core.quotepath=false ls-files -- '.editorconfig' 'global.json')
-    if ($LASTEXITCODE -ne 0) { throw 'Cannot list tracked format configuration.' }
-    foreach ($path in @($configFiles | Where-Object { $_ })) {
-        & git -C $repoRoot checkout-index --prefix="$prefix" -- $path
-        if ($LASTEXITCODE -ne 0) { throw "Cannot materialize '$path' from the index." }
+    for ($start = 0; $start -lt $indexFiles.Count; $start += 100) {
+        $chunk = @($indexFiles[$start..([Math]::Min($start + 99, $indexFiles.Count - 1))])
+        & git -C $repoRoot checkout-index --prefix="$prefix" -- @chunk
+        if ($LASTEXITCODE -ne 0) { throw 'Cannot materialize the index tree for the format check.' }
     }
 
-    # Index blobs for *.cs are LF-normalized by .gitattributes. Pin that in the copy so the
+    # The formatter needs the same local configuration as the repository. Make every path
+    # absolute so the copy is independent of the temporary directory.
+    $localProps = Join-Path $repoRoot 'Paths.local.props'
+    if (Test-Path -LiteralPath $localProps -PathType Leaf) {
+        $xml = [xml](Get-Content -LiteralPath $localProps -Raw)
+        $repoPrefix = $repoRoot.TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar
+        foreach ($group in @($xml.Project.PropertyGroup)) {
+            foreach ($node in @($group.ChildNodes)) {
+                if ($node.NodeType -ne 'Element') { continue }
+                $value = [string]$node.InnerText
+                if (!$value) { continue }
+                if ($value.Contains('$(MSBuildThisFileDirectory)')) {
+                    $value = $value.Replace('$(MSBuildThisFileDirectory)', $repoPrefix)
+                } elseif (![IO.Path]::IsPathRooted($value) -and !$value.Contains('$(')) {
+                    $value = Join-Path $repoRoot $value
+                }
+                $node.InnerText = $value
+            }
+        }
+        $xml.Save((Join-Path $tempRoot 'Paths.local.props'))
+    }
+
+    # Index blobs for *.cs are LF-normalized by .gitattributes. Pin that here so the
     # formatter does not demand CRLF that the repository could never commit.
     $editorConfig = Join-Path $tempRoot '.editorconfig'
     Add-Content -LiteralPath $editorConfig -Value @(
         '',
-        '# The check above reads index content; *.cs is normalized to LF by .gitattributes.',
+        '# The check reads index content; *.cs is normalized to LF by .gitattributes.',
         '[*.cs]',
         'end_of_line = lf'
     )
 
-    for ($start = 0; $start -lt $inScope.Count; $start += 100) {
-        $chunk = @($inScope[$start..([Math]::Min($start + 99, $inScope.Count - 1))])
-        & git -C $repoRoot checkout-index --prefix="$prefix" -- @chunk
-        if ($LASTEXITCODE -ne 0) { throw 'Cannot materialize staged C# content from the index.' }
+    $before = @{}
+    foreach ($path in $staged) {
+        $tempFile = Join-Path $tempRoot $path
+        if (!(Test-Path -LiteralPath $tempFile -PathType Leaf)) {
+            throw "Cannot materialize staged C# file '$path' from the index."
+        }
+        $before[$path] = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($tempFile)))
     }
 
-    $checkProject = Join-Path $tempRoot 'StagedFormat.csproj'
-    Set-Content -LiteralPath $checkProject -Encoding utf8NoBOM -Value @'
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net9.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
-</Project>
-'@
-
-    $restore = & dotnet restore $checkProject --nologo --verbosity quiet 2>&1
+    $tempTarget = Join-Path $tempRoot $Target
+    $restore = & dotnet restore $tempTarget --nologo --verbosity quiet 2>&1
     if ($LASTEXITCODE -ne 0) {
-        $failure = "Cannot restore the staged-format check project:`n$($restore -join [Environment]::NewLine)"
+        $failure = "Cannot restore the index format target '$Target':`n$($restore -join [Environment]::NewLine)"
     } else {
-        $format = & dotnet format $checkProject --verify-no-changes --no-restore --verbosity minimal 2>&1
+        $format = & dotnet format $tempTarget --no-restore --verbosity minimal 2>&1
         if ($LASTEXITCODE -ne 0) {
-            $details = (($format | ForEach-Object { "$_" }) -join [Environment]::NewLine)
-            $details = $details.Replace($checkProject, $formatTarget).Replace($tempRoot, $repoRoot)
-            $failure = @(
-                "Staged C# content is not formatted ($($inScope.Count) file(s) checked).",
-                $details,
-                'Run dotnet format, then stage only the intended hunks; the hook does not modify the index or working tree.'
-            ) -join [Environment]::NewLine
+            $details = (($format | ForEach-Object { "$_" }) -join [Environment]::NewLine).Replace($tempRoot, $repoRoot)
+            $failure = "Cannot format the index format target '$Target':`n$details"
+        } else {
+            $changed = @()
+            foreach ($path in $staged) {
+                $tempFile = Join-Path $tempRoot $path
+                if (!(Test-Path -LiteralPath $tempFile -PathType Leaf)) {
+                    $changed += $path
+                    continue
+                }
+                $after = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($tempFile)))
+                if ($after -ne $before[$path]) { $changed += $path }
+            }
+            if ($changed.Count -gt 0) {
+                $failure = @(
+                    "Staged C# content is not formatted ($($changed.Count) file(s) changed):",
+                    ($changed | ForEach-Object { '  ' + $_ }),
+                    "Run dotnet format $Target, then stage only the intended hunks; the hook did not modify the index or working tree."
+                ) -join [Environment]::NewLine
+            }
         }
     }
 } finally {
@@ -112,5 +138,5 @@ if ($failure) {
     Write-Host $failure
     exit 1
 }
-Write-Host "Staged C# formatting verified ($($inScope.Count) file(s))."
+Write-Host "Staged C# formatting verified against $Target ($($staged.Count) staged C# file(s) considered)."
 exit 0
