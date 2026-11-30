@@ -150,6 +150,7 @@ internal static class KnowingSkullTests
         string saveRoot = ProjectSettings.GlobalizePath("res://../../.local/knowing-skull-profile");
         var saves = new SaveManager(new MockGodotFileIo(saveRoot), forceSynchronous: true);
         var previous = SaveManager.Instance;
+        ulong? previousLocal = LocalContext.NetId;
         SaveManager.MockInstanceForTesting(saves);
         var run = TwoOwners();
         run.AppendToMapPointHistory(MapPointType.Unknown, RoomType.Event, Canonical.Id);
@@ -218,6 +219,7 @@ internal static class KnowingSkullTests
         finally
         {
             manager.CleanUp(false);
+            LocalContext.NetId = previousLocal;
             SaveManager.MockInstanceForTesting(previous);
         }
     }
@@ -349,6 +351,7 @@ internal static class KnowingSkullTests
             [typeof(ICombatState), typeof(Player), typeof(decimal), typeof(AbstractModel)]);
         harmony.Patch(modify, postfix: new HarmonyMethod(typeof(KnowingSkullTests), nameof(AddSummonBonus)));
         var manager = CombatManager.Instance;
+        ulong? previousLocal = LocalContext.NetId;
         try
         {
             RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
@@ -372,6 +375,7 @@ internal static class KnowingSkullTests
         {
             manager.Reset(true);
             RunManager.Instance.CleanUp(false);
+            LocalContext.NetId = previousLocal;
             harmony.Unpatch(modify, HarmonyPatchType.Postfix, harmony.Id);
         }
     }
@@ -467,10 +471,10 @@ internal static class KnowingSkullTests
             pools.Remove(typeof(NGridCardHolder));
             pools.Remove(typeof(NCard));
             factories.UnpatchAll(factories.Id);
-            LocalContext.NetId = previous;
             hotkeys.Free();
             AccessTools.Property(typeof(NGame), nameof(NGame.Instance)).SetValue(null, previousGame);
             RunManager.Instance.CleanUp(false);
+            LocalContext.NetId = previous;
             scenes.Free();
             tree.Root.Size = previousSize;
             controller.Free();
