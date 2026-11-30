@@ -11,6 +11,7 @@ const EVENT_PORTRAIT_SOURCES = [
     "res://AllMatters/images/events/the_divine_fountain.png",
     "res://AllMatters/images/events/the_library.png",
     "res://AllMatters/images/events/tomb_of_lord_red_mask.png",
+    "res://AllMatters/images/events/vampires.png",
     "res://AllMatters/images/events/wheel_of_change.png",
 ]
 
