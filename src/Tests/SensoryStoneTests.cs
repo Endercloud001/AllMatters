@@ -449,14 +449,22 @@ internal static class SensoryStoneTests
                         .GetFormattedText().Contains(page), "Every memory page must be translated.");
 
                 var ordinary = ModelDb.Card<AllMatters.Cards.Madness>().ToMutable();
+                string rawText = new LocString("cards", "ALL_MATTERS_MADNESS.description").GetFormattedText();
+                string keyword = language == "zhs" ? "消耗" : "Exhaust";
+                Check(!rawText.Contains(keyword),
+                    "The description must not repeat the native Exhaust keyword.");
                 string ordinaryText = ordinary.GetDescriptionForPile(PileType.None);
-                Check(ordinaryText.StartsWith(new LocString("cards", "ALL_MATTERS_MADNESS.description").GetFormattedText())
-                    && !ordinaryText.Contains('{'), "The ordinary Madness text must resolve without placeholders.");
+                Check(ordinaryText.StartsWith(rawText) && !ordinaryText.Contains('{'),
+                    "The ordinary Madness text must resolve without placeholders.");
+                Check(CountOccurrences(ordinaryText, keyword) == 1,
+                    "The ordinary card must render the native Exhaust keyword exactly once.");
                 ordinary.UpgradeInternal();
                 ordinary.FinalizeUpgradeInternal();
                 Check(ordinary.EnergyCost.GetWithModifiers(CostModifiers.All) == 0, "Upgraded Madness costs zero.");
-                Check(ordinary.GetDescriptionForPile(PileType.None) == ordinaryText,
-                    "Upgraded Madness keeps the same description text.");
+                string upgradedText = ordinary.GetDescriptionForPile(PileType.None);
+                Check(upgradedText == ordinaryText, "Upgraded Madness keeps the same description text.");
+                Check(CountOccurrences(upgradedText, keyword) == 1,
+                    "The upgraded card must render the native Exhaust keyword exactly once.");
             }
         }
         finally { LocManager.Instance.SetLanguage("eng"); }
@@ -508,6 +516,14 @@ internal static class SensoryStoneTests
 
         public CardRewardSelection GetSelectedCardReward(IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives)
             => throw new InvalidOperationException("Sensory Stone recall is not a reward grid.");
+    }
+
+    private static int CountOccurrences(string text, string value)
+    {
+        int count = 0;
+        for (int index = 0; (index = text.IndexOf(value, index, StringComparison.Ordinal)) >= 0; index += value.Length)
+            count++;
+        return count;
     }
 
     private static void Check(bool condition, string message)
