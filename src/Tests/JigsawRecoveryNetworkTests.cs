@@ -511,6 +511,22 @@ internal static class JigsawRecoveryNetworkTests
                         "the host accepts owner three before starting owner two");
                     children.Add(Launch("2", directory, name, port));
                 }
+                else if (phase == "event-holes-lag")
+                {
+                    // A reloaded host must resolve the same active owners in a
+                    // genuinely different lobby order. Pin the join order instead of
+                    // leaving it to ENet connection races: the original round accepts
+                    // 1,2,3 and the reloaded round accepts 1,3,2.
+                    var joined = new List<ulong> { 1 };
+                    foreach (string child in combatReloaded ? new[] { "3", "2" } : new[] { "2", "3" })
+                    {
+                        children.Add(Launch(child, directory, name, port));
+                        joined.Add(ulong.Parse(child));
+                        ulong[] prefix = joined.ToArray();
+                        await Until(() => Connected(listener.Lobby).SequenceEqual(prefix),
+                            "the host accepts each enabled owner in the pinned lobby order");
+                    }
+                }
                 else
                     foreach (string child in roster == "absent" ? new[] { "2" } : new[] { "2", "3" })
                         children.Add(Launch(child, directory, name, port));

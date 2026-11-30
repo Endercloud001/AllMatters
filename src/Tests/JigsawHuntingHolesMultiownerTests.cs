@@ -982,8 +982,13 @@ internal static class JigsawHuntingHolesMultiownerTests
             var manager = RunManager.Instance;
             var expected = JsonNode.Parse(File.ReadAllText(Path.Combine(directory, "event-opening.json")))!;
             // LoadListener already checks the full persisted map before entry;
-            // only its active roster follows this new native lobby's order.
-            expected["State"]!["Map"]!["Players"] = JsonNode.Parse(restoredMap)!["Players"]!.DeepClone();
+            // only its active roster follows this new native lobby's order. The
+            // checkpoint re-captured from that same map follows the same order, so
+            // Point.Map is normalized exactly like Map rather than keeping the
+            // previous process's HashSet order.
+            var restoredPlayers = JsonNode.Parse(restoredMap)!["Players"]!.DeepClone();
+            expected["State"]!["Map"]!["Players"] = restoredPlayers.DeepClone();
+            expected["State"]!["Point"]!["Map"]!["Players"] = restoredPlayers.DeepClone();
             Check(expected["SourceProcesses"]![role]!.GetValue<int>() != Environment.ProcessId,
                 "Each endpoint is a new process loading its predecessor's real complete save, with independent native combat objects.");
             Check(run.CurrentRoomCount == 2 && run.BaseRoom is EventRoom { CanonicalEvent: FieldOfManSizedHoles } parent &&
