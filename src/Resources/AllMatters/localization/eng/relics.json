@@ -42,5 +42,13 @@
   "ALL_MATTERS_CHAMPION_BELT.description": "Whenever you apply [gold]Vulnerable[/gold], also apply 1 [gold]Weak[/gold].",
   "ALL_MATTERS_CHAMPION_BELT.flavor": "A belt fit for a champion.",
   "ALL_MATTERS_ARCHITECT_MASK.title": "Architect's Mask",
-  "ALL_MATTERS_ARCHITECT_MASK.description": "[red]The Architect has fixed his gaze upon you.[/red]\nTreasure rooms contain no rewards.\nYou may only rest or mend at rest sites.\nMerchants no longer offer their services.\nCombat becomes more difficult."
+  "ALL_MATTERS_ARCHITECT_MASK.description": "[red]The Architect has fixed his gaze upon you.[/red]\nTreasure rooms contain no rewards.\nYou may only rest or mend at rest sites.\nMerchants no longer offer their services.\nCombat becomes more difficult.",
+  "ALL_MATTERS_MINI_LEFT_HAND.title": "Mini Left Hand",
+  "ALL_MATTERS_MINI_LEFT_HAND.description": "At the start of each combat, Summon a certain amount.",
+  "ALL_MATTERS_MINI_LEFT_HAND.holderDescription": "At the start of each combat, Summon {Summon}.",
+  "ALL_MATTERS_MINI_LEFT_HAND.flavor": "The price of living forever.",
+  "ALL_MATTERS_KNOWING_SKULL.title": "Knowing Skull",
+  "ALL_MATTERS_KNOWING_SKULL.description": "When you view your [gold]Draw Pile[/gold], its cards appear in draw order.",
+  "ALL_MATTERS_KNOWING_SKULL.flavor": "You catch a faint glimpse of your own future.",
+  "ALL_MATTERS_KNOWING_SKULL.drawPileInfo": "Cards are shown in draw order. The first card is your next draw."
 }
