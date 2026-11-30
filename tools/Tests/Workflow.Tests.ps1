@@ -423,7 +423,7 @@ Write-FixtureFile '.husky/task-runner.json' ($tasks | ConvertTo-Json -Depth 6)
 Write-FixtureFile 'record-task.ps1' @'
 param($TaskName)
 Add-Content (Join-Path $PSScriptRoot 'calls.txt') $TaskName
-if ($TaskName -eq 'pre-commit' -and (Get-Content (Join-Path $PSScriptRoot 'failure.txt')) -eq 'format') { exit 7 }
+if ($TaskName -eq 'verify-format' -and (Get-Content (Join-Path $PSScriptRoot 'failure.txt')) -eq 'format') { exit 7 }
 '@
 # The push hook sets repository-local environment variables in linked worktrees.
 # Keep the fixture's git init and hooks away from the real repository.
@@ -454,12 +454,12 @@ try {
         $hookExit = $LASTEXITCODE
         $hookCalls = @(Get-Content (Join-Path $fixture 'calls.txt') | Where-Object { $_ })
         $expected = switch ($scenario) {
-            'csharp' { 'pre-commit,stage-formatted' }
-            'format-failure' { 'pre-commit' }
+            'csharp' { 'verify-format' }
+            'format-failure' { 'verify-format' }
             default { '' }
         }
         Assert (($hookCalls -join ',') -eq $expected) "Husky $scenario must run only matching tasks in order; see $fixture/$scenario.log"
-        Assert (($hookExit -eq 0) -eq ($scenario -ne 'format-failure')) "Husky must preserve formatter failure and skip restaging; see $fixture/$scenario.log"
+        Assert (($hookExit -eq 0) -eq ($scenario -ne 'format-failure')) "Husky must preserve formatter failure; see $fixture/$scenario.log"
         "PASS: pre-commit $scenario"
     }
 } finally {
@@ -467,6 +467,297 @@ try {
     foreach ($name in $repositoryEnvironment.Keys) {
         [Environment]::SetEnvironmentVariable($name, $repositoryEnvironment[$name], 'Process')
     }
+}
+
+# Exercise the real pre-commit path end to end: the installed Husky runner, the real
+# task-runner entry and tools/CheckStagedFormat.ps1. Only the PowerShell executable is
+# substituted; the task arguments and the check script are the repository versions.
+$stagedRoot = Join-Path $fixtureRoot 'staged-format'
+$stagedFixture = Join-Path $stagedRoot 'repo'
+New-Item -ItemType Directory -Path $stagedFixture -Force | Out-Null
+
+function Get-StagedIndexSnapshot { ((git ls-files -s) -join "`n") }
+function Get-StagedWorktreeSnapshot {
+    $parts = @()
+    foreach ($file in @(Get-ChildItem -LiteralPath $stagedFixture -Recurse -File -Force |
+        Where-Object { $_.FullName -notmatch '[\\/]\.git[\\/]' } | Sort-Object FullName)) {
+        $parts += ($file.FullName + '=' + (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash)
+    }
+    return ($parts -join "`n")
+}
+function Write-StagedFile([string]$Relative, [string]$Text) {
+    $path = Join-Path $stagedFixture $Relative
+    New-Item -ItemType Directory -Path (Split-Path -Parent $path) -Force | Out-Null
+    [IO.File]::WriteAllText($path, $Text.TrimEnd("`r", "`n") + "`n", [Text.UTF8Encoding]::new($false))
+}
+function Invoke-StagedHook([string]$Name) {
+    $log = Join-Path $stagedRoot "$Name.log"
+    & git hook run pre-commit *> $log
+    return @{ Exit = $LASTEXITCODE; Output = (Get-Content -LiteralPath $log -Raw) }
+}
+function Reset-StagedFixture {
+    $resolved = [IO.Path]::GetFullPath($stagedFixture)
+    Assert ($resolved.StartsWith([IO.Path]::GetFullPath($stagedRoot), [StringComparison]::OrdinalIgnoreCase)) 'Staged-format fixture reset must stay inside its own directory.'
+    Push-Location $stagedFixture
+    try {
+        & git reset --hard --quiet HEAD
+        Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must reset to its baseline.'
+        & git clean -fdq
+        Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must clean untracked files.'
+    } finally { Pop-Location }
+}
+function Assert-StagedUnchanged([string]$Label, [string]$Index, [string]$Worktree) {
+    Assert ((Get-StagedIndexSnapshot) -ceq $Index) "$Label must not change the index."
+    Assert ((Get-StagedWorktreeSnapshot) -ceq $Worktree) "$Label must not rewrite the working tree."
+}
+
+Push-Location $stagedFixture
+try {
+    & git init --quiet
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must initialize its own repository.'
+    & git config user.email 'fixture@example.invalid'
+    & git config user.name 'Staged format fixture'
+    & git config core.hooksPath .husky
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must select its own Husky configuration.'
+    foreach ($item in @('.husky', '.editorconfig', '.gitattributes', 'global.json')) {
+        Copy-Item -LiteralPath (Join-Path $repoDir $item) -Destination (Join-Path $stagedFixture $item) -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path (Join-Path $stagedFixture 'tools') -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $repoDir 'tools/CheckStagedFormat.ps1') -Destination (Join-Path $stagedFixture 'tools/CheckStagedFormat.ps1') -Force
+    $stagedTasks = Get-Content (Join-Path $repoDir '.husky/task-runner.json') -Raw | ConvertFrom-Json
+    foreach ($task in $stagedTasks.tasks) { $task.command = $shellExecutable }
+    [IO.File]::WriteAllText((Join-Path $stagedFixture '.husky/task-runner.json'), ($stagedTasks | ConvertTo-Json -Depth 6), [Text.UTF8Encoding]::new($false))
+
+    Write-StagedFile 'AllMatters.csproj' @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+    <Compile Remove="src/Tests/**/*.cs" />
+  </ItemGroup>
+</Project>
+'@
+    Write-StagedFile 'src/A.cs' @'
+namespace Fixture;
+
+public class A
+{
+    public int Value;
+}
+'@
+    Write-StagedFile 'src/B.cs' @'
+namespace Fixture;
+
+public class B
+{
+    public int Value;
+}
+'@
+    Write-StagedFile 'src/Tests/Excluded.cs' @'
+namespace Fixture;
+
+internal class Excluded
+{
+    public int Value;
+}
+'@
+    Write-StagedFile 'docs/Note.md' 'baseline'
+    & git add -A
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must stage its baseline.'
+    & git commit --quiet --no-verify -m baseline
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must create a baseline commit.'
+
+    # Positive: only A and B are staged, both keep unstaged edits, and A is partially staged.
+    Write-StagedFile 'src/A.cs' @'
+namespace Fixture;
+
+public class A
+{
+    public int Value;
+
+    public void Staged()
+    {
+        Value = 1;
+    }
+}
+'@
+    & git add -- src/A.cs
+    Write-StagedFile 'src/A.cs' @'
+namespace Fixture;
+
+public class A
+{
+    public int Value;
+
+    public void Staged()
+    {
+        Value = 1;
+    }
+
+    public  void  Unstaged( )
+    {
+        Value=2;
+    }
+}
+'@
+    Write-StagedFile 'src/B.cs' @'
+namespace Fixture;
+
+public class B
+{
+    public int Value;
+
+    public void Staged()
+    {
+        Value = 1;
+    }
+}
+'@
+    & git add -- src/B.cs
+    Write-StagedFile 'src/B.cs' @'
+namespace Fixture;
+
+public class B
+{
+    public int Value;
+
+    public void Staged()
+    {
+        Value = 1;
+    }
+
+    public  void  Unstaged( )
+    {
+        Value=2;
+    }
+}
+'@
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'partial-pass'
+    Assert ($result.Exit -eq 0) "Formatted staged content with unformatted unstaged edits must pass; log: $stagedRoot/partial-pass.log"
+    Assert ($result.Output -match 'Staged C# formatting verified') 'A passing hook must verify staged content.'
+    Assert-StagedUnchanged 'A passing hook' $index $work
+    Assert (((git diff --name-only) -join ',') -eq 'src/A.cs,src/B.cs') 'Unstaged edits must stay unstaged.'
+    'PASS: staged format preserves partial staging'
+
+    # Negative: the index is unformatted while the working tree is formatted.
+    Reset-StagedFixture
+    Write-StagedFile 'src/A.cs' @'
+namespace Fixture;
+
+public class A
+{
+    public int Value;
+
+    public  void  Staged( )
+    {
+        Value=1;
+    }
+}
+'@
+    & git add -- src/A.cs
+    Write-StagedFile 'src/A.cs' @'
+namespace Fixture;
+
+public class A
+{
+    public int Value;
+
+    public void Staged()
+    {
+        Value = 1;
+    }
+}
+'@
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'index-fail'
+    Assert ($result.Exit -ne 0) "Unformatted staged content must fail even when the working tree is formatted; log: $stagedRoot/index-fail.log"
+    Assert ($result.Output -match 'not formatted') 'A failing hook must identify unformatted staged content.'
+    Assert-StagedUnchanged 'A failing hook' $index $work
+    Assert (((git diff --name-only) -join ',') -eq 'src/A.cs') 'A formatted working-tree edit must stay unstaged.'
+    'PASS: staged format checks the index, not the working tree'
+
+    # Positive and negative: a staged path containing a space.
+    Reset-StagedFixture
+    Write-StagedFile 'src/With Space/Spaced.cs' @'
+namespace Fixture;
+
+public class Spaced
+{
+    public  int  Value ;
+}
+'@
+    & git add -- 'src/With Space/Spaced.cs'
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'space-fail'
+    Assert ($result.Exit -ne 0) "An unformatted staged file with spaces must fail; log: $stagedRoot/space-fail.log"
+    Assert-StagedUnchanged 'A spaced-path failure' $index $work
+    Write-StagedFile 'src/With Space/Spaced.cs' @'
+namespace Fixture;
+
+public class Spaced
+{
+    public int Value;
+}
+'@
+    & git add -- 'src/With Space/Spaced.cs'
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'space-pass'
+    Assert ($result.Exit -eq 0) "A formatted staged file with spaces must pass; log: $stagedRoot/space-pass.log"
+    Assert-StagedUnchanged 'A spaced-path pass' $index $work
+    'PASS: staged format handles paths with spaces'
+
+    # A staged deletion has no index blob and must not fail.
+    Reset-StagedFixture
+    & git rm --quiet -- src/B.cs
+    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must stage the deletion.'
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'delete'
+    Assert ($result.Exit -eq 0) "A staged C# deletion must pass; log: $stagedRoot/delete.log"
+    Assert-StagedUnchanged 'A deletion-only hook' $index $work
+    'PASS: staged format skips deletions'
+
+    # No staged C# at all.
+    Reset-StagedFixture
+    Write-StagedFile 'docs/Note.md' 'changed'
+    & git add -- docs/Note.md
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'no-csharp'
+    Assert ($result.Exit -eq 0) "A commit without staged C# must pass; log: $stagedRoot/no-csharp.log"
+    Assert-StagedUnchanged 'A no-C# hook' $index $work
+    'PASS: staged format allows commits without C#'
+
+    # Scope: the project removes test sources, matching the previous dotnet format scope.
+    Reset-StagedFixture
+    Write-StagedFile 'src/Tests/Excluded.cs' @'
+namespace Fixture;
+
+internal class Excluded
+{
+    public  int  Value ;
+}
+'@
+    & git add -- src/Tests/Excluded.cs
+    $index = Get-StagedIndexSnapshot
+    $work = Get-StagedWorktreeSnapshot
+    $result = Invoke-StagedHook 'out-of-scope'
+    Assert ($result.Exit -eq 0) "Staged sources outside the format project keep the previous scope; log: $stagedRoot/out-of-scope.log"
+    Assert ($result.Output -match 'Skipping 1 staged C# file') 'The hook must report sources outside the format project.'
+    Assert-StagedUnchanged 'A scoped hook' $index $work
+    'PASS: staged format preserves the dotnet format scope'
+} finally {
+    Pop-Location
 }
 
 $requiresRoot = if ($env:ALLMATTERS_REQUIRES_ROOT) { $env:ALLMATTERS_REQUIRES_ROOT } else { Join-Path $repoDir 'tools' }
