@@ -713,8 +713,17 @@ public sealed class JigsawNativeSession
         finally { enteringAncient = false; }
     }
 
-    internal bool NativeAncientFinished(ulong player) =>
-        RunManager.Instance.EventSynchronizer.Events.Any(e => e.Owner?.NetId == player && e is AncientEventModel && e.IsFinished);
+    private readonly ConditionalWeakTable<AncientEventModel, object> faultedAncientRewards = new();
+
+    internal void RecordAncientRewardFault(AncientEventModel ancient) =>
+        faultedAncientRewards.GetOrCreateValue(ancient);
+
+    internal bool HasFaultedAncientReward() => RunManager.Instance.EventSynchronizer.Events
+        .OfType<AncientEventModel>().Any(ancient => faultedAncientRewards.TryGetValue(ancient, out _));
+
+    internal bool NativeAncientFinished(ulong player) => RunManager.Instance.EventSynchronizer.Events
+        .OfType<AncientEventModel>().Any(ancient => ancient.Owner?.NetId == player && ancient.IsFinished &&
+            !faultedAncientRewards.TryGetValue(ancient, out _));
 
     public void AncientFinished(ulong player)
     {
@@ -753,7 +762,7 @@ public sealed class JigsawNativeSession
     {
         if (Map?.Phase is not (JigsawPhase.Ancient or JigsawPhase.Exploring) || !AncientReady || !ActivePlayerIds.All(NativeAncientFinished))
             return;
-        if (settlingAncientOptions)
+        if (settlingAncientOptions || HasFaultedAncientReward())
             return;
         if (HasUnfinishedChosenAncient())
         {
@@ -1816,12 +1825,31 @@ internal static class JigsawFirstBossReturnsToMap
 [HarmonyPatch(typeof(EventRoom), "OnEventStateChanged")]
 internal static class JigsawAncientCompletion
 {
-    private static void Prefix(EventModel eventModel)
+    private static bool Prefix(EventModel eventModel)
     {
-        if (eventModel is AncientEventModel && eventModel.IsFinished)
-            JigsawNativeSession.Current?.AncientFinished(eventModel.Owner!.NetId);
+        if (eventModel is not AncientEventModel || JigsawNativeSession.Current is not { } session)
+            return true;
+        if (eventModel.IsFinished)
+            session.AncientFinished(eventModel.Owner!.NetId);
+        return !session.HasFaultedAncientReward();
     }
 }
+
+#if !STS2_PUBLIC
+[HarmonyPatch(typeof(EventModel), nameof(EventModel.FinishAfterFault))]
+internal static class JigsawAncientRewardFault
+{
+    private static void Prefix(EventModel __instance)
+    {
+        // Beta publishes StateChanged with IsFinished set even when an option throws.
+        // Record the fault before that callback can commit the Ancient checkpoint.
+        if (__instance is AncientEventModel { IsFinished: false } ancient &&
+            JigsawNativeSession.Current is { BeforeAncient: not null } session &&
+            ReferenceEquals(ancient.Owner?.RunState, session.Native))
+            session.RecordAncientRewardFault(ancient);
+    }
+}
+#endif
 
 [HarmonyPatch(typeof(RunState), nameof(RunState.FromSerializable))]
 internal static class JigsawRestoreSession

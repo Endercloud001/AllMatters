@@ -460,10 +460,28 @@ internal static class JigsawNetworkTests
                 if(Environment.GetEnvironmentVariable("JIGSAW_PENDING_ANCIENT_FAULT")=="1")
                 {
                     pendingSelection.TrySetException(new InvalidOperationException("Interrupted native card selection fixture."));
-                    for(int i=0;i<90;i++){net.Update();await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);}
-                    if(session.BeforeAncient==null || session.NativeAncientFinished(3))throw new Exception("Faulted absent native reward must retain whole rollback checkpoint without fake completion.");
+                    await synchronizer.AwaitPendingOptionTasks();
                     await saves.SaveRun(RunManager.Instance.ToSave(null),true);
-                    if(!JsonNode.DeepEquals(completeBefore,JsonNode.Parse(io.ReadFile(partialPath)!)))throw new Exception("Faulted absent reward must never persist partial native state.");
+                    var afterFault = JsonNode.Parse(io.ReadFile(partialPath)!);
+                    bool checkpointRetained = session.BeforeAncient != null;
+                    bool rewardFinished = session.NativeAncientFinished(3);
+                    var afterFaultMap = session.Map.CreateSave();
+                    bool orderedCompletion = afterFaultMap.AncientCompleted.Contains(3UL);
+                    bool roomPreFinished = native.CurrentRoom!.IsPreFinished;
+                    if (!checkpointRetained || rewardFinished || orderedCompletion || roomPreFinished ||
+                        afterFaultMap.Phase != JigsawPhase.Ancient || session.Map.ContinuedPlayers.Count != 0 ||
+                        !JsonNode.DeepEquals(completeBefore, afterFault))
+                    {
+                        var beforeFields = completeBefore!.AsObject();
+                        var afterFields = afterFault!.AsObject();
+                        var changed = beforeFields.Select(field => field.Key).Union(afterFields.Select(field => field.Key))
+                            .Where(key => beforeFields.ContainsKey(key) != afterFields.ContainsKey(key) ||
+                                !JsonNode.DeepEquals(beforeFields[key], afterFields[key]));
+                        throw new Exception($"Faulted absent native reward must retain whole rollback checkpoint without fake completion. " +
+                            $"Checkpoint={checkpointRetained}; reward={rewardFinished}; ordered completion={orderedCompletion}; " +
+                            $"room prefinished={roomPreFinished}; phase={afterFaultMap.Phase}; continued={session.Map.ContinuedPlayers.Count}; " +
+                            $"changed save fields=[{string.Join(", ", changed)}].");
+                    }
                     File.WriteAllText(Path.Combine(directory,role+".fault-checked"),"checked");
                     await Until(()=>remainingRoles.All(r=>File.Exists(Path.Combine(directory,r+".fault-checked"))),"remaining replicas retain failed reward rollback");
                     if(host!=null){await Until(()=>children.All(p=>p.HasExited),"fault scenario clients exit");if(children.Any(p=>p.ExitCode!=0))throw new Exception("Fault scenario child failed.");}
