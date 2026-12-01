@@ -32,12 +32,12 @@
 
 ## 下载与安装
 
-v0.1.2c 需要 [RitsuLib 0.6.16 完整 variant-pack](https://github.com/BAKAOLC/STS2-RitsuLib/releases/download/v0.6.16/STS2-RitsuLib.0.6.16.variant-pack.zip)。按游戏主菜单显示的版本选择安装包。Public 构建的验证目标为 0.107.1，当前 Steam 正式版 0.111.1 尚未验证。联机玩家应使用相同的游戏版本和兼容模组组合。
+v0.1.3 需要 [RitsuLib 0.6.16 完整 variant-pack](https://github.com/BAKAOLC/STS2-RitsuLib/releases/download/v0.6.16/STS2-RitsuLib.0.6.16.variant-pack.zip)。按游戏主菜单显示的版本选择安装包。Public 构建的验证目标为 0.107.1。联机玩家应使用相同的游戏版本和兼容模组组合。
 
-| 游戏版本 | v0.1.2c 安装包 |
+| 游戏版本 | v0.1.3 安装包 |
 | --- | --- |
-| public / 0.107.1 | [AllMatters-v0.1.2c-public.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.2c/AllMatters-v0.1.2c-public.zip) |
-| public-beta / 0.114.0 | [AllMatters-v0.1.2c-public-beta.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.2c/AllMatters-v0.1.2c-public-beta.zip) |
+| public / 0.107.1 | [AllMatters-v0.1.3-public.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.3/AllMatters-v0.1.3-public.zip) |
+| public-beta / 0.114.0 | [AllMatters-v0.1.3-public-beta.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.3/AllMatters-v0.1.3-public-beta.zip) |
 
 1. 退出游戏，解压对应游戏分支的 AllMatters 安装包。
 2. 在 Steam 的游戏「管理 → 浏览本地文件」打开安装目录。放入解压后的模组，确保清单位于 `mods/AllMatters/AllMatters.json`。
