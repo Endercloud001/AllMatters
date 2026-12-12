@@ -4,7 +4,7 @@
 
 退出游戏，在 Steam 中确认《Slay the Spire 2》使用 `public-beta`，并在游戏安装目录的 `release_info.json` 确认 `v0.115.0`（`5b7e59a8`）。备份旧 `mods/AllMatters/`，用本次测试包中的 `AllMatters/` 替换。清单显示 `v0.1.3`，与本轮适配的基线版本相同。
 
-安装完整的 RitsuLib 0.6.19 variant-pack 到 `mods/STS2-RitsuLib/`，完整保留 `shared/`、`compat/`、`assets.zip` 和清单。先把旧 RitsuLib 目录移出 `mods/`，再在游戏模组设置中启用 AllMatters 和 RitsuLib。联机各端使用相同的游戏版本和测试包。[RitsuLib 0.6.19](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.19)
+先把旧 RitsuLib 目录移出 `mods/`，再将 RitsuLib 0.6.19 variant-pack 的全部内容解压到 `mods/STS2-RitsuLib/`。确认 `mod_manifest.json`、`assets.rpak`、`shared/` 和 `compat/` 直接位于该目录下。在游戏模组设置中启用 AllMatters 和 RitsuLib。联机各端使用相同的游戏版本和测试包。[RitsuLib 0.6.19](https://github.com/BAKAOLC/STS2-RitsuLib/releases/tag/v0.6.19)
 
 ## 修复后验证项
 
