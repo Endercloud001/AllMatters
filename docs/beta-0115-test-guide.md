@@ -1,5 +1,7 @@
 # Beta v0.115.0 实机验收
 
+2026-12-12，用户确认 Beta v0.115.0 实机验收通过。v0.1.3a 发布包沿用本次验收的构建产物。
+
 ## 安装
 
 退出游戏，在 Steam 中确认《Slay the Spire 2》使用 `public-beta`，并在游戏安装目录的 `release_info.json` 确认 `v0.115.0`（`5b7e59a8`）。备份旧 `mods/AllMatters/`，用本次测试包中的 `AllMatters/` 替换。清单显示 `v0.1.3`，与本轮适配的基线版本相同。
