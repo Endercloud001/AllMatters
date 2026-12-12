@@ -495,7 +495,7 @@ internal static class JigsawHuntingHolesCheckpointTests
                 catch (InvalidDataException error) when (error.Message == "事件战前点的父事件、初始遭遇或队员不匹配。") { rejection = error; }
                 Check(rejection != null && ReferenceEquals(JigsawNativeSession.Current, session) && ReferenceEquals(session.Map, map) &&
                     ReferenceEquals(rejectedRun.CurrentRoom, previousRoom) && rejectedRun.CurrentRoomCount == roomCount &&
-                    manager.EventSynchronizer.Events.Count == 0 && startup.OpeningCalls == openingCalls &&
+                    !manager.EventSynchronizer.Events.Any() && startup.OpeningCalls == openingCalls &&
                     JsonSerializer.Serialize(rejectedRun.Players.Select(player => player.ToSerializable()).ToArray(), CompleteStateJson) == players &&
                     JsonSerializer.Serialize(rejectedRun.Rng.ToSerializable(), CompleteStateJson) == rng &&
                     JsonSerializer.Serialize(rejectedRun.CurrentMapPointHistoryEntry, CompleteStateJson) == history &&

@@ -46,8 +46,9 @@ internal static class ConditionalSharedSynchronization
 {
     private static void Postfix(EventSynchronizer __instance, ref bool __result)
     {
-        if (__instance.Events.FirstOrDefault() is WhisperingHollow or FieldOfManSizedHoles)
-            __result = __instance.Events[0].IsShared;
+        var first = __instance.Events.FirstOrDefault();
+        if (first is WhisperingHollow or FieldOfManSizedHoles)
+            __result = first.IsShared;
     }
 }
 

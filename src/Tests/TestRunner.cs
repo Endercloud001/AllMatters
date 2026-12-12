@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.Loader;
 using Godot;
@@ -65,6 +66,7 @@ public partial class TestRunner : Node
             if (!ProjectSettings.LoadResourcePack(Path.GetFullPath(modPack), replaceFiles: false))
                 throw new Exception("Build the AllMatters resource pack before running event tests.");
             var gameAssembly = Assembly.Load("sts2");
+            MountStrippedScriptPaths(gameAssembly, Path.GetDirectoryName(spineExtension)!);
             Console.WriteLine($"Test loaded sts2: {gameAssembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion}; location={gameAssembly.Location}");
             bool initializationReported = false;
             int result = await HelloWorldTests.Run(OS.GetCmdlineUserArgs(), name =>
@@ -92,6 +94,40 @@ public partial class TestRunner : Node
             Console.Error.WriteLine(exception);
             GetTree().Quit(1);
         }
+    }
+
+    // The editor host opens the script files before resolving their types in sts2.dll.
+    // Beta 0.115 stripped even the single newline that public exports for each script.
+    private static void MountStrippedScriptPaths(Assembly game, string directory)
+    {
+        if (!Godot.FileAccess.FileExists("res://scenes/screens/feedback_screen/feedback_screen.tscn"))
+            return;
+        var paths = game.GetTypes().SelectMany(type => type.GetCustomAttributes<ScriptPathAttribute>(false))
+            .Select(attribute => attribute.Path)
+            .Where(path => path.StartsWith("res://", StringComparison.Ordinal) && path.EndsWith(".cs", StringComparison.Ordinal))
+            .Distinct().ToArray();
+        if (paths.Length == 0 || paths.Any(Godot.FileAccess.FileExists))
+            return;
+
+        string pack = Path.Combine(directory, $"scripts-{game.ManifestModule.ModuleVersionId}.zip");
+        if (!File.Exists(pack))
+        {
+            string temporary = $"{pack}.{System.Environment.ProcessId}";
+            using (var archive = new ZipArchive(File.Create(temporary), ZipArchiveMode.Create))
+            {
+                foreach (string path in paths)
+                {
+                    using var entry = archive.CreateEntry(path["res://".Length..], CompressionLevel.NoCompression).Open();
+                    entry.WriteByte((byte)'\n');
+                }
+            }
+            // Network fixtures start multiple editor hosts against the same assembly.
+            try { File.Move(temporary, pack); }
+            catch (IOException) when (File.Exists(pack)) { File.Delete(temporary); }
+        }
+        if (!ProjectSettings.LoadResourcePack(pack, replaceFiles: false))
+            throw new Exception($"Cannot mount the test script paths for {game.Location}.");
+        Console.WriteLine($"Mounted {paths.Length} stripped script paths from {game.Location}.");
     }
 }
 
