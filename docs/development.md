@@ -1,12 +1,12 @@
 # 开发环境
 
-## 当前开发目标（2026-11-25）
+## 当前开发目标（2026-12-12）
 
-当前目标为 **public-beta v0.114.0**（`a7b9a9c0`）与 **public v0.107.1**。Beta 独立开发副本位于主仓 `.local/beta-resource-recovery-20261125/beta1140-content/`，含匹配的 DLL、PCK 和 Spine。旧 Beta 测试记录继续按各自版本读取。
+当前目标为 **public-beta v0.115.0**（`5b7e59a8`）与 **public v0.107.1**。Beta 开发和测试使用已更新至 v0.115.0 的 Steam 安装中的 DLL、PCK 和 Spine。旧 Beta 测试记录继续按各自版本读取。
 
-使用完整 RitsuLib **0.6.16 variant-pack**，解压到 `.local/dependencies/RitsuLib-0.6.16/` 或在 `Paths.local.props` 设置 `RitsuLibDir`。Public 引用 `compat/0.107.1`，Beta 引用 `compat/0.114.0`。v0.114.0 给原生卡牌升降级方法加入参数，误用 `compat/0.113.0` 会导致 RitsuLib 的两个关键补丁失败并回滚。
+使用完整 RitsuLib **0.6.19 variant-pack**，解压到 `.local/dependencies/RitsuLib-0.6.19/` 或在 `Paths.local.props` 设置 `RitsuLibDir`。Public 引用 `compat/0.107.1`，Beta v0.115.0 引用包内的 `compat/0.114.0`。RitsuLib 0.6.19 识别 v0.115.0 的 `Hook.BeforeSideTurnEnd` 新重载。
 
-API 反编译按实际版本分目录，本轮使用 `.local/api/queries/public-v0.107.1/` 与 `.local/api/queries/public-beta-v0.114.0/`。匹配 Public 资源及所需辅助依赖位于主仓 `.local/public-resource-recovery-20261113/public107-content/`。测试宿主按所选目标加载 DLL、PCK 和 Spine，日志记录实际程序集版本与资源路径。
+API 反编译按实际版本分目录，本轮使用 `.local/api/queries/public-v0.107.1/` 与 `.local/api/queries/public-beta-v0.115.0/`。匹配 Public 资源及所需辅助依赖位于主仓 `.local/public-resource-recovery-20261113/public107-content/`。测试宿主按所选目标加载 DLL、PCK 和 Spine，日志记录实际程序集版本与资源路径。
 
 ## 已发现环境（2026-10-20）
 
