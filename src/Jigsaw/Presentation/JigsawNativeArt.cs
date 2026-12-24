@@ -106,11 +106,41 @@ internal sealed class JigsawNativeArt(ActModel? act)
         target.DrawTextureRect(paperMiddle, new Rect2(0, cap, size.X, size.Y * .24f), false);
         target.DrawTextureRect(paperBottom, new Rect2(0, size.Y - cap, size.X, cap), false);
     }
+    internal static string? GraveyardEmblemBase(string? bossNodePath) =>
+        JigsawGraveyardPaperMap.GraveyardEmblemBase(bossNodePath);
+    private Node2D? TryCreateGraveyardBossEmblem(EncounterModel encounter)
+    {
+        if (act == null || !JigsawGraveyardPaperMap.IsGraveyardAct(act))
+            return null;
+        if (GraveyardEmblemBase(encounter.BossNodePath) is not { } emblemBase)
+            return null;
+        if (JigsawGraveyardPaperMap.TryLoadBossTexture(emblemBase + ".png") is { } cutout)
+        {
+            var visual = new Node2D();
+            var main = new Sprite2D { Name = "GraveyardBossEmblem", Texture = cutout };
+            if (JigsawGraveyardPaperMap.TryLoadBossTexture(emblemBase + "_shadow.png") is { } shadow)
+                main.AddChild(new Sprite2D { Name = "EmblemShadow", Texture = shadow, ShowBehindParent = true, Modulate = new Color(0f, 0f, 0f, 0.4f) });
+            visual.AddChild(main);
+            return visual;
+        }
+        if (JigsawGraveyardPaperMap.TryLoadBossTexture(emblemBase + "_flat.png") is { } flat)
+        {
+            var visual = new Node2D();
+            var main = new Sprite2D { Name = "GraveyardBossEmblemFlat", Texture = flat };
+            if (JigsawGraveyardPaperMap.TryLoadBossTexture(emblemBase + "_flat_outline.png") is { } outline)
+                main.AddChild(new Sprite2D { Name = "EmblemOutline", Texture = outline, ShowBehindParent = true, Modulate = act.MapBgColor });
+            visual.AddChild(main);
+            return visual;
+        }
+        return null;
+    }
     internal Node2D? Boss(JigsawRoom room)
     {
         if (act == null)
             return null;
         var encounter = (room == JigsawRoom.SecondBoss ? act.SecondBossEncounter : act.BossEncounter) ?? throw new InvalidOperationException("The active native act has no selected boss.");
+        if (TryCreateGraveyardBossEmblem(encounter) is { } graveyardEmblem)
+            return graveyardEmblem;
         var visual = new Node2D();
         if (encounter.BossNodeSpineResource != null)
         {
