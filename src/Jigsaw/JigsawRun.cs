@@ -260,6 +260,7 @@ public sealed partial class JigsawRun
                 placements.Add(p.PieceId, p);
             external.Clear();
             external.AddRange(result.Edges);
+            ConfigureSoulGates();
         }
         choices.Clear();
         holdings.Clear();
@@ -300,6 +301,8 @@ public sealed partial class JigsawRun
             if (Nodes.Any(n => n.Room is not (JigsawRoom.Boss or JigsawRoom.SecondBoss) && !ordinaryReachable.Contains(n.Id)))
                 check = JigsawResult.Reject(JigsawFailure.BossBlocksOrdinaryRooms);
         }
+        if (check.Success)
+            ConfigureSoulGates();
         choices.Clear();
         Phase = check.Success ? JigsawPhase.Ancient : JigsawPhase.Editing;
         return check;
@@ -374,7 +377,7 @@ public sealed partial class JigsawRun
         {
             if (Phase != JigsawPhase.Exploring || HasDeferredAncient || CurrentNode != null || PendingEntry != null)
                 return [];
-            return DestinationsAfter(completed);
+            return DestinationsAfter(completed).Keys.ToArray();
         }
     }
     public bool IsEndgame
@@ -391,18 +394,25 @@ public sealed partial class JigsawRun
     }
     public JigsawEnterAttempt? BeginEnter(int node)
     {
-        if (!AvailableDestinations.Contains(node))
+        if (Phase != JigsawPhase.Exploring || HasDeferredAncient || CurrentNode != null || PendingEntry != null ||
+            !DestinationsAfter(completed, node).TryGetValue(node, out var source))
             return null;
+        return PrepareEntry(node, source);
+    }
+
+    private JigsawEnterAttempt PrepareEntry(int node, JigsawEdge source)
+    {
         if (RemainingSteps == 0 && !bossChecked && !HuntingActive)
         { HuntingActive = true; huntingPending = false; }
         destinationVotes.Clear();
-        PendingEntry = new(++nextEntry, node);
+        PendingEntry = new(++nextEntry, node) { SourceEdge = source };
         return PendingEntry;
     }
     public JigsawResult AbandonEntry(long attempt)
     {
         if (PendingEntry?.Id != attempt)
             return JigsawResult.Reject(JigsawFailure.StaleEntry);
+        RollbackPayment();
         PendingEntry = null;
         destinationVotes.Clear();
         return JigsawResult.Ok;
@@ -410,6 +420,8 @@ public sealed partial class JigsawRun
     public JigsawResult ConfirmEnter(long attempt)
     {
         if (PendingEntry?.Id != attempt || Phase != JigsawPhase.Exploring || HasDeferredAncient)
+            return JigsawResult.Reject(JigsawFailure.StaleEntry);
+        if (!OpenSoulGate(PendingEntry))
             return JigsawResult.Reject(JigsawFailure.StaleEntry);
         CurrentNode = PendingEntry.NodeId;
         currentEntry = attempt;
@@ -497,6 +509,8 @@ public sealed partial class JigsawRun
         ancientCompleted.Clear();
         continued.Clear();
         Phase = JigsawPhase.Ancient;
+        soulGates.Clear();
+        SoulParty = null;
         ClearHuntingData();
         return JigsawResult.Ok;
     }
@@ -505,7 +519,7 @@ public sealed partial class JigsawRun
     {
         CompleteMapBossVictory();
     }
-    public JigsawSave CreateSave() => new(Pool.Select(p => p with { Nodes = p.Nodes.ToArray(), InternalEdges = p.InternalEdges.ToArray() }).ToArray(), placements.Values.ToArray(), external.ToArray(), Phase, Budget, players.ToArray(), Steps, FirstProgress, visited.ToArray(), completed.ToArray(), CurrentNode, PendingEntry, nextEntry, ancientCompleted.ToArray()) { OriginalPlayers = originalPlayers.ToArray(), StepRelicBonus = StepRelicBonus, Hunting = SaveHunting(), QuestMarkers = SaveQuestMarkers(), AutomaticWitness = AutomaticWitness is { } witness ? new(witness.Placements.ToArray(), witness.Edges.ToArray()) : null, AutomaticOperation = AutomaticOperation is { } operation ? operation with { CandidateOrder = operation.CandidateOrder.ToArray() } : null, GenerationRandomState = generationRandomState, DestinationRandomState = destinationRandomState, ResolvedRooms = resolvedRooms.Count == 0 ? null : new(resolvedRooms), ShopStates = shopInventories.Count > 0 ? shopInventories.ToDictionary(kv => $"{kv.Key.nodeId}_{kv.Key.playerId}", kv => (object)kv.Value) : null };
+    public JigsawSave CreateSave() => new(Pool.Select(p => p with { Nodes = p.Nodes.ToArray(), InternalEdges = p.InternalEdges.ToArray() }).ToArray(), placements.Values.ToArray(), external.ToArray(), Phase, Budget, players.ToArray(), Steps, FirstProgress, visited.ToArray(), completed.ToArray(), CurrentNode, PendingEntry, nextEntry, ancientCompleted.ToArray()) { OriginalPlayers = originalPlayers.ToArray(), StepRelicBonus = StepRelicBonus, Hunting = SaveHunting(), QuestMarkers = SaveQuestMarkers(), SoulGates = soulGates.Count == 0 ? null : soulGates.ToArray(), AutomaticWitness = AutomaticWitness is { } witness ? new(witness.Placements.ToArray(), witness.Edges.ToArray()) : null, AutomaticOperation = AutomaticOperation is { } operation ? operation with { CandidateOrder = operation.CandidateOrder.ToArray() } : null, GenerationRandomState = generationRandomState, DestinationRandomState = destinationRandomState, ResolvedRooms = resolvedRooms.Count == 0 ? null : new(resolvedRooms), ShopStates = shopInventories.Count > 0 ? shopInventories.ToDictionary(kv => $"{kv.Key.nodeId}_{kv.Key.playerId}", kv => (object)kv.Value) : null };
     public static JigsawRun Restore(JigsawSave save, IEnumerable<ulong>? activePlayers = null)
         => RestoreCore(save, activePlayers, allowDeferredAncient: false);
 
@@ -567,6 +581,7 @@ public sealed partial class JigsawRun
             if (run.AutomaticOperation != null && !JigsawAutomatic.Validate(run, new(save.Placements, save.ExternalEdges)).Success)
                 throw new ArgumentException("Finalized automatic checkpoint does not satisfy automatic requirements.", nameof(save));
         }
+        run.RestoreSoulGates(save.SoulGates);
         if (activePlayers != null)
         {
             var connected = activePlayers.ToHashSet();
