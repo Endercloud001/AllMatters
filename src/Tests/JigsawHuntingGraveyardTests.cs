@@ -178,6 +178,49 @@ internal static class JigsawHuntingGraveyardTests
         return Task.CompletedTask;
     }
 
+    internal static async Task<(NetHostGameService Host, NetClientGameService Client)> ConnectOwners()
+    {
+        NetHostGameService? host = null;
+        NetClientGameService? client = null;
+        try
+        {
+            MegaCrit.Sts2.Core.Multiplayer.Serialization.MessageTypes.Initialize();
+#if STS2_PUBLIC
+            host = new NetHostGameService();
+            client = new NetClientGameService();
+#else
+            host = new NetHostGameService(PeerVersionInfo.LocalDefault());
+            client = new NetClientGameService(PeerVersionInfo.LocalDefault());
+#endif
+            using var socket = new System.Net.Sockets.UdpClient(0);
+            ushort port = (ushort)((System.Net.IPEndPoint)socket.Client.LocalEndPoint!).Port;
+            socket.Close();
+            Check(!host.StartENetHost(port, 1).HasValue, "The two native owners authenticate on a loopback host.");
+            host.ClientConnected += id => host.SetPeerReadyForBroadcasting(id);
+            var transport = new ENetClient(client);
+            client.Initialize(transport, PlatformType.None);
+            client.RegisterMessageHandler<InitialGameInfoMessage>((_, _) => { });
+            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            var connect = transport.ConnectToHost(2, "127.0.0.1", port, timeout.Token);
+            var tree = (SceneTree)Engine.GetMainLoop();
+            while (!timeout.IsCancellationRequested && (!connect.IsCompleted || host.ConnectedPeers.Count != 1 || !client.IsConnected))
+            {
+                host.Update();
+                client.Update();
+                await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
+            }
+            Check(!timeout.IsCancellationRequested && !(await connect).HasValue &&
+                host.NetId == 1 && host.ConnectedPeers.Single().peerId == 2, "Both original native owners are connected.");
+            return (host, client);
+        }
+        catch
+        {
+            if (client?.IsConnected == true) client.Disconnect(NetError.Quit);
+            if (host?.IsConnected == true) host.Disconnect(NetError.Quit);
+            throw;
+        }
+    }
+
     private static async Task LightLanternOpening(string path)
     {
         using var graveyard = GraveyardScope.Load(path);
@@ -196,36 +239,7 @@ internal static class JigsawHuntingGraveyardTests
             var original = acts[0];
             try
             {
-                if (count > 1)
-                {
-                    MegaCrit.Sts2.Core.Multiplayer.Serialization.MessageTypes.Initialize();
-#if STS2_PUBLIC
-                    host = new NetHostGameService();
-                    client = new NetClientGameService();
-#else
-                    host = new NetHostGameService(PeerVersionInfo.LocalDefault());
-                    client = new NetClientGameService(PeerVersionInfo.LocalDefault());
-#endif
-                    using var socket = new System.Net.Sockets.UdpClient(0);
-                    ushort port = (ushort)((System.Net.IPEndPoint)socket.Client.LocalEndPoint!).Port;
-                    socket.Close();
-                    Check(!host.StartENetHost(port, 1).HasValue, "The two native owners authenticate on a loopback host.");
-                    host.ClientConnected += id => host.SetPeerReadyForBroadcasting(id);
-                    var transport = new ENetClient(client);
-                    client.Initialize(transport, PlatformType.None);
-                    client.RegisterMessageHandler<InitialGameInfoMessage>((_, _) => { });
-                    using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-                    var connect = transport.ConnectToHost(2, "127.0.0.1", port, timeout.Token);
-                    var tree = (SceneTree)Engine.GetMainLoop();
-                    while (!timeout.IsCancellationRequested && (!connect.IsCompleted || host.ConnectedPeers.Count != 1 || !client.IsConnected))
-                    {
-                        host.Update();
-                        client.Update();
-                        await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
-                    }
-                    Check(!timeout.IsCancellationRequested && !(await connect).HasValue &&
-                        host.NetId == 1 && host.ConnectedPeers.Single().peerId == 2, "Both original native owners are connected.");
-                }
+                if (count > 1) (host, client) = await ConnectOwners();
                 manager.SetUpTest(native, host is null ? new NetSingleplayerGameService() : host);
                 manager.CombatReplayWriter.IsEnabled = false;
                 LocalContext.NetId = 1;

@@ -36,7 +36,8 @@ internal static class JigsawHuntingNativeTests
       ("Jigsaw hunting map notice follows safe exhaustion and Boss lifecycle", MapNotice),
       ("Jigsaw hunting native control command uses ordered action and preserves history", Command),
       ("Jigsaw hunting native final map Boss clears before reward save and restore", BossVictory),
-      ("Jigsaw hunting native legacy complete points migrate from primary and selected backup", Legacy) ];
+      ("Jigsaw hunting native legacy complete points migrate from primary and selected backup", Legacy),
+      ..JigsawGraveyardRestTests.Cases() ];
     private static void Require(bool value, string reason) => NativeEventTests.Check(value, reason);
 
     private static Task GraveyardRestFlow()
