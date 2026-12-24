@@ -225,6 +225,20 @@ public sealed class JigsawNativeSession
         }
     }
 
+    private static JigsawGateKind? ExpectedGateKind(IRunState native) =>
+        native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType().FullName switch
+        {
+            "Graveyard.Core.Acts.Graveyard" => JigsawGateKind.Soul,
+            "TreasureVault.Core.Acts.TreasureVault" => JigsawGateKind.VaultToll,
+            _ => null
+        };
+
+    private static bool GateKindAllowed(JigsawGateKind? expected, JigsawSoulGate[] gates) =>
+        gates.All(g => g != null && Enum.IsDefined(g.Kind) &&
+            (expected is { } required
+                ? g.Kind == required
+                : g.Kind == JigsawGateKind.Soul));
+
     private bool actMasksPending;
     private void SetActMap(JigsawRun map)
     {
@@ -232,7 +246,11 @@ public sealed class JigsawNativeSession
         Map = map;
         map.Settlement = JigsawSettlement.For(Native);
         map.Settlement?.Install(Native.Act.GetType());
-        map.SoulParty = JigsawGraveyardGates.Bind(Native);
+        var party = JigsawGraveyardGates.Bind(Native) ?? (IJigsawSoulParty?)JigsawVaultGates.Bind(Native);
+        if (party != null && map.SoulGates.Any(g => g.Kind != party.GateKind) ||
+            party == null && map.SoulGates.Any(g => g.Kind == JigsawGateKind.VaultToll))
+            throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");
+        map.SoulParty = party;
         JigsawGraveyardTime.Install(Native);
     }
 
@@ -290,6 +308,9 @@ public sealed class JigsawNativeSession
         var mapData = data.Map.OriginalPlayers == null ? data.Map with { OriginalPlayers = originals } : data.Map;
         if (!originals.ToHashSet().SetEquals(mapData.OriginalPlayers!))
             throw new InvalidDataException("拼图原队员与原生存档角色名单不一致，不能替换角色恢复。");
+        if (mapData.SoulGates is { Length: > 0 } savedGates &&
+            !GateKindAllowed(ExpectedGateKind(native), savedGates))
+            throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");
         bool canActivate = !JigsawLobbyCheckpoint.IsValidating &&
             ReferenceEquals(RunManager.Instance.DebugOnlyGetState(), native);
         if (!canActivate)
@@ -1397,7 +1418,9 @@ public sealed class JigsawNativeSession
             if (deferPayment && observed)
             {
                 if (netService is NetSingleplayerGameService && !await PayForEntry(Map, attempt.Id))
-                    throw new IOException("灵魂门付款失败，已保留进房检查点。");
+                    throw new IOException(Map.PaymentKind == JigsawGateKind.VaultToll
+                        ? "收费通路付款失败，已保留进房检查点。"
+                        : "灵魂门付款失败，已保留进房检查点。");
                 deferPayment = false;
                 RoomReady();
             }

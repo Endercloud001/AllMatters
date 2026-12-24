@@ -18,6 +18,22 @@ public partial class JigsawScreen
         return new((first + second - size) / 2, size);
     }
 
+    internal static (string[] Lines, string Description) DescribeGate(JigsawSoulGate gate, IJigsawSoulParty? party = null, bool checkMismatch = false)
+    {
+        (string[] Lines, string Description) result = gate.Kind switch
+        {
+            JigsawGateKind.VaultToll => gate.Used
+                ? (new[] { "已开" }, "收费通路已开，通行免费")
+                : (new[] { "20", "金币" }, "每人支付 20 金币，账本 +0.5。免费入口优先。"),
+            _ => gate.Used
+                ? (new[] { "已开" }, "灵魂门已开，通行免费")
+                : (new[] { "3魂", "10血" }, "每人支付 3 灵魂和 10 生命，须有至少 11 生命。免费入口优先。")
+        };
+        if (checkMismatch && !gate.Used && (party == null || party.GateKind != gate.Kind))
+            return (result.Lines, result.Description + "（当前幕支付方式不匹配，无法通过。）");
+        return result;
+    }
+
     private void DrawSoulPrices(CanvasItem target)
     {
         if (map.SoulGates.Count == 0)
@@ -36,22 +52,28 @@ public partial class JigsawScreen
         {
             var box = SoulPriceBounds(gate);
             bool active = hover && box.HasPoint(mouse);
-            var ink = gate.Used ? new Color("9edbc5") : new Color("ffdb91");
+            bool mismatched = !gate.Used && (map.SoulParty == null || map.SoulParty.GateKind != gate.Kind);
+            var (lines, hintText) = DescribeGate(gate, map.SoulParty, checkMismatch: true);
+            var ink = gate.Used
+                ? new Color("9edbc5")
+                : mismatched || gate.Kind == JigsawGateKind.VaultToll && !map.SoulParty!.CanPay()
+                    ? new Color("ff5a4e")
+                    : new Color("ffdb91");
             target.DrawRect(box, new Color("251e29"));
             target.DrawRect(box, active ? Colors.White : ink, false, Math.Max(1, cell * .035f));
             void Line(string text, float baseline) => target.DrawString(font, box.Position + new Vector2(0, baseline * cell),
                 text, HorizontalAlignment.Center, box.Size.X, pixels, ink);
-            if (gate.Used)
-                Line("已开", .5f);
+            if (lines.Length == 1)
+                Line(lines[0], .5f);
             else
             {
-                Line("3魂", .33f);
-                Line("10血", .68f);
+                Line(lines[0], .33f);
+                Line(lines[1], .68f);
             }
             if (active)
             {
                 hint = box;
-                description = gate.Used ? "灵魂门已开，通行免费" : "每人支付 3 灵魂和 10 生命，须有至少 11 生命。免费入口优先。";
+                description = hintText;
             }
         }
         SoulPricesDrawn?.Invoke(target);

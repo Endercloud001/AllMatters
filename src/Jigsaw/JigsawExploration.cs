@@ -48,10 +48,18 @@ public sealed partial class JigsawRun
             Consider(edge.Second, edge.First, edge);
         }
         // Only consult balances after seeing every approach to the requested room.
-        var paid = routes.Where(pair => ClosedGate(pair.Value) != null).Select(pair => pair.Key).ToArray();
-        if (paid.Length > 0 && SoulParty?.CanPay() != true)
-            foreach (int id in paid)
-                routes.Remove(id);
+        var paid = routes.Where(pair => ClosedGate(pair.Value) != null).ToArray();
+        if (paid.Length > 0)
+        {
+            bool? canPay = null;
+            foreach (var (id, edge) in paid)
+            {
+                var gate = ClosedGate(edge)!;
+                bool matched = SoulParty != null && gate.Kind == SoulParty.GateKind;
+                if (!matched || !(canPay ??= SoulParty!.CanPay()))
+                    routes.Remove(id);
+            }
+        }
         return routes;
 
         void Consider(int from, int to, JigsawEdge edge)
