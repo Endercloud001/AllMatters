@@ -37,8 +37,36 @@ internal sealed class JigsawDrawingTools : IDisposable
 
     internal bool IsDrawing => input != null;
     internal bool IsSharing => sharing;
+    internal Func<InputEvent, bool>? PriorityInput { get; set; }
+    internal bool TryConsumePriorityInput(InputEvent inputEvent) =>
+        PriorityInput != null && PriorityInput(inputEvent);
+    internal bool IsOverToolbar(Vector2 viewportPosition)
+    {
+        if (!tools.IsVisibleInTree() && !share.IsVisibleInTree())
+            return false;
+        foreach (var control in new Control[] { drawButton, eraseButton, clearButton, share })
+        {
+            if (!GodotObject.IsInstanceValid(control) || !control.IsVisibleInTree())
+                continue;
+            var local = control.GetGlobalTransformWithCanvas().AffineInverse() * viewportPosition;
+            if (new Rect2(Vector2.Zero, control.Size).HasPoint(local))
+                return true;
+        }
+        return false;
+    }
     internal static bool IsMoving(NMapDrawings layer) => moving > 0 && layers.TryGetValue(layer, out _);
     internal static bool UsesLayer(NMapDrawings layer) => layers.TryGetValue(layer, out _);
+    internal static bool ShouldBlockMouseInput(NMapDrawings layer, NMouseModeMapDrawingInput inputInstance)
+    {
+        if (!layers.TryGetValue(layer, out var adapter))
+            return false;
+        return !ReferenceEquals(adapter.input, inputInstance) ||
+               inputInstance.IsQueuedForDeletion() ||
+               adapter.sharing ||
+               adapter.screen.IsGenerating ||
+               adapter.screen.IsBlockedByForegroundUi() ||
+               layer.GetLocalDrawingMode(true) == DrawingMode.None;
+    }
     private static void Move(Node node, Node parent)
     {
         moving++;
@@ -100,7 +128,11 @@ internal sealed class JigsawDrawingTools : IDisposable
         tools.Visible = share.Visible = exploring;
         drawings.Visible = exploring;
         if (!exploring)
-        { Stop(); return; }
+        {
+            if (IsDrawing)
+                Stop();
+            return;
+        }
         PositionToolbar();
         share.Position = new(screen.Size.X - share.Size.X - 24, screen.Size.Y - share.Size.Y - 24);
         var nextBounds = screen.DrawingBounds.Grow(2);
@@ -176,6 +208,7 @@ internal sealed class JigsawDrawingTools : IDisposable
         Stop();
         if (!wasActive)
         {
+            screen.CancelMapGesture();
             input = NMapDrawingInput.Create(drawings, mode);
             input.Finished += () => { input = null; UpdateButtons(); };
             screen.AddChild(input);
@@ -191,9 +224,12 @@ internal sealed class JigsawDrawingTools : IDisposable
 
     internal void Stop()
     {
+        bool wasDrawing = input != null;
         if (input != null && GodotObject.IsInstanceValid(input))
             input.StopDrawing();
         input = null;
+        if (wasDrawing)
+            screen.CancelMapGesture();
     }
 
     internal void Clear()
@@ -215,6 +251,7 @@ internal sealed class JigsawDrawingTools : IDisposable
     internal void BeginShare()
     {
         Stop();
+        screen.CancelMapGesture();
         sharing = true;
         oldPaperSize = paper.Size;
         oldPaperPosition = paper.Position;
@@ -344,6 +381,12 @@ internal static class JigsawDrawingMouseCoordinates
     {
         if (!JigsawDrawingTools.UsesLayer(____drawings) || !__instance.IsVisibleInTree())
             return true;
+        if (JigsawDrawingTools.ShouldBlockMouseInput(____drawings, __instance))
+        {
+            if (____drawings.IsLocalDrawing())
+                ____drawings.StopLineLocal();
+            return false;
+        }
         // Native mouse input uses Inverse(), which assumes an orthonormal basis.
         // Puzzle strokes need the full inverse of the scaled drawing layer.
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
