@@ -221,14 +221,21 @@ public sealed class JigsawNativeSession
     }
 
     private bool actMasksPending;
+    private void SetActMap(JigsawRun map)
+    {
+        act = Native.CurrentActIndex;
+        Map = map;
+        JigsawGraveyardTime.Install(Native);
+    }
+
     private bool EnsureActMap()
     {
         if (act == Native.CurrentActIndex && Map != null)
             return false;
-        act = Native.CurrentActIndex;
+        int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
-        Map = JigsawRun.Create(unchecked(seed + act * 7919), 15 - Math.Min(2, act),
-            act == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId));
+        SetActMap(JigsawRun.Create(unchecked(seed + index * 7919), 15 - Math.Min(2, index),
+            index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId)));
         actMasksPending = true;
         return true;
     }
@@ -285,8 +292,7 @@ public sealed class JigsawNativeSession
         }
         var restoredMap = JigsawRun.RestoreForDeferredAncient(mapData, ActivePlayers(native));
         var session = Enable(native);
-        session.act = data.Act;
-        session.Map = restoredMap;
+        session.SetActMap(restoredMap);
         if (restoredMap.HasDeferredAncient)
         {
             if (checkpoint == null)
@@ -294,7 +300,7 @@ public sealed class JigsawNativeSession
             session.DeferredAncient = new(session, checkpoint);
         }
         session.BeginExploration();
-        if (session.Map.PendingEntry != null && checkpoint != null)
+        if (restoredMap.PendingEntry != null && checkpoint != null)
             session.entryCheckpoint = JigsawSaveSource.Copy(checkpoint);
         JigsawEventCombatCheckpoint.RestoreSource(native, checkpoint);
     }

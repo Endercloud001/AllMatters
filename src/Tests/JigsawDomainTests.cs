@@ -19,6 +19,7 @@ internal static class JigsawDomainTests
         ("Jigsaw exploration ballots require all active players and preserve repeated choices", JigsawExplorationTests.Ballots),
         ("Jigsaw exploration early ballots and recovery preserve the selected destination", JigsawExplorationTests.RoomAndRecovery),
         ("Jigsaw exploration revisits only recorded native shops", JigsawExplorationTests.ResolvedShop),
+        .. JigsawGraveyardTimeTests.Cases(),
         ("Jigsaw domain absent Ancient recipient survives checkpoint restore", AbsentRecipient),
         ("Jigsaw domain disconnect releases final Ancient continuation", DisconnectContinuation),
         ("Jigsaw domain disconnect clears only the departed editor state", DisconnectEditorState),
