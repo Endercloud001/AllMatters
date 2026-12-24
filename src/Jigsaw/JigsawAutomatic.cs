@@ -96,8 +96,10 @@ public static class JigsawAutomatic
         return Validate(original, layout).Success ? layout : null;
     }
 
-    public static JigsawResult Validate(JigsawRun original, JigsawLayout layout)
+    public static JigsawResult Validate(JigsawRun original, JigsawLayout layout) => Validate(original, layout, out _);
+    internal static JigsawResult Validate(JigsawRun original, JigsawLayout layout, out int? settlementNode)
     {
+        settlementNode = null;
         try
         {
             if (layout.Placements == null || layout.Edges == null || layout.Placements.Any(p => p == null) || layout.Edges.Any(e => e == null))
@@ -125,7 +127,7 @@ public static class JigsawAutomatic
                     return added;
             }
             candidate.ChooseEnd(1, EndChoice.Manual);
-            var inspect = candidate.Inspect();
+            var inspect = candidate.Inspect(out settlementNode);
             if (!inspect.Success)
                 return inspect;
             if (candidate.Placements.Count != layout.Placements.Length)

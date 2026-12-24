@@ -131,6 +131,7 @@ public partial class JigsawScreen : Control
         mapGesture.Reset();
     }
     private double errorRemaining;
+    private EndChoice? pendingSettlement;
     private string recent = "", secondError = "";
     private ColorRect? generationCover;
     public bool IsGenerating => generationCover is { Visible: true };
@@ -393,7 +394,7 @@ public partial class JigsawScreen : Control
         drawingTools?.GraveyardFlags.SyncMap(map, nativeAct, Time.GetTicksMsec() / 1000f);
         Refresh();
     }
-    public void ClearRecent() { recent = ""; secondError = ""; errorRemaining = 0; }
+    public void ClearRecent() { pendingSettlement = null; recent = ""; secondError = ""; errorRemaining = 0; }
     public void Refresh()
     {
         multiplayerHud?.Update();
@@ -451,8 +452,10 @@ public partial class JigsawScreen : Control
         bottom.Visible = !CanReturnToRoom && (map.Phase != JigsawPhase.Exploring || showRecovery);
         manual.Visible = automatic.Visible = map.Phase is JigsawPhase.Editing or JigsawPhase.Inspecting or JigsawPhase.Generating;
         manual.Disabled = automatic.Disabled = Reading || map.Phase != JigsawPhase.Editing;
-        manual.Text = L("由先古之民审视");
-        automatic.Text = L("令先古之民决定");
+        if (pendingSettlement is { } pendingChoice && map.SettlementWarning(player, pendingChoice) == null)
+            pendingSettlement = null;
+        manual.Text = L(pendingSettlement == null ? "由先古之民审视" : "返回修改");
+        automatic.Text = L(pendingSettlement == null ? "令先古之民决定" : "确认继续");
         UpdateVoters(manualVoters, EndChoice.Manual);
         UpdateVoters(autoVoters, EndChoice.Automatic);
         UpdateVoters(continueVoters, map.Phase == JigsawPhase.Ancient ? map.ContinuedPlayers : []);
@@ -505,6 +508,8 @@ public partial class JigsawScreen : Control
     }
     private string CurrentInstruction()
     {
+        if (pendingSettlement != null && map.Settlement != null)
+            return L(map.Settlement.Warning);
         if (map.Phase == JigsawPhase.Generating)
             return L("先古之民的意志正在影响高塔");
         if (map.Phase == JigsawPhase.Ancient)
@@ -548,6 +553,8 @@ public partial class JigsawScreen : Control
         { helpOpen = false; helpShade.Hide(); helpPanel.Hide(); Refresh(); return; }
         if (replay != null)
         { replay = null; Refresh(); return; }
+        if (pendingSettlement != null)
+        { ClearRecent(); Refresh(); return; }
         if (map.Holdings.ContainsKey(player) || map.SelectedEndpoints.ContainsKey(player))
         { Apply(CancelRequested?.Invoke() ?? map.Cancel(player)); return; }
         if (returnToRoom != null)
@@ -586,7 +593,7 @@ public partial class JigsawScreen : Control
     private void Tip(string id, string text) { if (errorRemaining <= 0 && tips.Add(id)) ShowNotice(text); }
     private void ExplainEnding()
     {
-        if (map.Phase == JigsawPhase.Editing && !Reading)
+        if (map.Phase == JigsawPhase.Editing && !Reading && pendingSettlement == null)
             Tip("end", "令先古之民决定将重新安排地图整体布局，请谨慎选择。");
     }
     private void ReturnHeld() { if (!Reading && map.Holdings.TryGetValue(player, out var h)) Apply(ReturnRequested?.Invoke(h.PieceId) ?? map.ReturnToPool(player, h.PieceId)); }
@@ -594,6 +601,21 @@ public partial class JigsawScreen : Control
     {
         if (Reading)
             return;
+        if (pendingSettlement is { } pending)
+        {
+            ClearRecent();
+            Refresh();
+            if (choice == EndChoice.Manual)
+                return;
+            choice = pending;
+        }
+        else if (map.SettlementWarning(player, choice) != null)
+        {
+            ClearRecent();
+            pendingSettlement = choice;
+            Refresh();
+            return;
+        }
         if (choice == EndChoice.Automatic && automaticRequested != null)
         { RunAsync(automaticRequested()); return; }
         if (ChoiceRequested != null)

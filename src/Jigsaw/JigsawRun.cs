@@ -42,7 +42,11 @@ public sealed partial class JigsawRun
     public IReadOnlyList<JigsawEdge> Edges => BuildEdges(placements, external);
     public static JigsawRun Create(int seed, int budget = 15, bool doubleBoss = false, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null)
     {
-        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss), budget, players, originalPlayers);
+        return CreateForAct(null, seed, budget, doubleBoss, players, originalPlayers);
+    }
+    internal static JigsawRun CreateForAct(JigsawSettlement? settlement, int seed, int budget, bool doubleBoss, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null)
+    {
+        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss, settlement != null), budget, players, originalPlayers) { Settlement = settlement };
         run.generationRandomState = (ulong)(uint)seed + 1;
         run.destinationRandomState = (ulong)(uint)seed + 1;
         run.AutomaticWitness = JigsawAutomatic.Witness(run);
@@ -268,8 +272,10 @@ public sealed partial class JigsawRun
         Phase = check.Success ? JigsawPhase.Ancient : JigsawPhase.Editing;
         return check;
     }
-    public JigsawResult Inspect()
+    public JigsawResult Inspect() => Inspect(out _);
+    internal JigsawResult Inspect(out int? settlementNode)
     {
+        settlementNode = null;
         if (Phase != JigsawPhase.Inspecting)
             return JigsawResult.Reject(JigsawFailure.InspectionUnauthorized);
         var reachable = Reachable(0, Edges);
@@ -300,6 +306,8 @@ public sealed partial class JigsawRun
             if (Nodes.Any(n => n.Room is not (JigsawRoom.Boss or JigsawRoom.SecondBoss) && !ordinaryReachable.Contains(n.Id)))
                 check = JigsawResult.Reject(JigsawFailure.BossBlocksOrdinaryRooms);
         }
+        if (check.Success)
+            settlementNode = DirectRest();
         choices.Clear();
         Phase = check.Success ? JigsawPhase.Ancient : JigsawPhase.Editing;
         return check;
