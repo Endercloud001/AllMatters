@@ -12,6 +12,7 @@ using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Modding;
@@ -20,6 +21,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.RelicPools;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Multiplayer.Game.PeerInput;
@@ -84,12 +86,16 @@ internal static class JigsawHuntingGraveyardTests
     ];
     private static readonly HashSet<string> mountedPacks = new(StringComparer.OrdinalIgnoreCase);
 
-    private static bool GraveyardRelicPool(RelicModel __instance, ref RelicPoolModel __result)
+    // GraveyardMod registers both relics in EventRelicPool before normal game startup.
+    // The headless host has already cached its membership when this optional DLL loads.
+    private static void IncludeGraveyardRelics(RelicPoolModel __instance, ref HashSet<ModelId> __result)
     {
-        if (__instance.GetType().FullName is not ("Graveyard.Core.Souls.GyRequiemLedger" or "Graveyard.Core.Souls.GySoulJar"))
-            return true;
-        __result = ModelDb.RelicPool<EventRelicPool>();
-        return false;
+        if (__instance is EventRelicPool)
+            __result = new HashSet<ModelId>(__result)
+            {
+                new ModelId("RELIC", "GY_REQUIEM_LEDGER"),
+                new ModelId("RELIC", "GY_SOUL_JAR")
+            };
     }
 
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
@@ -477,6 +483,8 @@ internal static class JigsawHuntingGraveyardTests
 
     private static async Task EventBattle(string path, bool coffin)
     {
+        // Reproduce the broad suite's prior native relic lookup before installing the fixture.
+        _ = EnergyIconHelper.GetPrefix(ModelDb.Relic<BurningBlood>());
         using var graveyard = GraveyardScope.Load(path);
         using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas", "ui_atlas", "compressed");
         using var events = HeadlessCombatInProgress.EnterEvent();
@@ -501,6 +509,9 @@ internal static class JigsawHuntingGraveyardTests
                 AccessTools.Method(typeof(SaveManager), nameof(SaveManager.UpdateProgressAfterCombatWon)) })
                 profile.Patch(method, prefix: new HarmonyMethod(typeof(JigsawHuntingGraveyardTests), nameof(SkipProfile)));
             acts[0] = graveyard.NewAct();
+            var ledgerModel = ModelDb.GetById<RelicModel>(ModelDb.GetId(graveyard.Type("Graveyard.Core.Souls.GyRequiemLedger")));
+            Check(ReferenceEquals(ledgerModel.Pool, ModelDb.RelicPool<EventRelicPool>()),
+                "The late-loaded ledger resolves through the native event relic pool before event options are built.");
             string parentType = coffin ? NamelessCoffin : StoneMuncher;
             string encounterType = coffin ? CoffinEncounter : ZombiesEncounter;
             var parent = ModelDb.GetById<EventModel>(ModelDb.GetId(graveyard.Type(parentType)));
@@ -838,8 +849,8 @@ internal static class JigsawHuntingGraveyardTests
                     .Where(property => property.IsDefined(typeof(MegaCrit.Sts2.Core.Saves.Runs.SavedPropertyAttribute))).ToList()))
                     scope.restoreTables.Add(() => cache.Remove(soulType));
 #endif
-                scope.poolPatch.Patch(AccessTools.PropertyGetter(typeof(RelicModel), nameof(RelicModel.Pool)),
-                    prefix: new HarmonyMethod(typeof(JigsawHuntingGraveyardTests), nameof(GraveyardRelicPool)));
+                scope.poolPatch.Patch(AccessTools.PropertyGetter(typeof(RelicPoolModel), nameof(RelicPoolModel.AllRelicIds)),
+                    postfix: new HarmonyMethod(typeof(JigsawHuntingGraveyardTests), nameof(IncludeGraveyardRelics)) { priority = Priority.Last });
                 foreach (string name in InjectedTypes)
                 {
                     var type = assembly.GetType(name, throwOnError: false);
