@@ -15,15 +15,47 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawHuntingServices
 {
+    private const string GyLedgerSettle = "Graveyard.Core.Events.GyLedgerSettleRestSiteOption";
+    private const string GySoulHeal = "Graveyard.Core.Events.GySoulHealRestSiteOption";
+    private const string GySoulSmith = "Graveyard.Core.Events.GySoulSmithRestSiteOption";
+    private const string GyExorcise = "Graveyard.Core.Events.GyExorciseRestSiteOption";
+
     internal static bool ShopBlocked(Player player) => JigsawHuntingNative.RootIsHunted(player) &&
         player.RunState.CurrentRoom is MerchantRoom && player.RunState.CurrentRoomCount == 1;
     internal static bool RestBlocked(Player player) => JigsawHuntingNative.RootIsHunted(player) &&
         player.RunState.CurrentRoom is RestSiteRoom && player.RunState.CurrentRoomCount == 1;
-    internal static bool AllowedRest(RestSiteOption option) => option is HealRestSiteOption or MendRestSiteOption;
+    internal static bool AllowedRest(RestSiteOption option) =>
+        option is HealRestSiteOption or MendRestSiteOption || AllowedGraveyardRest(option);
+    internal static bool AllowedGraveyardRest(RestSiteOption option) =>
+        AllowedGraveyardRestType(option.GetType().FullName);
+    internal static bool AllowedGraveyardRestType(string? typeName) => typeName is GyLedgerSettle or GySoulHeal or GySoulSmith or GyExorcise;
     internal static bool RestChoicesRemain(Player player) =>
         MegaCrit.Sts2.Core.Runs.RunManager.Instance.RestSiteSynchronizer.GetOptionsForPlayer(player)
             .Any(option => option.IsEnabled && (!RestBlocked(player) || AllowedRest(option)));
     internal static Player MerchantOwner(MerchantEntry entry) => (Player)AccessTools.Field(typeof(MerchantEntry), "_player").GetValue(entry)!;
+}
+
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldDisableRemainingRestSiteOptions))]
+internal static class JigsawHuntingRestRemaining
+{
+    private static bool Prefix(Player player, ref bool __result)
+    {
+        if (!JigsawHuntingServices.RestBlocked(player))
+            return true;
+
+        var synchronizer = MegaCrit.Sts2.Core.Runs.RunManager.Instance.RestSiteSynchronizer;
+        int? chosen = synchronizer.GetChosenOptionIndex(player.NetId);
+        var options = synchronizer.GetOptionsForPlayer(player);
+        if (chosen is not { } index || index < 0 || index >= options.Count ||
+            !JigsawHuntingServices.AllowedRest(options[index]) ||
+            !JigsawHuntingServices.RestChoicesRemain(player))
+            return true;
+
+        // Graveyard's own hook normally clears every option after one GY service.
+        // Keep the room open only while this player still has an enabled legal service.
+        __result = false;
+        return false;
+    }
 }
 
 [HarmonyPatch]

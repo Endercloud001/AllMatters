@@ -25,7 +25,8 @@ using MegaCrit.Sts2.Core.Unlocks;
 internal static class JigsawHuntingNativeTests
 {
     public static readonly (string Name, Func<Task> Test)[] Cases =
-    [ ("Jigsaw hunting native free shop refuses stock and removal without mutating inventory", Shop),
+    [ ("Jigsaw hunting Graveyard rest classification is exact", GraveyardRestClassification),
+      ("Jigsaw hunting native free shop refuses stock and removal without mutating inventory", Shop),
       ("Jigsaw hunting native rest rejects extra actions before side effects and preserves healing", Rest),
       ("Jigsaw hunting native rest without allowed choices exits through native skip", RestExit),
       ("Jigsaw hunting native ordinary event healing remains available", EventService),
@@ -36,6 +37,22 @@ internal static class JigsawHuntingNativeTests
       ("Jigsaw hunting native final map Boss clears before reward save and restore", BossVictory),
       ("Jigsaw hunting native legacy complete points migrate from primary and selected backup", Legacy) ];
     private static void Require(bool value, string reason) => NativeEventTests.Check(value, reason);
+
+    private static Task GraveyardRestClassification()
+    {
+        string[] allowed =
+        [
+            "Graveyard.Core.Events.GyLedgerSettleRestSiteOption",
+            "Graveyard.Core.Events.GySoulHealRestSiteOption",
+            "Graveyard.Core.Events.GySoulSmithRestSiteOption",
+            "Graveyard.Core.Events.GyExorciseRestSiteOption"
+        ];
+        Require(allowed.All(JigsawHuntingServices.AllowedGraveyardRestType), "The four GyLastFire service types are allowed.");
+        Require(!JigsawHuntingServices.AllowedGraveyardRestType("Graveyard.Core.Events.GyExorciseRestSiteOption+Other") &&
+            !JigsawHuntingServices.AllowedGraveyardRestType("Graveyard.Core.Events.GyUnrelatedRestSiteOption") &&
+            !JigsawHuntingServices.AllowedGraveyardRestType(null), "Other GY_ options and malformed type names remain closed.");
+        return Task.CompletedTask;
+    }
     private static bool scriptsRegistered;
     internal static void RegisterScripts()
     {
