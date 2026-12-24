@@ -225,6 +225,8 @@ public sealed class JigsawNativeSession
     {
         act = Native.CurrentActIndex;
         Map = map;
+        map.Settlement = JigsawSettlement.For(Native);
+        map.Settlement?.Install(Native.Act.GetType());
         JigsawGraveyardTime.Install(Native);
     }
 
@@ -234,7 +236,7 @@ public sealed class JigsawNativeSession
             return false;
         int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
-        SetActMap(JigsawRun.Create(unchecked(seed + index * 7919), 15 - Math.Min(2, index),
+        SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
             index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId)));
         actMasksPending = true;
         return true;

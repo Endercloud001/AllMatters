@@ -2,7 +2,7 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawPool
 {
-    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss)
+    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false)
     {
         GridPoint[][] shapes =
         [
@@ -28,6 +28,7 @@ internal static class JigsawPool
                     if (Math.Abs(s[a].X - s[b].X) + Math.Abs(s[a].Y - s[b].Y) == 1)
                         edges[p].Add((a, b));
         }
+        bool swap = directRest && !doubleBoss;
         bool Fill(int index)
         {
             if (index == 56)
@@ -51,6 +52,9 @@ internal static class JigsawPool
                 if (room is JigsawRoom.Elite or JigsawRoom.Shop or JigsawRoom.Rest or JigsawRoom.Treasure)
                     if (edges[p].Any(e => e.B == n && rooms[p * 4 + e.A] == room))
                         continue;
+                // After moving the rest, the old first and third rooms become neighbors.
+                if (swap && index == 2 && room == rooms[0] && room is JigsawRoom.Elite or JigsawRoom.Shop or JigsawRoom.Treasure)
+                    continue;
                 rooms[index] = room;
                 counts[k]--;
                 if (Fill(index + 1))
@@ -61,6 +65,8 @@ internal static class JigsawPool
         }
         if (!Fill(0))
             throw new InvalidOperationException("Room allocation failed.");
+        if (swap)
+            (rooms[1], rooms[2]) = (rooms[2], rooms[1]);
         var result = new List<JigsawPiece>();
         for (int p = 0; p < 14; p++)
         {
