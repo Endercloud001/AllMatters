@@ -6,7 +6,7 @@ using STS2RitsuLib.Networking.ManagedActions;
 
 namespace AllMatters.Jigsaw;
 
-public enum JigsawEditorOperation { Take, Rotate, Drop, Cancel, ReturnToPool, SelectEndpoint, ChooseEnd, CompleteAncient, ContinueAncient, Reset, FinalizeAutomatic, Disconnect, CompleteRoom, VoteDestination, FinalizeDestination, EntryReady, EntryFailed, ConfirmEntry, RetryEntry, AbandonEntry, RecoverEntry, EntryFadeReady, SetRemainingSteps, CancelEntryRecovery }
+public enum JigsawEditorOperation { Take, Rotate, Drop, Cancel, ReturnToPool, SelectEndpoint, ChooseEnd, CompleteAncient, ContinueAncient, Reset, FinalizeAutomatic, Disconnect, CompleteRoom, VoteDestination, FinalizeDestination, EntryReady, EntryFailed, ConfirmEntry, RetryEntry, AbandonEntry, RecoverEntry, EntryFadeReady, SetRemainingSteps, CancelEntryRecovery, PaymentReady }
 public sealed record JigsawEditorIntent(int Act, JigsawEditorOperation Operation, int Piece = 0, GridPoint Point = default, int? NodeId = null, EndChoice? Choice = null, long Sequence = 0, long EditRevision = 0, int? FirstEndpoint = null, bool? DesiredAdd = null, ulong? CompletedOwner = null, JigsawLayout? Layout = null, string? AutomaticFailure = null, long EntryRevision = 0, long EntryRound = 0, string? EntryCheckpoint = null);
 
 internal static class JigsawEditorAction
@@ -61,8 +61,9 @@ internal static class JigsawEditorAction
                     JigsawEditorOperation.FinalizeDestination => IsHost(context.Player.NetId) && message.NodeId is { } selected ? map.FinalizeDestination(selected) : JigsawResult.Reject("Only Host can finalize a destination."),
                     JigsawEditorOperation.EntryReady => message.CompletedOwner == context.Player.NetId ? session.AcceptEntryReady(context.Player.NetId) : JigsawResult.Reject("Only the native room owner can report readiness."),
                     JigsawEditorOperation.EntryFadeReady => message.CompletedOwner == context.Player.NetId ? session.AcceptEntryFadeReady(context.Player.NetId) : JigsawResult.Reject("Only the local transition owner can report readiness."),
+                    JigsawEditorOperation.PaymentReady => message.CompletedOwner == context.Player.NetId ? session.AcceptPaymentReady(context.Player.NetId) : JigsawResult.Reject(JigsawFailure.StaleEntry),
                     JigsawEditorOperation.EntryFailed => message.CompletedOwner == context.Player.NetId ? session.AcceptEntryFailure(context.Player.NetId) : JigsawResult.Reject("Only the native room owner can report failure."),
-                    JigsawEditorOperation.ConfirmEntry => IsHost(context.Player.NetId) ? session.ConfirmSharedEntry() : JigsawResult.Reject("Only Host can confirm entry."),
+                    JigsawEditorOperation.ConfirmEntry => IsHost(context.Player.NetId) ? await session.ConfirmOrderedEntry() : JigsawResult.Reject("Only Host can confirm entry."),
                     JigsawEditorOperation.RetryEntry or JigsawEditorOperation.AbandonEntry => IsHost(context.Player.NetId) ? session.RequestEntryRecovery(message.Operation == JigsawEditorOperation.AbandonEntry) : JigsawResult.Reject("Only Host can choose entry recovery."),
                     JigsawEditorOperation.RecoverEntry => IsHost(context.Player.NetId) && message.EntryCheckpoint != null ? session.AcceptEntryRecovery(message.EntryCheckpoint) : JigsawResult.Reject("Only Host can restore entry."),
                     JigsawEditorOperation.CancelEntryRecovery => IsHost(context.Player.NetId) ? session.CancelEntryRecovery() : JigsawResult.Reject("Only Host can cancel entry recovery."),
@@ -112,7 +113,7 @@ internal static class JigsawEditorAction
         descriptor with { ActionKey = "jigsaw-entry", ActionType = GameActionType.Any };
 
     private static bool UsesEntryQueue(JigsawEditorOperation operation) =>
-        operation is JigsawEditorOperation.Disconnect or JigsawEditorOperation.EntryReady or JigsawEditorOperation.EntryFadeReady or
+        operation is JigsawEditorOperation.PaymentReady or JigsawEditorOperation.Disconnect or JigsawEditorOperation.EntryReady or JigsawEditorOperation.EntryFadeReady or
             JigsawEditorOperation.EntryFailed or JigsawEditorOperation.ConfirmEntry or
             JigsawEditorOperation.RetryEntry or JigsawEditorOperation.AbandonEntry or
             JigsawEditorOperation.RecoverEntry or JigsawEditorOperation.CancelEntryRecovery;

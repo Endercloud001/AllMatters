@@ -815,7 +815,9 @@ public partial class JigsawScreen : Control
     internal bool DrawGraveyardPaper(CanvasItem target, Vector2 size) =>
         graveyardMap != null && graveyardMap.DrawPaperBackground(target, size, canvas.Position + MapOrigin, Cell);
     private GridPoint CanvasToGrid(Vector2 p) => GridPoint.Snap((p.X - MapOrigin.X) / Cell, -(p.Y - MapOrigin.Y) / Cell);
-    private JigsawNode? Hit(Vector2 p) => map.Nodes.OrderBy(n => (GridToCanvas(n.Center) - p).LengthSquared()).FirstOrDefault(n => Math.Abs(GridToCanvas(n.Center).X - p.X) <= Cell * (n.Radius + .55f) && Math.Abs(GridToCanvas(n.Center).Y - p.Y) <= Cell * (n.Radius + .55f));
+    private JigsawNode? Hit(Vector2 p) =>
+        drawingTools?.GraveyardFlags.FlagMode != true && HitSoulPrice(p) ? null :
+        map.Nodes.OrderBy(n => (GridToCanvas(n.Center) - p).LengthSquared()).FirstOrDefault(n => Math.Abs(GridToCanvas(n.Center).X - p.X) <= Cell * (n.Radius + .55f) && Math.Abs(GridToCanvas(n.Center).Y - p.Y) <= Cell * (n.Radius + .55f));
     private void ActivateMap(int? id, GridPoint point, bool secondary)
     {
         if (Reading)
@@ -1141,6 +1143,7 @@ public partial class JigsawScreen : Control
         foreach (var holding in map.Holdings.Where(h => h.Key != player))
             DrawHolding(target, map.Nodes.Where(n => n.PieceId == holding.Value.PieceId).ToArray(), holding.Key);
         drawingTools?.GraveyardFlags.DrawFlags(target, map.Nodes, map.Completed, GridToCanvas, Cell, Time.GetTicksMsec() / 1000f, graveyardMap?.Signs);
+        DrawSoulPrices(target);
     }
     internal void PingNode(int node, Color color)
     {

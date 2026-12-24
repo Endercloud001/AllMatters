@@ -115,6 +115,7 @@ internal static class JigsawRecoveryNetworkTests
         (from phase in new[] { "editing", "generating", "ancient", "exploring", "visited", "pending" }
          from roster in new[] { "all", "absent", "late", "leave" }
          select ($"{Prefix} {phase} {roster}", (Func<Task>)(() => Run(phase, roster))))
+        .Concat(new[] { "entry-payment-reject", "entry-payment-throw" }.Select(phase => ($"{Prefix} {phase} absent", (Func<Task>)(() => Run(phase, "absent")))))
         .Concat(new[] { "shop-hunting", "shop-hunting-completed" }.Select(phase => ($"{Prefix} {phase} absent", (Func<Task>)(() => Run(phase, "absent")))))
         .Concat(new[] { "treasure-hunting" }.Select(phase => ($"{Prefix} {phase} absent", (Func<Task>)(() => Run(phase, "absent")))))
         .Concat(new[] { "deferred", "deferred-pending", "entry-retry", "entry-abandon", "entry-after", "entry-disconnect", "shop-lag", "shop-fault", "combat-exit", "combat-lag", "combat-local-lag", "combat-reload", "event-combat-lag", "event-holes-lag", "event-holes-reward", "event-holes-completed" }
@@ -161,6 +162,7 @@ internal static class JigsawRecoveryNetworkTests
         internal RunState? Native;
         internal string? RestoredMap;
         internal bool AllowEntryFailure;
+        internal Action<RunState>? PreparePayment;
         public void BeginRun() => Loading = Load();
         private async Task Load()
         {
@@ -175,6 +177,7 @@ internal static class JigsawRecoveryNetworkTests
             Require(JsonNode.DeepEquals(JsonNode.Parse(JsonSerializer.Serialize(expectedMap)), JsonNode.Parse(RestoredMap)), "Setup preserves every persisted map field; only this session's active roster changes.");
             RunManager.Instance.Launch();
             await RunManager.Instance.GenerateMap();
+            PreparePayment?.Invoke(Native);
             bool resumesActiveEventCombat = Lobby.Run.PreFinishedRoom == null && checkpoint.EventCombat != null;
             var replayWriter = RunManager.Instance.CombatReplayWriter;
             if (resumesActiveEventCombat)
@@ -247,7 +250,9 @@ internal static class JigsawRecoveryNetworkTests
             bool combatExit = phase.StartsWith("combat-", StringComparison.Ordinal);
             var map = entryFault || shop || treasure ? Enumerable.Range(0, 100).Select(seed => JigsawRun.Create(seed, players: players.Select(player => player.NetId)))
                 .First(candidate => candidate.Pool[0].Nodes[0].Room == (shop ? JigsawRoom.Shop : phase == "entry-disconnect" ? JigsawRoom.Combat : JigsawRoom.Treasure)) : JigsawRun.Create(81, players: players.Select(player => player.NetId));
-            if (entryFault || shop || treasure)
+            if (phase.StartsWith("entry-payment-", StringComparison.Ordinal))
+                map = JigsawSoulGateTests.PendingTreasure(players.Select(p => p.NetId).ToArray());
+            else if (entryFault || shop || treasure)
             {
                 Require(map.Take(1, 0).Success && map.Drop(1, new(3, 0)).Success && map.AddEdge(1, 0, 1).Success, "Failure fixture has a real reachable destination.");
                 foreach (var player in players) Require(map.ChooseEnd(player.NetId, EndChoice.Manual).Success, "The fault fixture uses genuine manual consensus.");
@@ -412,7 +417,48 @@ internal static class JigsawRecoveryNetworkTests
         var listener = new LoadListener();
         bool entryFault = phase.StartsWith("entry-", StringComparison.Ordinal);
         listener.AllowEntryFailure = entryFault;
-        if (entryFault && phase != "entry-disconnect" && role == "2")
+        bool payment = phase.StartsWith("entry-payment-", StringComparison.Ordinal);
+        bool abandon = payment || phase == "entry-abandon";
+        int expectedSteps = payment ? 6 : abandon ? 0 : 1;
+        bool faultOwner = role == (phase == "entry-payment-throw" ? "host" : "2");
+        var balances = new Dictionary<ulong, int>();
+        var health = new Dictionary<ulong, int>();
+        int readyAttempts = 0, failureAttempts = 0, damageCount = 0;
+        if (payment)
+            listener.PreparePayment = native =>
+            {
+                foreach (var player in native.Players)
+                {
+                    balances[player.NetId] = 3;
+                    health[player.NetId] = player.Creature.CurrentHp;
+                }
+                var endpoint = JigsawNativeSession.Current!;
+                endpoint.Map!.SoulParty = new JigsawGraveyardGates(native, _ => balances.Values.All(n => n >= 3),
+                    p => balances[p.NetId], (p, amount) => (balances[p.NetId] -= amount) >= 0,
+                    (id, amount) => balances[id] += amount, _ => { }, async player =>
+                    {
+                        player.Creature.SetCurrentHpInternal(health[player.NetId] - 10);
+                        damageCount++;
+                        if (damageCount == native.Players.Count)
+                        {
+                            Signal("debited");
+                            await Until(() => Signaled("host", "debited") && Signaled("2", "debited"), "both replicas really pay before either submission fails");
+                        }
+                    });
+                endpoint.EntryNoticeOverride = operation =>
+                {
+                    if (operation == JigsawEditorOperation.PaymentReady)
+                    {
+                        readyAttempts++;
+                        if (faultOwner && phase == "entry-payment-throw")
+                            throw new IOException("Injected payment submission exception.");
+                    }
+                    else if (operation == JigsawEditorOperation.EntryFailed)
+                        failureAttempts++;
+                    return faultOwner ? JigsawResult.Reject(JigsawFailure.StaleEntry) : null;
+                };
+            };
+        if (entryFault && !payment && phase != "entry-disconnect" && role == "2")
         {
             JigsawEntryFailureHost.Fail = phase != "entry-after";
             JigsawEntryFailureHost.Late = phase == "entry-after";
@@ -1097,12 +1143,16 @@ internal static class JigsawRecoveryNetworkTests
                 else
                 {
                     await Until(() => session.FailedEntryCheckpoint != null, "the failed endpoint makes the shared entry retryable on every replica");
-                    Require(map.PendingEntry?.NodeId == 1 && map.CurrentNode == null && map.Steps == 0, "Failure before reliable readiness charges no endpoint.");
+                    Require(map.PendingEntry?.NodeId == (payment ? 11 : 1) && map.CurrentNode == null && map.Steps == (payment ? 6 : 0), "Failure before reliable readiness charges no endpoint.");
+                    if (payment)
+                        Require(damageCount == 3 && !map.PaymentStarted &&
+                            (!faultOwner || readyAttempts == 1 && failureAttempts == 1) && map.SoulGates.All(gate => !gate.Used),
+                            "Both endpoints reverse actual damage and souls after the ready and failure submissions fail.");
                     Signal("failed");
                     await Until(() => remaining.All(peer => Signaled(peer, "failed")), "all endpoints observe the failure before Host chooses recovery");
                     if (host != null)
                     {
-                        var recovery = phase == "entry-abandon" ? session.AbandonEntry() : session.Enter(1);
+                        var recovery = abandon ? session.AbandonEntry() : session.Enter(1);
                         await Until(() => recovery.IsCompleted, "Host recovery request finishes while transport is pumped");
                         await recovery;
                     }
@@ -1110,29 +1160,33 @@ internal static class JigsawRecoveryNetworkTests
                     {
                         if (session.EntryRecoveryTask is { IsFaulted: true } failure) failure.GetAwaiter().GetResult();
                         return JigsawNativeSession.Current is { } current && current != session &&
-                            (phase == "entry-abandon" ? current.Map?.PendingEntry == null && current.Map?.CurrentNode == null : current.Map?.CurrentNode == 1);
+                            (abandon ? current.Map?.PendingEntry == null && current.Map?.CurrentNode == null : current.Map?.CurrentNode == 1);
                     },
                         "native multiplayer reload replaces the whole failed run on every endpoint");
                     session = JigsawNativeSession.Current!;
                     map = session.Map!;
                     Require(ReferenceEquals(RunManager.Instance.NetService, net) && net.IsConnected && map.ActivePlayers.Order().SequenceEqual(active),
                         "Whole-run recovery preserves the original authenticated transport and active roster.");
-                    Require(map.Steps == (phase == "entry-abandon" ? 0 : 1) && map.PendingEntry == null &&
+                    Require(map.Steps == expectedSteps && map.PendingEntry == null &&
                         map.OriginalPlayers.Order().SequenceEqual(new ulong[] { 1, 2, 3 }), "Retry charges once; abandonment restores selection and preserves all original characters.");
                 }
+                if (payment)
+                    Require(session.Native.Players.All(p => p.Creature.CurrentHp == health[p.NetId]) &&
+                        map.SoulGates.Any(g => g.Connects(9, 11) && !g.Used) && session.EntryRound > 0,
+                        "Whole-run recovery restores health and keeps the unpaid gate closed in a new round.");
                 File.WriteAllText(Path.Combine(directory, role + ".fault-result"), $"{map.CurrentNode}:{map.Steps}:{map.CreateSave().DestinationRandomState}");
                 Signal("fault-done");
                 await Until(() => remaining.All(peer => Signaled(peer, "fault-done")), "all endpoints finish the recovery decision");
                 foreach (string peer in remaining)
                     Require(File.ReadAllText(Path.Combine(directory, peer + ".fault-result")) == File.ReadAllText(Path.Combine(directory, role + ".fault-result")), "All replicas agree after native entry recovery.");
                 var entryDescriptor = (STS2RitsuLib.Networking.ManagedActions.RitsuLibManagedNetActionDescriptor<JigsawEditorIntent>)HarmonyLib.AccessTools.Field(typeof(JigsawEditorAction), "entryDescriptor").GetValue(null)!;
-                foreach (var (operation, sequence) in new[] { (JigsawEditorOperation.EntryReady, 100L), (JigsawEditorOperation.EntryFailed, 101L) })
+                foreach (var (operation, sequence) in new[] { (JigsawEditorOperation.EntryReady, 100L), (JigsawEditorOperation.EntryFailed, 101L), (JigsawEditorOperation.PaymentReady, 102L) })
                     Require(STS2RitsuLib.Networking.ManagedActions.RitsuLibManagedNetActions.Request(RunManager.Instance, entryDescriptor,
                         new JigsawEditorIntent(session.Native.CurrentActIndex, operation, Sequence: sequence, EditRevision: map.EditRevision,
                             CompletedOwner: net.NetId, EntryRevision: map.CreateSave().NextEntry, EntryRound: Math.Max(0, session.EntryRound - 1))),
                         "Repeated and stale authenticated entry notifications reach the real native queue.");
                 for (int frame = 0; frame < 30; frame++) { net.Update(); await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame); }
-                Require(map.PendingEntry == null && map.Steps == (phase == "entry-abandon" ? 0 : 1),
+                Require(map.PendingEntry == null && map.Steps == expectedSteps,
                     "Old-round and repeated entry notifications cannot reopen a completed decision or charge another step.");
             }
             if (unfinishedAncient)

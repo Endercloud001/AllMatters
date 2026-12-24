@@ -39,7 +39,15 @@ public sealed record JigsawNode(int Id, int? PieceId, JigsawRoom Room, GridPoint
     public int Radius => Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss ? 1 : 0;
 }
 public sealed record JigsawHolding(int PieceId, int Rotation);
-public sealed record JigsawEnterAttempt(long Id, int NodeId);
+public sealed record JigsawEnterAttempt(long Id, int NodeId)
+{
+    public JigsawEdge? SourceEdge { get; init; }
+}
+public sealed record JigsawSoulGate(int First, int Second, bool Used = false)
+{
+    public bool Connects(int first, int second) => First == first && Second == second || First == second && Second == first;
+    public bool Touches(int id) => First == id || Second == id;
+}
 public sealed record JigsawSave(
     [property: JsonRequired] JigsawPiece[] Pool,
     [property: JsonRequired] JigsawPlacement[] Placements,
@@ -66,6 +74,7 @@ public sealed record JigsawSave(
     public Dictionary<string, object>? ShopStates { get; init; }
     public JigsawHuntingState? Hunting { get; init; }
     public JigsawQuestMarkers? QuestMarkers { get; init; }
+    public JigsawSoulGate[]? SoulGates { get; init; }
 }
 public sealed record JigsawAutomaticOperation(string Algorithm, int ExpansionBudget, int[] CandidateOrder, ulong RandomState);
 

@@ -17,7 +17,6 @@ public sealed partial class JigsawRun
     public IReadOnlyDictionary<ulong, int> DestinationVotes => new System.Collections.ObjectModel.ReadOnlyDictionary<ulong, int>(destinationVotes);
     public IReadOnlyCollection<ulong> RoomCompletedPlayers => roomCompleted.ToArray();
     public JigsawRoom ResolvedRoom(int node) => resolvedRooms.GetValueOrDefault(node, Nodes.Single(n => n.Id == node).Room);
-
     public JigsawResult RecordResolvedRoom(int node, JigsawRoom room)
     {
         if (CurrentNode != node || Phase != JigsawPhase.Exploring || room == JigsawRoom.Ancient || !Enum.IsDefined(room))
@@ -28,32 +27,48 @@ public sealed partial class JigsawRun
         return JigsawResult.Ok;
     }
 
-    public IReadOnlyCollection<int> VotingDestinations
-    {
-        get
-        {
-            if (Phase != JigsawPhase.Exploring || HasDeferredAncient || PendingEntry != null)
-                return [];
-            if (CurrentNode == null)
-                return AvailableDestinations;
+    public IReadOnlyCollection<int> VotingDestinations => VotingRoutes().Keys.ToArray();
 
-            return DestinationsAfter(completed.Append(CurrentNode.Value).ToHashSet());
+    private Dictionary<int, JigsawEdge> VotingRoutes(int? target = null)
+    {
+        if (Phase != JigsawPhase.Exploring || HasDeferredAncient || PendingEntry != null)
+            return [];
+        return DestinationsAfter(CurrentNode is int current ? completed.Append(current).ToHashSet() : completed, target);
+    }
+
+    private Dictionary<int, JigsawEdge> DestinationsAfter(IReadOnlySet<int> completedNodes, int? target = null)
+    {
+        var nodes = Nodes.ToDictionary(n => n.Id);
+        var second = nodes.Values.FirstOrDefault(n => n.Room == JigsawRoom.SecondBoss)?.Id;
+        bool followUp = second != null && nodes.Values.Any(n => n.Room == JigsawRoom.Boss && completedNodes.Contains(n.Id));
+        var routes = new Dictionary<int, JigsawEdge>();
+        foreach (var edge in Edges)
+        {
+            Consider(edge.First, edge.Second, edge);
+            Consider(edge.Second, edge.First, edge);
+        }
+        // Only consult balances after seeing every approach to the requested room.
+        var paid = routes.Where(pair => ClosedGate(pair.Value) != null).Select(pair => pair.Key).ToArray();
+        if (paid.Length > 0 && SoulParty?.CanPay() != true)
+            foreach (int id in paid)
+                routes.Remove(id);
+        return routes;
+
+        void Consider(int from, int to, JigsawEdge edge)
+        {
+            if (to == 0 || target != null && target != to || !completedNodes.Contains(from) ||
+                followUp != (to == second) || visited.Contains(to) && resolvedRooms.GetValueOrDefault(to, nodes[to].Room) != JigsawRoom.Shop)
+                return;
+            if (routes.TryGetValue(to, out var existing))
+            {
+                bool paidBefore = ClosedGate(existing) != null, paidNow = ClosedGate(edge) != null;
+                if (paidNow != paidBefore ? paidNow : from >= Other(existing, to))
+                    return;
+            }
+            routes[to] = edge;
         }
     }
 
-    private IReadOnlyCollection<int> DestinationsAfter(IReadOnlySet<int> completedNodes)
-    {
-        var secondBoss = Nodes.FirstOrDefault(n => n.Room == JigsawRoom.SecondBoss);
-        var firstBoss = Nodes.FirstOrDefault(n => n.Room == JigsawRoom.Boss);
-        if (secondBoss != null && firstBoss != null && completedNodes.Contains(firstBoss.Id))
-            return completedNodes.Contains(secondBoss.Id) ? [] : [secondBoss.Id];
-        var candidates = Edges.SelectMany(e => new[] { (From: e.First, To: e.Second), (From: e.Second, To: e.First) })
-            .Where(e => completedNodes.Contains(e.From) && (!visited.Contains(e.To) || ResolvedRoom(e.To) == JigsawRoom.Shop) && e.To != 0)
-            .Select(e => e.To).Distinct().ToArray();
-        if (secondBoss != null && firstBoss != null && !completedNodes.Contains(firstBoss.Id))
-            candidates = candidates.Where(id => id != secondBoss.Id).ToArray();
-        return candidates;
-    }
     public JigsawResult RecordRoomCompletion(ulong player)
     {
         if (Phase != JigsawPhase.Exploring || HasDeferredAncient || CurrentNode == null || !players.Contains(player))
@@ -70,7 +85,7 @@ public sealed partial class JigsawRun
             return JigsawResult.Reject(JigsawFailure.UnknownPlayer);
         if (CurrentNode != null && !roomCompleted.Contains(player))
             return JigsawResult.Reject(JigsawFailure.StaleCompletion);
-        if (!VotingDestinations.Contains(node))
+        if (!VotingRoutes(node).ContainsKey(node))
             return JigsawResult.Reject(JigsawFailure.UnknownNode);
         destinationVotes[player] = node;
         return JigsawResult.Ok;
@@ -90,12 +105,13 @@ public sealed partial class JigsawRun
 
     public JigsawResult FinalizeDestination(int node)
     {
-        if (ProposedDestination != node || !VotingDestinations.Contains(node) || PendingEntry != null)
+        if (ProposedDestination != node || !VotingRoutes(node).TryGetValue(node, out var source))
             return JigsawResult.Reject(JigsawFailure.StaleEntry);
         if (CurrentNode != null && !CompleteRoom(currentEntry!.Value).Success)
             return JigsawResult.Reject(JigsawFailure.StaleCompletion);
         destinationRandomState = NextDestinationState(destinationRandomState);
-        return BeginEnter(node) == null ? JigsawResult.Reject(JigsawFailure.StaleEntry) : JigsawResult.Ok;
+        PrepareEntry(node, source);
+        return JigsawResult.Ok;
     }
 
     private static ulong NextDestinationState(ulong state)
