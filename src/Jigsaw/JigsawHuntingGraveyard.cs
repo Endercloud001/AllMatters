@@ -14,6 +14,8 @@ internal static class JigsawHuntingGraveyard
     internal const string LightLanternType = "Graveyard.Core.Monsters.GyLanternGhost";
     internal const string StoneMuncherType = "Graveyard.Core.Events.GyStoneMuncher";
     internal const string ZombiesEncounterType = "Graveyard.Core.Monsters.GyZombiesEvent";
+    internal const string NamelessCoffinType = "Graveyard.Core.Events.GyNamelessCoffin";
+    internal const string CoffinGhostEncounterType = "Graveyard.Core.Monsters.GyCoffinGhostNormal";
     internal static readonly string[] CandidateTypes =
     [
         "Graveyard.Core.Monsters.GyGraveMistSmall",
@@ -77,21 +79,35 @@ internal static class JigsawHuntingGraveyard
         return addition;
     }
 
-    internal static bool IsStoneMuncher(EventModel model) => model.GetType().FullName == StoneMuncherType;
+    internal static bool IsEventCombat(EventModel parent, CombatRoom combat) =>
+        !combat.ShouldResumeParentEventAfterCombat && MatchesEventCombat(parent, combat.Encounter);
 
-    internal static bool IsStoneMuncher(ModelId id) =>
-        ModelDb.GetByIdOrNull<EventModel>(id) is { } model && IsStoneMuncher(model);
+    internal static EventModel? ResolveEventCombat(ModelId? parentId, ModelId? encounterId, bool resumesParent)
+    {
+        if (resumesParent || parentId == null || encounterId == null)
+            return null;
+        // The generic native lookup casts directly, even when the ID is from another category.
+        return ModelDb.GetByIdOrNull<AbstractModel>(parentId) is EventModel parent &&
+            ModelDb.GetByIdOrNull<AbstractModel>(encounterId) is EncounterModel encounter &&
+            MatchesEventCombat(parent, encounter) ? parent : null;
+    }
 
-    internal static bool IsStoneMuncherEventCombat(EventModel parent, CombatRoom combat) =>
-        IsStoneMuncher(parent) && combat.Encounter.GetType().FullName == ZombiesEncounterType &&
-        !combat.ShouldResumeParentEventAfterCombat;
+    private static bool MatchesEventCombat(EventModel parent, EncounterModel encounter) =>
+        (parent.GetType().FullName, encounter.GetType().FullName) is
+            (StoneMuncherType, ZombiesEncounterType) or (NamelessCoffinType, CoffinGhostEncounterType);
 
-    internal static bool IsStoneMuncherEventCombat(ModelId parentId, ModelId encounterId, bool resumesParent) =>
-        !resumesParent &&
-        ModelDb.GetByIdOrNull<EncounterModel>(encounterId)?.GetType().FullName == ZombiesEncounterType &&
-        IsStoneMuncher(parentId);
-
-    internal static void RestoreStoneMuncherPhase(EventModel model) =>
-        NativeEventActions.State(model, "GY_STONE_MUNCHER.pages.LEAVE.description",
-            [new EventOption(model, null, "GY_STONE_MUNCHER.pages.LEAVE.options.FIGHT")]);
+    internal static void RestoreEventPhase(EventModel model, bool victory)
+    {
+        string page = model.GetType().FullName switch
+        {
+            StoneMuncherType => "GY_STONE_MUNCHER.pages.LEAVE",
+            NamelessCoffinType => "GY_NAMELESS_COFFIN.pages.LOOT_FIGHT",
+            _ => throw new InvalidDataException("事件战前点的墓园父事件不受支持。"),
+        };
+        if (victory)
+            NativeEventActions.Finish(model, page + ".description");
+        else
+            NativeEventActions.State(model, page + ".description",
+                [new EventOption(model, null, page + ".options.FIGHT")]);
+    }
 }
