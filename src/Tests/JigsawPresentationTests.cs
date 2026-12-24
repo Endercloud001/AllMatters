@@ -12,6 +12,7 @@ internal static class JigsawPresentationTests
   ..JigsawRecoveryPresentationTests.Cases,
   ..JigsawFeedbackPresentationTests.Cases,
   ..JigsawTranslatedButtonTests.Cases,
+  ..JigsawGraveyardTimeUiTests.Cases(),
   ("Jigsaw presentation top bar step badge and hover", StepBadge),
   ("Jigsaw presentation native capstone preserves card clicks above the map", CapstoneInput),
   ("Jigsaw presentation native map ping reuses the logical node anchor", MapPing),
@@ -137,6 +138,7 @@ internal static class JigsawPresentationTests
     hostPatch.Patch(nativeReady,prefix:new HarmonyLib.HarmonyMethod(typeof(JigsawPresentationTests),nameof(SkipNativeTopBarSetup)));
     await HeadlessUiHost.Mount(nativeBar);
     Require(nativeBar.GetNodeOrNull<JigsawStepCounter>("AllMattersSteps")!=null,"The engine's actual native Ready callback invokes the production top-bar hook.");
+    Require(nativeBar.GetNodeOrNull<JigsawGraveyardTimeSlip>("AllMattersGraveyardTime") is {Visible:false},"An ordinary top bar without a Graveyard session keeps the time slip hidden.");
    }
    finally {hostPatch.Unpatch(nativeReady,HarmonyLib.HarmonyPatchType.Prefix,"AllMatters.StepCounterHost");nativeBar.Free();nativeBoss.Free();}
    await HeadlessUiHost.Mount(bar,view);
