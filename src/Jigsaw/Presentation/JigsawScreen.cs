@@ -92,6 +92,28 @@ public partial class JigsawScreen : Control
     private int? hoveredNodeId;
     private JigsawGraveyardPaperMap? graveyardMap;
     internal JigsawGraveyardPaperMap? GraveyardMap => graveyardMap;
+    internal JigsawRun CurrentMap => map;
+    internal MegaCrit.Sts2.Core.Models.ActModel? CurrentAct => nativeAct;
+    internal bool IsGraveyardAct => JigsawGraveyardPaperMap.IsGraveyardAct(nativeAct);
+    internal bool IsReading => Reading;
+    internal bool IsHelpOpen => helpOpen;
+    internal bool IsInMapCanvas(Vector2 viewportPosition)
+    {
+        var p = canvas.GetGlobalTransformWithCanvas().AffineInverse() * viewportPosition;
+        return new Rect2(Vector2.Zero, canvas.Size).HasPoint(p);
+    }
+    internal int? HitNodeAtScreen(Vector2 viewportPosition)
+    {
+        var p = canvas.GetGlobalTransformWithCanvas().AffineInverse() * viewportPosition;
+        return new Rect2(Vector2.Zero, canvas.Size).HasPoint(p) ? Hit(p)?.Id : null;
+    }
+    internal void PanBy(Vector2 delta)
+    {
+        pan += delta;
+        if (delta.LengthSquared() >= 4f)
+            panDirection = delta.Normalized();
+        paper.QueueRedraw();
+    }
     private readonly JigsawMapGesture mapGesture = new();
     private bool ExplorationGestureEnabled =>
         map.Phase == JigsawPhase.Exploring && JigsawMapGesture.IsSupportedAct(nativeAct);
@@ -368,6 +390,7 @@ public partial class JigsawScreen : Control
         if (!ReferenceEquals(map, value))
         { ClearRecent(); tips.Clear(); zoom = 1; pan = Vector2.Zero; graveyardMap?.InvalidateLayout(); CancelMapGesture(); }
         map = value;
+        drawingTools?.GraveyardFlags.SyncMap(map, nativeAct, Time.GetTicksMsec() / 1000f);
         Refresh();
     }
     public void ClearRecent() { recent = ""; secondError = ""; errorRemaining = 0; }
@@ -821,17 +844,20 @@ public partial class JigsawScreen : Control
         if (IsBlockedByForegroundUi())
         {
             CancelMapGesture();
+            drawingTools?.GraveyardFlags.CancelGesture();
             return;
         }
         if (drawingTools?.IsSharing == true)
         {
             CancelMapGesture();
+            drawingTools.GraveyardFlags.CancelGesture();
             GetViewport()?.SetInputAsHandled();
             return;
         }
         if (drawingTools?.IsDrawing == true)
         {
             CancelMapGesture();
+            drawingTools.GraveyardFlags.CancelGesture();
             if (ev.IsActionPressed(MegaInput.viewMap) || ev.IsActionPressed(MegaInput.cancel) ||
                 ev.IsActionPressed(MegaInput.pauseAndBack) ||
                 ev is InputEventKey { Pressed: true, Keycode: Key.Escape } or InputEventKey { Pressed: true, PhysicalKeycode: Key.Escape })
@@ -844,6 +870,7 @@ public partial class JigsawScreen : Control
         if (CanReturnToRoom && ev.IsActionPressed(MegaInput.viewMap))
         {
             CancelMapGesture();
+            drawingTools?.GraveyardFlags.CancelGesture();
             returnToRoom!();
             GetViewport()?.SetInputAsHandled();
             return;
@@ -851,6 +878,7 @@ public partial class JigsawScreen : Control
         if (IsGenerating)
         {
             CancelMapGesture();
+            drawingTools?.GraveyardFlags.CancelGesture();
             GetViewport()?.SetInputAsHandled();
             return;
         }
@@ -1016,11 +1044,14 @@ public partial class JigsawScreen : Control
     {
         foreach (var visual in roomVisuals.Values)
             visual.Hide();
+        float now = Time.GetTicksMsec() / 1000f;
+        var flags = drawingTools?.GraveyardFlags;
+        flags?.SyncMap(map, nativeAct, now);
         if (graveyardMap is { HasPropsTable: true } gm)
         {
             gm.RefreshMood();
             gm.EnsureLayout(map, map.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring);
-            gm.UpdateStandeeTargets(map.Nodes, GridFloatToCanvas, Cell, target.Size, drawingCapture, dragging || mapGesture.IsPanning, panDirection, hoveredNodeId);
+            gm.UpdateStandeeTargets(map.Nodes, GridFloatToCanvas, Cell, target.Size, drawingCapture, dragging || mapGesture.IsPanning || flags?.IsPanning == true, panDirection, hoveredNodeId);
             if (drawingCapture)
                 gm.AdvanceAnimations(0f, snap: true);
             gm.DrawPlazas(target, map.Nodes, GridFloatToCanvas, Cell);
@@ -1033,6 +1064,7 @@ public partial class JigsawScreen : Control
                 if (!gm.DrawPath(target, start, end, Cell))
                     JigsawNativeArt.DrawPath(target, start, end, Cell, new Color("554637"));
             }
+            flags?.DrawRoutes(target, map.Nodes, GridToCanvas, Cell, now);
             gm.DrawDecorations(target, GridFloatToCanvas, Cell);
             foreach (var n in map.Nodes)
                 DrawNode(target, n, GridToCanvas(n.Center), false);
@@ -1049,6 +1081,7 @@ public partial class JigsawScreen : Control
             var end = GridToCanvas(b.Center);
             JigsawNativeArt.DrawPath(target, start, end, Cell, new Color("554637"));
         }
+        flags?.DrawRoutes(target, map.Nodes, GridToCanvas, Cell, now);
         foreach (var n in map.Nodes)
             DrawNode(target, n, GridToCanvas(n.Center), false);
         foreach (var node in HeldPreview())
@@ -1085,6 +1118,7 @@ public partial class JigsawScreen : Control
         DrawHolding(target, HeldPreview(), player);
         foreach (var holding in map.Holdings.Where(h => h.Key != player))
             DrawHolding(target, map.Nodes.Where(n => n.PieceId == holding.Value.PieceId).ToArray(), holding.Key);
+        drawingTools?.GraveyardFlags.DrawFlags(target, map.Nodes, map.Completed, GridToCanvas, Cell, Time.GetTicksMsec() / 1000f, graveyardMap?.Signs);
     }
     internal void PingNode(int node, Color color)
     {
