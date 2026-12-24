@@ -6,11 +6,13 @@ using AllMatters.Jigsaw.Presentation;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Helpers;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.RelicPools;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
@@ -32,17 +34,18 @@ internal static class JigsawGraveyardTimeUiTests
     private static bool SkipReady() => false;
     private static bool SkipTopBarHotkeys(NButton __instance) => __instance is not NTopBarButton;
 
-    // The test host has already frozen the native pools when it loads the optional assembly.
-    private static bool JarPool(RelicModel __instance, ref RelicPoolModel __result)
+    // The test host freezes relic pools before loading the optional assembly.
+    // Extend the returned set without changing a shared native or mod cache.
+    private static void IncludeJar(RelicPoolModel __instance, ref HashSet<ModelId> __result)
     {
-        if (__instance.GetType().FullName != "Graveyard.Core.Souls.GySoulJar")
-            return true;
-        __result = ModelDb.RelicPool<EventRelicPool>();
-        return false;
+        if (__instance is EventRelicPool)
+            __result = new HashSet<ModelId>(__result) { new ModelId("RELIC", "GY_SOUL_JAR") };
     }
 
     private static async Task Run(string path)
     {
+        // Exercise the native relic branch before installing the late-loaded jar fixture.
+        _ = EnergyIconHelper.GetPrefix(ModelDb.Relic<BurningBlood>());
         var assembly = AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(path, ".json")));
         Console.WriteLine($"Graveyard UI {manifest.RootElement.GetProperty("version").GetString()} from {assembly.Location}");
@@ -102,8 +105,6 @@ internal static class JigsawGraveyardTimeUiTests
             foreach (var method in new[] { "_EnterTree", "_ExitTree" })
                 host.Patch(AccessTools.Method(typeof(NButton), method),
                     prefix: new HarmonyMethod(typeof(JigsawGraveyardTimeUiTests), nameof(SkipTopBarHotkeys)));
-            host.Patch(AccessTools.PropertyGetter(typeof(RelicModel), nameof(RelicModel.Pool)),
-                prefix: new HarmonyMethod(typeof(JigsawGraveyardTimeUiTests), nameof(JarPool)));
             AccessTools.Property(typeof(NTopBar), "BossIcon").SetValue(bar, boss);
             foreach (var (property, x) in new[] { ("Map", 1040), ("Deck", 1110), ("Pause", 1180) })
             {
@@ -220,21 +221,30 @@ internal static class JigsawGraveyardTimeUiTests
     private static void VerifyJar(RunState native, Type jarType, Type soulType)
     {
         var previous = native.Modifiers;
+        var pool = ModelDb.RelicPool<EventRelicPool>();
+        var fixture = new Harmony("AllMatters.Tests.GraveyardJarMembership");
         bool injected = !ModelDb.Contains(jarType);
         try
         {
             if (injected)
                 ModelDb.Inject(jarType);
+            var canonicalJar = ModelDb.GetById<RelicModel>(ModelDb.GetId(jarType));
+            fixture.Patch(AccessTools.PropertyGetter(typeof(RelicPoolModel), nameof(RelicPoolModel.AllRelicIds)),
+                postfix: new HarmonyMethod(typeof(JigsawGraveyardTimeUiTests), nameof(IncludeJar)) { priority = Priority.Last });
             var state = (ModifierModel)Activator.CreateInstance(soulType)!;
             AccessTools.Method(soulType, "Add").Invoke(state, [1UL, 7]);
             AccessTools.Property(typeof(RunState), "Modifiers").SetValue(native, new ModifierModel[] { state });
-            var jar = ModelDb.GetById<RelicModel>(ModelDb.GetId(jarType)).ToMutable();
+            var jar = canonicalJar.ToMutable();
             jar.Owner = native.Players[0];
-            Check(jar.ShowCounter && jar.DisplayAmount == 7 && jar.HoverTip.Description.Contains("7") &&
-                jar.HoverTip.Description.Contains("灵魂门"), $"The native jar keeps its count and explanation: {jar.HoverTip.Description}");
+            Check(jar.ShowCounter && jar.DisplayAmount == 7, "The native jar shows seven souls.");
+            var description = jar.HoverTip.Description;
+            Check(description.Contains("7") && description.Contains("灵魂门"),
+                $"The native jar explains soul gates and shows the current count: {description}");
+            Check(ReferenceEquals(jar.Pool, pool), "The native jar resolves to the event relic pool.");
         }
         finally
         {
+            fixture.UnpatchAll(fixture.Id);
             AccessTools.Property(typeof(RunState), "Modifiers").SetValue(native, previous);
             if (injected)
                 ModelDb.Remove(jarType);
