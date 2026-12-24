@@ -88,6 +88,14 @@ public partial class JigsawScreen : Control
     private Vector2 pan;
     private float zoom = 1;
     private bool dragging;
+    private readonly JigsawMapGesture mapGesture = new();
+    private bool ExplorationGestureEnabled =>
+        map.Phase == JigsawPhase.Exploring && JigsawMapGesture.IsSupportedAct(nativeAct);
+    internal void CancelMapGesture()
+    {
+        dragging = false;
+        mapGesture.Reset();
+    }
     private double errorRemaining;
     private string recent = "", secondError = "";
     private ColorRect? generationCover;
@@ -327,6 +335,7 @@ public partial class JigsawScreen : Control
         helpText.SizeFlagsHorizontal = SizeFlags.ExpandFill;
         helpContent.AddChild(MakeButton("返回", Back));
         Resized += AdaptLayout;
+        VisibilityChanged += CancelMapGesture;
     }
     private const string Rules = "鼠标左键拿取、放置碎块；\n\n持有碎块时右键旋转碎块；\n\n持有碎块时左键点击\"归还碎块\"可放回；\n\n空手连续右键两个碎块连线，重复操作拆除连线；\n\n按住中键可拖动地图，滚轮缩放；\n\n目的是存在至少一条规定步数内从先古之民出发到达Boss的路线，当然玩家也可以选择随机生成。";
     public void SetMap(JigsawRun value, MegaCrit.Sts2.Core.Models.ActModel? currentAct = null)
@@ -340,9 +349,10 @@ public partial class JigsawScreen : Control
             foreach (var visual in bossVisuals.Values)
             { visual.GetParent()?.RemoveChild(visual); visual.QueueFree(); }
             bossVisuals.Clear();
+            CancelMapGesture();
         }
         if (!ReferenceEquals(map, value))
-        { ClearRecent(); tips.Clear(); zoom = 1; pan = Vector2.Zero; }
+        { ClearRecent(); tips.Clear(); zoom = 1; pan = Vector2.Zero; CancelMapGesture(); }
         map = value;
         Refresh();
     }
@@ -359,7 +369,7 @@ public partial class JigsawScreen : Control
         mouseHints.Visible = false;
         mouseHints.Text = L(pool.Visible ? "左键 拿放 · 右键 旋转／连拆线 · 中键 平移 · 滚轮 缩放 · Esc 取消／暂停" : "左键 选择目的地 · 中键 平移 · 滚轮 缩放 · Esc 暂停");
         if (previousPhase != map.Phase)
-        { if (map.Phase != JigsawPhase.Editing) ClearRecent(); replay = null; helpOpen = false; helpShade.Hide(); helpPanel.Hide(); previousPhase = map.Phase; zone = FocusRegion.Map; nodeIndex = 0; }
+        { CancelMapGesture(); if (map.Phase != JigsawPhase.Editing) ClearRecent(); replay = null; helpOpen = false; helpShade.Hide(); helpPanel.Hide(); previousPhase = map.Phase; zone = FocusRegion.Map; nodeIndex = 0; }
         int? focusedPiece = poolButtons.Count > 0 ? poolButtons[poolIndex].PieceId : null;
         foreach (var (_, b) in poolButtons)
         { cards.RemoveChild(b); b.QueueFree(); }
@@ -483,7 +493,7 @@ public partial class JigsawScreen : Control
         if (!help.Visible)
             return;
         var cancelled = CancelRequested?.Invoke() ?? map.Cancel(player);
-        dragging = false;
+        CancelMapGesture();
         changed();
         helpOpen = true;
         helpShade.Show();
@@ -506,6 +516,7 @@ public partial class JigsawScreen : Control
         if (returnToRoom != null)
         { returnToRoom(); return; }
         tutorialPaused = true;
+        CancelMapGesture();
         SetProcessInput(false);
         pause();
     }
@@ -766,55 +777,146 @@ public partial class JigsawScreen : Control
         else if (id != null && map.Nodes.First(n => n.Id == id).PieceId is int piece)
             Take(piece);
     }
-    public override bool _HasPoint(Vector2 point) => new Rect2(0, Size.Y * .12f, Size.X, Size.Y * .88f).HasPoint(point);
-    public override void _Input(InputEvent ev)
+    internal bool IsBlockedByForegroundUi()
     {
         if (!IsVisibleInTree())
-            return;
+            return true;
         if (MegaCrit.Sts2.Core.Nodes.NRun.Instance?.GlobalUi.SubmenuStack.Stack?.SubmenusOpen == true)
-            return;
+            return true;
         var overlay = NOverlayStack.Instance?.Peek();
         // The native rewards overlay fades its contents without hiding its root.
         if (MegaCrit.Sts2.Core.Nodes.Screens.Capstones.NCapstoneContainer.Instance?.InUse == true ||
-            overlay is Control { } overlayControl && overlayControl.IsVisibleInTree() && !ReferenceEquals(overlay, CoveredRewardOverlay))
-            return;
+            overlay is Control overlayControl && overlayControl.IsVisibleInTree() && !ReferenceEquals(overlay, CoveredRewardOverlay))
+            return true;
         if (NModalContainer.Instance?.OpenModal != null)
+            return true;
+        return false;
+    }
+    public override bool _HasPoint(Vector2 point) => new Rect2(0, Size.Y * .12f, Size.X, Size.Y * .88f).HasPoint(point);
+    public override void _Input(InputEvent ev)
+    {
+        if (IsBlockedByForegroundUi())
+        {
+            CancelMapGesture();
             return;
+        }
         if (drawingTools?.IsSharing == true)
-        { GetViewport()?.SetInputAsHandled(); return; }
-        if (drawingTools?.IsDrawing == true &&
-            (ev.IsActionPressed(MegaInput.viewMap) || ev.IsActionPressed(MegaInput.cancel) ||
-             ev.IsActionPressed(MegaInput.pauseAndBack) ||
-             ev is InputEventKey { Pressed: true, PhysicalKeycode: Key.Escape }))
-            drawingTools.Stop();
-        if (drawingTools?.IsDrawing == true)
+        {
+            CancelMapGesture();
+            GetViewport()?.SetInputAsHandled();
             return;
+        }
+        if (drawingTools?.IsDrawing == true)
+        {
+            CancelMapGesture();
+            if (ev.IsActionPressed(MegaInput.viewMap) || ev.IsActionPressed(MegaInput.cancel) ||
+                ev.IsActionPressed(MegaInput.pauseAndBack) ||
+                ev is InputEventKey { Pressed: true, Keycode: Key.Escape } or InputEventKey { Pressed: true, PhysicalKeycode: Key.Escape })
+            {
+                drawingTools.Stop();
+                GetViewport()?.SetInputAsHandled();
+            }
+            return;
+        }
         if (CanReturnToRoom && ev.IsActionPressed(MegaInput.viewMap))
-        { returnToRoom!(); GetViewport()?.SetInputAsHandled(); return; }
+        {
+            CancelMapGesture();
+            returnToRoom!();
+            GetViewport()?.SetInputAsHandled();
+            return;
+        }
         if (IsGenerating)
-        { GetViewport()?.SetInputAsHandled(); return; }
+        {
+            CancelMapGesture();
+            GetViewport()?.SetInputAsHandled();
+            return;
+        }
+        if (map.Phase == JigsawPhase.Exploring && drawingTools?.TryConsumePriorityInput(ev) == true)
+        {
+            CancelMapGesture();
+            GetViewport()?.SetInputAsHandled();
+            return;
+        }
         // This dedicated screen consumes map drawing/erasing before native unhandled input.
         if (ev is InputEventMouseButton mouse)
         {
             if (helpOpen)
-            { dragging = false; return; } // Leave wheel/click events to the Help GUI, never the map camera.
+            {
+                CancelMapGesture();
+                return;
+            } // Leave wheel/click events to the Help GUI, never the map camera.
             var p = canvas.GetGlobalTransformWithCanvas().AffineInverse() * mouse.Position;
             bool inMap = new Rect2(Vector2.Zero, canvas.Size).HasPoint(p);
             if (mouse.ButtonIndex == MouseButton.Middle)
-                dragging = mouse.Pressed && inMap && !Reading;
-            if (inMap && mouse.Pressed)
             {
-                if (mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
-                    zoom = Math.Clamp(zoom * (mouse.ButtonIndex == MouseButton.WheelUp ? 1.12f : 1 / 1.12f), .25f, 3);
-                else if (mouse.ButtonIndex is MouseButton.Left or MouseButton.Right)
-                { cursor = CanvasToGrid(p); ActivateMap(Hit(p)?.Id, cursor, mouse.ButtonIndex == MouseButton.Right); GetViewport()?.SetInputAsHandled(); }
+                mapGesture.Reset();
+                dragging = mouse.Pressed && inMap && !Reading;
             }
+            if (inMap && mouse.Pressed && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+            {
+                mapGesture.Reset();
+                zoom = Math.Clamp(zoom * (mouse.ButtonIndex == MouseButton.WheelUp ? 1.12f : 1 / 1.12f), .25f, 3);
+            }
+            else if (ExplorationGestureEnabled && mouse.ButtonIndex == MouseButton.Left)
+            {
+                bool overToolbar = drawingTools?.IsOverToolbar(mouse.Position) == true;
+                if (mouse.Pressed)
+                {
+                    if (Reading || !inMap || overToolbar)
+                        mapGesture.Reset();
+                    else
+                    {
+                        mapGesture.BeginPress(p, Hit(p)?.Id);
+                        GetViewport()?.SetInputAsHandled();
+                    }
+                }
+                else if (mapGesture.EndRelease(p, !Reading && inMap && !overToolbar, Hit(p)?.Id, out var activateNodeId))
+                {
+                    if (activateNodeId is int nodeId)
+                    {
+                        cursor = CanvasToGrid(p);
+                        ActivateMap(nodeId, cursor, false);
+                    }
+                    GetViewport()?.SetInputAsHandled();
+                }
+            }
+            else if (inMap && mouse.Pressed && mouse.ButtonIndex is MouseButton.Left or MouseButton.Right &&
+                     !(map.Phase == JigsawPhase.Exploring && mouse.ButtonIndex == MouseButton.Left && drawingTools?.IsOverToolbar(mouse.Position) == true))
+            { cursor = CanvasToGrid(p); ActivateMap(Hit(p)?.Id, cursor, mouse.ButtonIndex == MouseButton.Right); GetViewport()?.SetInputAsHandled(); }
             if (mouse.ButtonIndex is MouseButton.Right or MouseButton.Middle)
                 GetViewport()?.SetInputAsHandled();
             return;
         }
         if (ev is InputEventMouseMotion motion)
-        { if (helpOpen) return; if (dragging) { pan += motion.Relative; GetViewport()?.SetInputAsHandled(); } else if (map.Holdings.ContainsKey(player)) cursor = CanvasToGrid(canvas.GetLocalMousePosition()); return; }
+        {
+            if (helpOpen)
+            {
+                CancelMapGesture();
+                return;
+            }
+            if (dragging)
+            {
+                pan += motion.Relative;
+                GetViewport()?.SetInputAsHandled();
+            }
+            else if (ExplorationGestureEnabled && mapGesture.IsActive)
+            {
+                if (Reading)
+                    CancelMapGesture();
+                else
+                {
+                    var p = canvas.GetGlobalTransformWithCanvas().AffineInverse() * motion.Position;
+                    if (mapGesture.UpdateMotion(p, out var delta))
+                    {
+                        pan += delta;
+                        GetViewport()?.SetInputAsHandled();
+                    }
+                }
+            }
+            else if (map.Holdings.ContainsKey(player))
+                cursor = CanvasToGrid(canvas.GetLocalMousePosition());
+            return;
+        }
         if (ev is InputEventKey { Pressed: true, Keycode: Key.Escape } or InputEventKey { Pressed: true, PhysicalKeycode: Key.Escape } || ev.IsActionPressed(MegaInput.cancel) || ev.IsActionPressed(MegaInput.pauseAndBack))
         { Back(); GetViewport()?.SetInputAsHandled(); return; }
         if (ev.IsActionPressed(MegaInput.select))
