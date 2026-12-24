@@ -1,0 +1,1204 @@
+using System.Reflection;
+using System.Text.Json;
+using Godot;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Nodes.Screens.Map;
+using MegaCrit.Sts2.Core.Runs;
+
+namespace AllMatters.Jigsaw.Presentation;
+
+/// <summary>
+/// Flat paper-diorama presentation for the optional Graveyard act in jigsaw mode.
+/// Reads mounted res://Graveyard assets without hard dependencies or asset copies,
+/// locks the view to a flat plane matching jigsaw hit/draw/share coordinates,
+/// follows GraveyardTimeOfDay.ForMap for lighting, and folds/unfolds outer props
+/// on zoom and four-direction drag panning.
+/// </summary>
+internal sealed class JigsawGraveyardPaperMap
+{
+    internal const string GraveyardActTypeName = "Graveyard.Core.Acts.Graveyard";
+    internal const string PaperDir = "res://Graveyard/images/map/paper/";
+    internal const string PropsFile = PaperDir + "props.json";
+    internal const string BasesFile = PaperDir + "bases.json";
+
+    private const float RiseSpeed = 4.2f;
+    private const float FallSpeed = 5.0f;
+    private const float FlatSquashY = 0.14f;
+    private const float InnerZoneInsetFraction = 0.14f;
+    private const float RevealSectorCosThreshold = 0.2f;
+    private const float ReferenceCellPixels = 54f;
+
+    private static Type? bypassedAct;
+    private static MethodInfo? detachPerspective;
+    private static Type? clockAct;
+    private static Func<IRunState, string>? forMapDelegate;
+
+    internal sealed record PropKind(
+        string Name,
+        float Height,
+        int Weight,
+        string? Light,
+        bool NoFlip,
+        float Gap,
+        bool NoShadow);
+
+    internal sealed record LightKind(
+        string Name,
+        float Flicker,
+        float Rate,
+        float Bloom,
+        float BloomSize,
+        float Pool,
+        bool Always);
+
+    internal sealed record SignFace(string Tex, float FaceX, float FaceY, float FaceW, float FaceH);
+
+    internal sealed class PaperLook
+    {
+        public float GroundPx { get; set; } = 520f;
+        public float GroundDesat { get; set; } = 0.38f;
+        public Vector3 GroundTint { get; set; } = new(0.60f, 0.68f, 0.74f);
+        public float PathWidth { get; set; } = 46f;
+        public float PathDesat { get; set; } = 0.35f;
+        public Vector3 PathTint { get; set; } = new(0.74f, 0.78f, 0.84f);
+        public Color StandeeTint { get; set; } = new(0.72f, 0.75f, 0.83f, 1f);
+        public Color PoolColor { get; set; } = new(1f, 0.784f, 0.471f, 0.32f);
+        public Color PlazaTint { get; set; } = new(0.78f, 0.82f, 0.88f, 1f);
+        public float PlazaRadius { get; set; } = 32f;
+        public float BossPlazaRadius { get; set; } = 80f;
+        public float AncientPlazaRadius { get; set; } = 84f;
+        public Vector3 HazeColor { get; set; } = new(0.36f, 0.42f, 0.50f);
+        public float HazeAmount { get; set; } = 0.62f;
+        public float Lit { get; set; } = 1f;
+        public float Glow { get; set; } = 1f;
+        public Vector3 SideTint { get; set; } = Vector3.One;
+        public float SideAmount { get; set; }
+        public float SideX { get; set; } = 1f;
+        public float Vignette { get; set; } = 0.58f;
+        public string Mood { get; set; } = "";
+
+        internal PaperLook CloneWith(Dictionary<string, float[]> overrides, string moodName)
+        {
+            var copy = (PaperLook)MemberwiseClone();
+            copy.Apply(overrides);
+            copy.Mood = moodName;
+            return copy;
+        }
+
+        internal void Apply(Dictionary<string, float[]> look)
+        {
+            GroundPx = Fl(look, "groundPx", GroundPx);
+            GroundDesat = Fl(look, "groundDesat", GroundDesat);
+            GroundTint = V3(look, "groundTint", GroundTint);
+            PathWidth = Fl(look, "pathWidth", PathWidth);
+            PathDesat = Fl(look, "pathDesat", PathDesat);
+            PathTint = V3(look, "pathTint", PathTint);
+            StandeeTint = Cl(look, "standeeTint", StandeeTint);
+            PoolColor = Cl(look, "poolColor", PoolColor);
+            PlazaTint = Cl(look, "plazaTint", PlazaTint);
+            PlazaRadius = Fl(look, "plazaRadius", PlazaRadius);
+            BossPlazaRadius = Fl(look, "bossPlazaRadius", BossPlazaRadius);
+            AncientPlazaRadius = Fl(look, "ancientPlazaRadius", AncientPlazaRadius);
+            HazeColor = V3(look, "hazeColor", HazeColor);
+            HazeAmount = Fl(look, "hazeAmount", HazeAmount);
+            Lit = Fl(look, "lit", Lit);
+            Glow = Fl(look, "glow", Glow);
+            SideTint = V3(look, "sideTint", SideTint);
+            SideAmount = Fl(look, "sideAmount", SideAmount);
+            SideX = Fl(look, "sideX", SideX);
+            Vignette = Fl(look, "vignette", Vignette);
+        }
+
+        private static float Fl(Dictionary<string, float[]> d, string key, float fallback) =>
+            d.TryGetValue(key, out var v) && v.Length > 0 ? v[0] : fallback;
+
+        private static Vector3 V3(Dictionary<string, float[]> d, string key, Vector3 fallback) =>
+            d.TryGetValue(key, out var v) && v.Length >= 3 ? new Vector3(v[0], v[1], v[2]) : fallback;
+
+        private static Color Cl(Dictionary<string, float[]> d, string key, Color fallback) =>
+            d.TryGetValue(key, out var v) && v.Length >= 3
+                ? new Color(v[0], v[1], v[2], v.Length > 3 ? v[3] : 1f)
+                : fallback;
+    }
+
+    internal sealed class PaperPropsTable
+    {
+        internal Dictionary<string, PropKind> Kinds { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, PropKind[]> Groups { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, LightKind> Lights { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, SignFace> Signs { get; } = new(StringComparer.Ordinal);
+        internal Dictionary<string, float> Layout { get; } = new(StringComparer.Ordinal);
+        internal string[] SmallSigns { get; set; } = ["sign_a", "sign_b"];
+        internal string EliteSign { get; set; } = "sign_elite";
+        internal float Unit { get; set; } = 54f;
+        internal PaperLook BaseLook { get; } = new();
+        internal List<string> MoodNames { get; } = [];
+        private readonly Dictionary<string, Dictionary<string, float[]>> moodOverrides = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, PaperLook> moodCache = new(StringComparer.Ordinal);
+
+        internal PaperLook ForMood(string? mood)
+        {
+            if (string.IsNullOrEmpty(mood) || !moodOverrides.TryGetValue(mood, out var overrides))
+                return BaseLook;
+            if (moodCache.TryGetValue(mood, out var cached))
+                return cached;
+            var derived = BaseLook.CloneWith(overrides, mood);
+            moodCache[mood] = derived;
+            return derived;
+        }
+
+        internal PropKind[] Group(string name) =>
+            Groups.TryGetValue(name, out var array) ? array : [];
+
+        internal static PaperPropsTable? Parse(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return null;
+            try
+            {
+                using var document = JsonDocument.Parse(json, new JsonDocumentOptions
+                {
+                    CommentHandling = JsonCommentHandling.Skip,
+                    AllowTrailingCommas = true
+                });
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                    return null;
+
+                var table = new PaperPropsTable();
+                if (root.TryGetProperty("layout", out var layoutElement) && layoutElement.ValueKind == JsonValueKind.Object)
+                {
+                    float parsedUnit = ReadFloat(layoutElement, "unit", 0f);
+                    if (parsedUnit > 0f)
+                        table.Unit = parsedUnit;
+                    foreach (var prop in layoutElement.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind == JsonValueKind.Number)
+                            table.Layout[prop.Name] = prop.Value.GetSingle();
+                    }
+                }
+
+                if (root.TryGetProperty("kinds", out var kindsElement) && kindsElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in kindsElement.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        float units = ReadFloat(prop.Value, "units", 0f);
+                        float height = units > 0f ? units * table.Unit : ReadFloat(prop.Value, "height", 40f);
+                        string? light = prop.Value.TryGetProperty("light", out var lightEl) && lightEl.ValueKind == JsonValueKind.String
+                            ? lightEl.GetString()
+                            : null;
+                        table.Kinds[prop.Name] = new PropKind(
+                            prop.Name,
+                            height,
+                            Math.Max(0, (int)ReadFloat(prop.Value, "weight", 1f)),
+                            light,
+                            ReadBool(prop.Value, "noFlip"),
+                            ReadFloat(prop.Value, "gap", 0f),
+                            ReadBool(prop.Value, "noShadow"));
+                    }
+                }
+
+                if (root.TryGetProperty("lights", out var lightsElement) && lightsElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in lightsElement.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        table.Lights[prop.Name] = new LightKind(
+                            prop.Name,
+                            ReadFloat(prop.Value, "flicker", 0.1f),
+                            ReadFloat(prop.Value, "rate", 1f),
+                            ReadFloat(prop.Value, "bloom", 0f),
+                            ReadFloat(prop.Value, "bloomSize", 2.5f),
+                            ReadFloat(prop.Value, "pool", 0f),
+                            ReadBool(prop.Value, "always"));
+                    }
+                }
+
+                if (root.TryGetProperty("groups", out var groupsElement) && groupsElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in groupsElement.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Array)
+                            continue;
+                        var resolved = new List<PropKind>();
+                        foreach (var item in prop.Value.EnumerateArray())
+                        {
+                            if (item.ValueKind == JsonValueKind.String && item.GetString() is { } name && table.Kinds.TryGetValue(name, out var kind))
+                                resolved.Add(kind);
+                        }
+                        table.Groups[prop.Name] = resolved.ToArray();
+                    }
+                }
+
+                if (root.TryGetProperty("signs", out var signsElement) && signsElement.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in signsElement.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        table.Signs[prop.Name] = new SignFace(
+                            prop.Name,
+                            ReadFloat(prop.Value, "faceX", 0f),
+                            ReadFloat(prop.Value, "faceY", 150f),
+                            ReadFloat(prop.Value, "faceW", 88f),
+                            ReadFloat(prop.Value, "faceH", 80f));
+                    }
+                }
+
+                if (root.TryGetProperty("roomSigns", out var roomSignsEl) && roomSignsEl.ValueKind == JsonValueKind.Object)
+                {
+                    if (roomSignsEl.TryGetProperty("small", out var smallEl) && smallEl.ValueKind == JsonValueKind.Array)
+                    {
+                        var small = smallEl.EnumerateArray()
+                            .Where(e => e.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(e.GetString()))
+                            .Select(e => e.GetString()!)
+                            .ToArray();
+                        if (small.Length > 0)
+                            table.SmallSigns = small;
+                    }
+                    if (roomSignsEl.TryGetProperty("elite", out var eliteEl) && eliteEl.ValueKind == JsonValueKind.String && eliteEl.GetString() is { Length: > 0 } elite)
+                        table.EliteSign = elite;
+                }
+
+                if (root.TryGetProperty("look", out var lookEl) && lookEl.ValueKind == JsonValueKind.Object)
+                    table.BaseLook.Apply(ReadNumbers(lookEl));
+
+                if (root.TryGetProperty("moods", out var moodsEl) && moodsEl.ValueKind == JsonValueKind.Object)
+                {
+                    foreach (var prop in moodsEl.EnumerateObject())
+                    {
+                        if (prop.Value.ValueKind != JsonValueKind.Object)
+                            continue;
+                        table.MoodNames.Add(prop.Name);
+                        table.moodOverrides[prop.Name] = ReadNumbers(prop.Value);
+                    }
+                }
+
+                return table;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
+        }
+
+        private static Dictionary<string, float[]> ReadNumbers(JsonElement element)
+        {
+            var result = new Dictionary<string, float[]>(StringComparer.Ordinal);
+            foreach (var prop in element.EnumerateObject())
+            {
+                if (prop.Value.ValueKind == JsonValueKind.Number)
+                    result[prop.Name] = [prop.Value.GetSingle()];
+                else if (prop.Value.ValueKind == JsonValueKind.Array && prop.Value.EnumerateArray().All(e => e.ValueKind == JsonValueKind.Number))
+                    result[prop.Name] = prop.Value.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+            }
+            return result;
+        }
+
+        private static float ReadFloat(JsonElement e, string key, float fallback) =>
+            e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetSingle() : fallback;
+
+        private static bool ReadBool(JsonElement e, string key) =>
+            e.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.True;
+    }
+
+    internal sealed class StandeeInstance
+    {
+        public required PropKind Kind { get; init; }
+        public required Vector2 GridPos { get; init; }
+        public required float HeightUnits { get; init; }
+        public required bool FlipH { get; init; }
+        public required bool IsOuter { get; init; }
+        public required float Wobble { get; init; }
+        public float Up { get; set; } = 1f;
+        public float TargetUp { get; set; } = 1f;
+    }
+
+    internal sealed class SignInstance
+    {
+        public required int NodeId { get; init; }
+        public required JigsawRoom Room { get; init; }
+        public required string SignName { get; init; }
+        public required SignFace Face { get; init; }
+        public required Vector2 GridOffset { get; init; }
+        public required float Side { get; init; }
+        public float Up { get; set; } = 1f;
+        public float TargetUp { get; set; } = 1f;
+    }
+
+    private readonly PaperPropsTable? table;
+    private readonly Func<string, Texture2D?> textureLoader;
+    private readonly Func<string?> moodProvider;
+    private readonly Dictionary<string, Texture2D?> textureCache = new(StringComparer.Ordinal);
+    private readonly List<StandeeInstance> standees = [];
+    private readonly List<SignInstance> signs = [];
+    private PaperLook currentLook;
+    private string currentMood = "";
+    private int layoutSignature;
+    private bool hasLayout;
+    private bool allNodesFit = true;
+
+    internal bool HasPropsTable => table != null;
+    internal bool AllNodesFit => allNodesFit;
+    internal bool LastBackgroundDrawn { get; private set; }
+    internal bool LastPathDrawn { get; private set; }
+    internal string CurrentMood => currentMood;
+    internal PaperLook CurrentLook => currentLook;
+    internal IReadOnlyList<StandeeInstance> Standees => standees;
+    internal IReadOnlyList<SignInstance> Signs => signs;
+
+    internal static bool IsGraveyardAct(ActModel? act) =>
+        act != null && IsGraveyardActType(act.GetType());
+
+    internal static bool IsGraveyardActType(Type? actType) =>
+        actType != null &&
+        typeof(ActModel).IsAssignableFrom(actType) &&
+        actType.FullName == GraveyardActTypeName;
+
+    internal static string? GraveyardEmblemBase(string? bossNodePath)
+    {
+        if (string.IsNullOrEmpty(bossNodePath) || !bossNodePath.StartsWith("res://Graveyard/", StringComparison.Ordinal))
+            return null;
+        string trimmed = bossNodePath.EndsWith("_icon", StringComparison.Ordinal)
+            ? bossNodePath[..^5]
+            : bossNodePath;
+        return trimmed + "_emblem";
+    }
+
+    internal static JigsawGraveyardPaperMap? TryCreate(ActModel? act)
+    {
+        if (!IsGraveyardAct(act))
+            return null;
+        if (!InstallPerspectiveBypass(act!.GetType()))
+            return null;
+        if (JigsawNativeSession.Current?.Map != null)
+            TryDetachPerspective();
+        InstallClockReader(act.GetType());
+        var table = LoadPropsTable();
+        return new JigsawGraveyardPaperMap(table, LoadMountedTexture, ReadActiveForMap);
+    }
+
+    private static void TryDetachPerspective()
+    {
+        try
+        {
+            detachPerspective?.Invoke(null, null);
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Jigsaw Graveyard perspective detach failed: {error.Message}");
+        }
+    }
+
+    internal static JigsawGraveyardPaperMap CreateForTest(
+        PaperPropsTable? table,
+        Func<string, Texture2D?>? textureLoader = null,
+        Func<string?>? moodProvider = null) =>
+        new(table, textureLoader ?? (_ => null), moodProvider ?? (() => null));
+
+    private JigsawGraveyardPaperMap(
+        PaperPropsTable? table,
+        Func<string, Texture2D?> textureLoader,
+        Func<string?> moodProvider)
+    {
+        this.table = table;
+        this.textureLoader = textureLoader;
+        this.moodProvider = moodProvider;
+        currentLook = table?.BaseLook ?? new PaperLook();
+        RefreshMood();
+    }
+
+    private static PaperPropsTable? LoadPropsTable()
+    {
+        try
+        {
+            if (!Godot.FileAccess.FileExists(PropsFile))
+                return null;
+            return PaperPropsTable.Parse(Godot.FileAccess.GetFileAsString(PropsFile));
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Jigsaw Graveyard paper props unavailable: {error.Message}");
+            return null;
+        }
+    }
+
+    private static Texture2D? LoadMountedTexture(string resourcePath)
+    {
+        try
+        {
+            return ResourceLoader.Exists(resourcePath)
+                ? ResourceLoader.Load<Texture2D>(resourcePath)
+                : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private Texture2D? Tex(string name)
+    {
+        if (string.IsNullOrEmpty(name))
+            return null;
+        string path = PaperDir + name + ".png";
+        if (textureCache.TryGetValue(path, out var cached))
+            return cached;
+        var loaded = textureLoader(path);
+        textureCache[path] = loaded;
+        return loaded;
+    }
+
+    internal static Texture2D? TryLoadBossTexture(string resourcePath) => LoadMountedTexture(resourcePath);
+
+    internal static bool InstallPerspectiveBypass(Type actType)
+    {
+        if (!IsGraveyardActType(actType))
+            return false;
+        if (bypassedAct == actType)
+            return true;
+
+        var harmony = new Harmony(ModEntry.ModId + ".GraveyardPaperBypass");
+        try
+        {
+            var perspective = actType.Assembly.GetType("Graveyard.Core.Map.GraveyardMapPerspective", throwOnError: true)!;
+            var afterSetMap = perspective.GetMethod(
+                "AfterSetMap",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.ExactBinding,
+                [typeof(NMapScreen), typeof(ActMap)])
+                ?? throw new MissingMethodException(perspective.FullName, "AfterSetMap");
+            var detach = perspective.GetMethod(
+                "Detach",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.ExactBinding,
+                Type.EmptyTypes)
+                ?? throw new MissingMethodException(perspective.FullName, "Detach");
+            var drawingPointToMap = perspective.GetMethod(
+                "DrawingPointToMap",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.ExactBinding,
+                [typeof(NMapDrawings), typeof(Vector2)])
+                ?? throw new MissingMethodException(perspective.FullName, "DrawingPointToMap");
+
+            detachPerspective = detach;
+            harmony.Patch(afterSetMap, prefix: new HarmonyMethod(typeof(JigsawGraveyardPaperMap), nameof(SkipPerspectiveInJigsaw)));
+            harmony.Patch(drawingPointToMap, prefix: new HarmonyMethod(typeof(JigsawGraveyardPaperMap), nameof(KeepJigsawDrawingCoords)));
+            bypassedAct = actType;
+            return true;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Jigsaw Graveyard perspective bypass unavailable: {error}");
+            try
+            {
+                harmony.UnpatchAll(harmony.Id);
+            }
+            catch (Exception cleanup)
+            {
+                Console.Error.WriteLine($"Jigsaw Graveyard perspective bypass cleanup failed: {cleanup}");
+            }
+            return false;
+        }
+    }
+
+    private static bool SkipPerspectiveInJigsaw()
+    {
+        if (JigsawNativeSession.Current?.Map == null)
+            return true;
+        TryDetachPerspective();
+        return false;
+    }
+
+    private static bool KeepJigsawDrawingCoords(NMapDrawings __0, Vector2 __1, ref Vector2 __result)
+    {
+        if (!JigsawDrawingTools.UsesLayer(__0))
+            return true;
+        __result = __1;
+        return false;
+    }
+
+    internal static bool InstallClockReader(Type actType)
+    {
+        if (!IsGraveyardActType(actType))
+            return false;
+        if (clockAct == actType && forMapDelegate != null)
+            return true;
+        try
+        {
+            var clock = actType.Assembly.GetType("Graveyard.Core.GraveyardTimeOfDay", throwOnError: true)!;
+            var method = clock.GetMethod(
+                "ForMap",
+                BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.ExactBinding,
+                [typeof(IRunState)]);
+            if (method?.ReturnType != typeof(string) || method.ContainsGenericParameters)
+                return false;
+            forMapDelegate = method.CreateDelegate<Func<IRunState, string>>();
+            clockAct = actType;
+            return true;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Jigsaw Graveyard clock reader unavailable: {error.Message}");
+            return false;
+        }
+    }
+
+    private static string? ReadActiveForMap()
+    {
+        if (forMapDelegate == null)
+            return null;
+        try
+        {
+            var state = RunManager.Instance.DebugOnlyGetState();
+            return state != null ? forMapDelegate(state) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Polls ForMap mood and returns true when the lighting palette changed.</summary>
+    internal bool RefreshMood()
+    {
+        string next = moodProvider() ?? "";
+        if (next == currentMood)
+            return false;
+        currentMood = next;
+        currentLook = table != null ? table.ForMood(next) : new PaperLook();
+        return true;
+    }
+
+    internal void InvalidateLayout()
+    {
+        hasLayout = false;
+        layoutSignature = 0;
+        standees.Clear();
+        signs.Clear();
+    }
+
+    internal void EnsureLayout(JigsawRun map, bool includeStandees)
+    {
+        int signature = ComputeLayoutSignature(map, includeStandees);
+        if (hasLayout && signature == layoutSignature)
+            return;
+        layoutSignature = signature;
+        hasLayout = true;
+        BuildLayout(map.Nodes, map.Edges, includeStandees);
+    }
+
+    internal void BuildLayout(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges, bool includeStandees)
+    {
+        standees.Clear();
+        signs.Clear();
+        if (table == null || nodes.Count == 0)
+            return;
+
+        var byId = new Dictionary<int, JigsawNode>(nodes.Count);
+        foreach (var node in nodes)
+            byId[node.Id] = node;
+
+        BuildSigns(nodes, edges, byId);
+        if (includeStandees)
+            BuildStandees(nodes, edges, byId);
+    }
+
+    private void BuildSigns(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges, Dictionary<int, JigsawNode> byId)
+    {
+        if (table == null)
+            return;
+        foreach (var node in nodes)
+        {
+            if (node.Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss)
+                continue;
+            bool isElite = node.Room == JigsawRoom.Elite;
+            string signName = isElite
+                ? table.EliteSign
+                : table.SmallSigns[Hash(node.Id * 37 + node.Center.X * 13 + node.Center.Y * 101) % table.SmallSigns.Length];
+            if (!table.Signs.TryGetValue(signName, out var face))
+                continue;
+            if (Tex(signName) == null)
+                continue;
+
+            float leftWeight = 0f;
+            float rightWeight = 0f;
+            foreach (var edge in edges)
+            {
+                int otherId = edge.First == node.Id ? edge.Second : edge.Second == node.Id ? edge.First : -1;
+                if (otherId < 0 || !byId.TryGetValue(otherId, out var other))
+                    continue;
+                var dir = new Vector2(other.Center.X - node.Center.X, other.Center.Y - node.Center.Y);
+                if (dir.LengthSquared() < 0.001f)
+                    continue;
+                dir = dir.Normalized();
+                float weight = MathF.Abs(dir.X) * (dir.Y > 0f ? 1.4f : 1f);
+                if (dir.X < 0f)
+                    leftWeight += weight;
+                else
+                    rightWeight += weight;
+            }
+            float side = leftWeight <= rightWeight ? -1f : 1f;
+            float offsetX = side * (isElite ? 0.85f : 0.72f);
+            signs.Add(new SignInstance
+            {
+                NodeId = node.Id,
+                Room = node.Room,
+                SignName = signName,
+                Face = face,
+                GridOffset = new Vector2(offsetX, -0.18f),
+                Side = side,
+                Up = 1f,
+                TargetUp = 1f
+            });
+        }
+    }
+
+    private void BuildStandees(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges, Dictionary<int, JigsawNode> byId)
+    {
+        if (table == null)
+            return;
+
+        float minX = nodes.Min(n => n.Center.X - n.Radius);
+        float maxX = nodes.Max(n => n.Center.X + n.Radius);
+        float minY = nodes.Min(n => n.Center.Y - n.Radius);
+        float maxY = nodes.Max(n => n.Center.Y + n.Radius);
+
+        var segments = new List<(Vector2 A, Vector2 B)>(edges.Count);
+        foreach (var edge in edges)
+        {
+            if (byId.TryGetValue(edge.First, out var a) && byId.TryGetValue(edge.Second, out var b))
+                segments.Add((new Vector2(a.Center.X, a.Center.Y), new Vector2(b.Center.X, b.Center.Y)));
+        }
+
+        PropKind[] outerPool = CombineAvailable(table, "landmark", "landmarkNear", "landmarkFill");
+        PropKind[] innerPool = CombineAvailable(table, "grave", "plotEnd", "lawnGrave", "pathLight", "scatter");
+        PropKind[] weedPool = CombineAvailable(table, "weed");
+
+        if (outerPool.Length == 0 && innerPool.Length == 0 && weedPool.Length == 0)
+            return;
+
+        bool IsClear(Vector2 pos, float nodeClear, float edgeClear)
+        {
+            foreach (var node in nodes)
+            {
+                var nc = new Vector2(node.Center.X, node.Center.Y);
+                if (pos.DistanceTo(nc) < node.Radius + nodeClear)
+                    return false;
+            }
+            foreach (var (a, b) in segments)
+            {
+                if (DistanceToSegment(pos, a, b) < edgeClear)
+                    return false;
+            }
+            return true;
+        }
+
+        float unitDiv = Math.Max(1f, table.Unit);
+
+        // 1. Outer perimeter ring (clearly outside the node core so zooming in causes outer props to lie flat).
+        if (outerPool.Length > 0)
+        {
+            float padX = 2.6f;
+            float padY = 2.4f;
+            float step = 2.2f;
+            for (float x = minX - padX; x <= maxX + padX; x += step)
+            {
+                TryAddRing(x, maxY + padY, outerPool, 101);
+                TryAddRing(x, minY - padY, outerPool, 211);
+            }
+            for (float y = minY - padY + step; y <= maxY + padY - step; y += step)
+            {
+                TryAddRing(minX - padX, y, outerPool, 307);
+                TryAddRing(maxX + padX, y, outerPool, 409);
+            }
+        }
+
+        void TryAddRing(float gx, float gy, PropKind[] pool, int salt)
+        {
+            int h = Hash((int)MathF.Round(gx * 17f) * 31 + (int)MathF.Round(gy * 17f) * 97 + salt);
+            var jitter = new Vector2(((h % 100) / 100f - 0.5f) * 0.9f, (((h >> 8) % 100) / 100f - 0.5f) * 0.7f);
+            var pos = new Vector2(gx, gy) + jitter;
+            if (!IsClear(pos, 1.35f, 0.95f))
+                return;
+            var kind = PickWeighted(pool, h);
+            if (kind == null)
+                return;
+            standees.Add(new StandeeInstance
+            {
+                Kind = kind,
+                GridPos = pos,
+                HeightUnits = Math.Clamp(kind.Height / unitDiv * 0.58f, 0.55f, 2.5f),
+                FlipH = !kind.NoFlip && (h & 1) == 1,
+                IsOuter = true,
+                Wobble = ((h >> 12) % 1000) / 1000f
+            });
+        }
+
+        // 2. Inner lawns between nodes/edges (stays upright inside the zoom zone).
+        if (innerPool.Length > 0 || weedPool.Length > 0)
+        {
+            int startX = (int)MathF.Floor(minX - 1f);
+            int endX = (int)MathF.Ceiling(maxX + 1f);
+            int startY = (int)MathF.Floor(minY - 1f);
+            int endY = (int)MathF.Ceiling(maxY + 1f);
+            for (int y = startY; y <= endY; y++)
+            {
+                for (int x = startX; x <= endX; x++)
+                {
+                    int h = Hash(x * 73856093 ^ y * 19349663 ^ 911);
+                    if ((h % 100) > 42)
+                        continue;
+                    var pos = new Vector2(x + ((h % 100) / 100f - 0.5f) * 0.45f, y + (((h >> 8) % 100) / 100f - 0.5f) * 0.45f);
+                    if (!IsClear(pos, 1.15f, 0.72f))
+                        continue;
+                    var chosenPool = (weedPool.Length > 0 && ((h >> 16) % 4 == 0)) || innerPool.Length == 0 ? weedPool : innerPool;
+                    var kind = PickWeighted(chosenPool, h >> 4);
+                    if (kind == null)
+                        continue;
+                    standees.Add(new StandeeInstance
+                    {
+                        Kind = kind,
+                        GridPos = pos,
+                        HeightUnits = Math.Clamp(kind.Height / unitDiv * 0.58f, 0.35f, 1.9f),
+                        FlipH = !kind.NoFlip && (h & 2) == 2,
+                        IsOuter = false,
+                        Wobble = ((h >> 10) % 1000) / 1000f
+                    });
+                }
+            }
+        }
+
+        // Back-to-front painter order: higher GridY (further up on screen) draws first.
+        standees.Sort((a, b) =>
+        {
+            int y = b.GridPos.Y.CompareTo(a.GridPos.Y);
+            return y != 0 ? y : a.GridPos.X.CompareTo(b.GridPos.X);
+        });
+    }
+
+    private PropKind[] CombineAvailable(PaperPropsTable source, params string[] groupNames)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<PropKind>();
+        foreach (var groupName in groupNames)
+        {
+            foreach (var kind in source.Group(groupName))
+            {
+                if (seen.Add(kind.Name) && Tex(kind.Name) != null)
+                    list.Add(kind);
+            }
+        }
+        return list.ToArray();
+    }
+
+    private static PropKind? PickWeighted(PropKind[] pool, int hash)
+    {
+        if (pool.Length == 0)
+            return null;
+        int total = 0;
+        foreach (var k in pool)
+            total += Math.Max(1, k.Weight);
+        int pick = Math.Abs(hash) % total;
+        foreach (var k in pool)
+        {
+            pick -= Math.Max(1, k.Weight);
+            if (pick < 0)
+                return k;
+        }
+        return pool[^1];
+    }
+
+    /// <summary>
+    /// Computes fold/unfold targets from viewport visibility and drag pan direction.
+    /// Full map visible or capture mode: all standees upright (1).
+    /// Zoomed in: inner view-zone upright (1), outer rim down (0),
+    /// with a directional sector popping up toward the mouse drag direction.
+    /// </summary>
+    internal void UpdateStandeeTargets(
+        IReadOnlyList<JigsawNode> nodes,
+        Func<Vector2, Vector2> gridToCanvas,
+        float cell,
+        Vector2 canvasSize,
+        bool isDrawingCapture,
+        bool isPanning,
+        Vector2 panDirection,
+        int? hoveredNodeId = null)
+    {
+        if (nodes.Count == 0 || canvasSize.X <= 0f || canvasSize.Y <= 0f)
+        {
+            allNodesFit = true;
+            return;
+        }
+
+        var viewport = new Rect2(Vector2.Zero, canvasSize);
+        allNodesFit = true;
+        if (!isDrawingCapture)
+        {
+            foreach (var node in nodes)
+            {
+                var center = gridToCanvas(new Vector2(node.Center.X, node.Center.Y));
+                float half = cell * (node.Radius + 0.55f);
+                var nodeRect = new Rect2(center - Vector2.One * half, Vector2.One * (half * 2f));
+                if (!viewport.Encloses(nodeRect))
+                {
+                    allNodesFit = false;
+                    break;
+                }
+            }
+        }
+
+        var viewCenter = canvasSize * 0.5f;
+        var inset = new Vector2(canvasSize.X * InnerZoneInsetFraction, canvasSize.Y * InnerZoneInsetFraction);
+        var innerZone = new Rect2(inset, canvasSize - inset * 2f);
+        bool hasPanDir = isPanning && panDirection.LengthSquared() > 0.001f;
+        Vector2 normDir = hasPanDir ? panDirection.Normalized() : Vector2.Zero;
+
+        foreach (var st in standees)
+        {
+            if (isDrawingCapture || allNodesFit)
+            {
+                st.TargetUp = 1f;
+                continue;
+            }
+            var foot = gridToCanvas(st.GridPos);
+            if (innerZone.HasPoint(foot))
+            {
+                st.TargetUp = 1f;
+                continue;
+            }
+            if (hasPanDir)
+            {
+                var offset = foot - viewCenter;
+                if (offset.LengthSquared() > 0.001f && offset.Normalized().Dot(normDir) >= RevealSectorCosThreshold)
+                {
+                    st.TargetUp = 1f;
+                    continue;
+                }
+            }
+            st.TargetUp = 0f;
+        }
+
+        foreach (var sign in signs)
+        {
+            if (isDrawingCapture || allNodesFit || sign.NodeId == hoveredNodeId)
+            {
+                sign.TargetUp = 1f;
+                continue;
+            }
+            var node = nodes.FirstOrDefault(n => n.Id == sign.NodeId);
+            if (node == null)
+            {
+                sign.TargetUp = 0f;
+                continue;
+            }
+            var foot = gridToCanvas(new Vector2(node.Center.X, node.Center.Y) + sign.GridOffset);
+            if (innerZone.HasPoint(foot))
+                sign.TargetUp = 1f;
+            else if (hasPanDir && (foot - viewCenter).LengthSquared() > 0.001f && (foot - viewCenter).Normalized().Dot(normDir) >= RevealSectorCosThreshold)
+                sign.TargetUp = 1f;
+            else
+                sign.TargetUp = 0f;
+        }
+    }
+
+    internal void AdvanceAnimations(float delta, bool snap = false)
+    {
+        foreach (var st in standees)
+            st.Up = StepUp(st.Up, st.TargetUp, delta, snap);
+        foreach (var sign in signs)
+            sign.Up = StepUp(sign.Up, sign.TargetUp, delta, snap);
+    }
+
+    private static float StepUp(float current, float target, float delta, bool snap)
+    {
+        if (snap || delta <= 0f)
+            return target;
+        float speed = target > current ? RiseSpeed : FallSpeed;
+        return current < target
+            ? MathF.Min(target, current + speed * delta)
+            : MathF.Max(target, current - speed * delta);
+    }
+
+    internal bool DrawPaperBackground(CanvasItem target, Vector2 size, Vector2 mapOrigin, float cell)
+    {
+        var ground = Tex("ground");
+        if (ground == null)
+        {
+            LastBackgroundDrawn = false;
+            return false;
+        }
+
+        var look = currentLook;
+        var tint = DesaturatedColor(look.GroundTint, look.GroundDesat);
+        float tileWorld = MathF.Max(96f, cell * (look.GroundPx / ReferenceCellPixels));
+        int colStart = (int)MathF.Floor(-mapOrigin.X / tileWorld) - 1;
+        int colEnd = (int)MathF.Ceiling((size.X - mapOrigin.X) / tileWorld) + 1;
+        int rowStart = (int)MathF.Floor(-mapOrigin.Y / tileWorld) - 1;
+        int rowEnd = (int)MathF.Ceiling((size.Y - mapOrigin.Y) / tileWorld) + 1;
+        var tileRect = new Rect2(-tileWorld * 0.5f, -tileWorld * 0.5f, tileWorld + 1f, tileWorld + 1f);
+
+        for (int row = rowStart; row <= rowEnd; row++)
+        {
+            float cy = mapOrigin.Y + (row + 0.5f) * tileWorld;
+            float sy = (row & 1) != 0 ? -1f : 1f;
+            for (int col = colStart; col <= colEnd; col++)
+            {
+                float cx = mapOrigin.X + (col + 0.5f) * tileWorld;
+                float sx = (col & 1) != 0 ? -1f : 1f;
+                target.DrawSetTransform(new Vector2(cx, cy), 0f, new Vector2(sx, sy));
+                target.DrawTextureRect(ground, tileRect, false, tint);
+            }
+        }
+        target.DrawSetTransform(Vector2.Zero);
+
+        if (look.SideAmount > 0.01f)
+        {
+            var sideColor = new Color(look.SideTint.X, look.SideTint.Y, look.SideTint.Z, Math.Clamp(look.SideAmount * 0.16f, 0f, 0.25f));
+            float halfW = size.X * 0.5f;
+            float sx = look.SideX >= 0f ? halfW : 0f;
+            target.DrawRect(new Rect2(sx, 0f, halfW, size.Y), sideColor);
+        }
+
+        if (look.HazeAmount > 0.01f)
+        {
+            float hazeBand = size.Y * 0.22f;
+            var hazeColor = new Color(look.HazeColor.X, look.HazeColor.Y, look.HazeColor.Z, Math.Clamp(look.HazeAmount * 0.28f, 0f, 0.35f));
+            target.DrawRect(new Rect2(0f, 0f, size.X, hazeBand), hazeColor);
+        }
+
+        if (look.Vignette < 0.99f)
+        {
+            float edge = MathF.Min(size.X, size.Y) * 0.06f;
+            var shade = new Color(0f, 0f, 0f, Math.Clamp((1f - look.Vignette) * 0.35f, 0f, 0.25f));
+            target.DrawRect(new Rect2(0f, 0f, size.X, edge), shade);
+            target.DrawRect(new Rect2(0f, size.Y - edge, size.X, edge), shade);
+            target.DrawRect(new Rect2(0f, edge, edge, size.Y - edge * 2f), shade);
+            target.DrawRect(new Rect2(size.X - edge, edge, edge, size.Y - edge * 2f), shade);
+        }
+
+        LastBackgroundDrawn = true;
+        return true;
+    }
+
+    internal bool DrawPath(CanvasItem target, Vector2 start, Vector2 end, float cell)
+    {
+        var road = Tex("path");
+        if (road == null)
+        {
+            LastPathDrawn = false;
+            return false;
+        }
+
+        var delta = end - start;
+        float length = delta.Length();
+        if (length < 1f)
+            return true;
+
+        var look = currentLook;
+        float width = MathF.Max(8f, cell * (look.PathWidth / 150f));
+        float angle = delta.Angle();
+        var tint = DesaturatedColor(look.PathTint, look.PathDesat);
+
+        // Soft shadow offset under road strip
+        target.DrawSetTransform(start + new Vector2(2f, 3f), angle);
+        target.DrawRect(new Rect2(0f, -width * 0.54f, length, width * 1.08f), new Color(0f, 0f, 0f, 0.28f));
+
+        // Tiled textured road strip
+        target.DrawSetTransform(start, angle);
+        float texAspect = MathF.Max(0.2f, (float)road.GetWidth() / MathF.Max(1f, road.GetHeight()));
+        float tileLen = width * texAspect;
+        for (float offset = 0f; offset < length; offset += tileLen)
+        {
+            float segLen = MathF.Min(tileLen, length - offset);
+            float srcW = road.GetWidth() * (segLen / tileLen);
+            target.DrawTextureRectRegion(
+                road,
+                new Rect2(offset, -width * 0.5f, segLen, width),
+                new Rect2(0f, 0f, srcW, road.GetHeight()),
+                tint);
+        }
+        target.DrawSetTransform(Vector2.Zero);
+        LastPathDrawn = true;
+        return true;
+    }
+
+    internal void DrawPlazas(CanvasItem target, IReadOnlyList<JigsawNode> nodes, Func<Vector2, Vector2> gridToCanvas, float cell)
+    {
+        var plaza = Tex("plaza");
+        if (plaza == null)
+            return;
+
+        var look = currentLook;
+        foreach (var node in nodes)
+        {
+            var center = gridToCanvas(new Vector2(node.Center.X, node.Center.Y));
+            float radius = node.Room switch
+            {
+                JigsawRoom.Boss or JigsawRoom.SecondBoss => cell * (look.BossPlazaRadius / ReferenceCellPixels) * 1.15f,
+                JigsawRoom.Ancient => cell * (look.AncientPlazaRadius / ReferenceCellPixels) * 0.85f,
+                _ => cell * (look.PlazaRadius / ReferenceCellPixels) * 0.95f
+            };
+            float rotation = (Hash(node.Id * 131 + node.Center.X * 17 + node.Center.Y * 31) % 628) / 100f;
+            float size = radius * 2f;
+            target.DrawSetTransform(center, rotation);
+            target.DrawTextureRect(plaza, new Rect2(-radius, -radius, size, size), false, look.PlazaTint);
+        }
+        target.DrawSetTransform(Vector2.Zero);
+    }
+
+    internal void DrawDecorations(CanvasItem target, Func<Vector2, Vector2> gridFloatToCanvas, float cell)
+    {
+        if (standees.Count == 0)
+            return;
+
+        var look = currentLook;
+        foreach (var st in standees)
+        {
+            var texture = Tex(st.Kind.Name);
+            if (texture == null)
+                continue;
+
+            var foot = gridFloatToCanvas(st.GridPos);
+            float height = cell * st.HeightUnits;
+            float aspect = (float)texture.GetWidth() / MathF.Max(1f, texture.GetHeight());
+            float width = height * aspect;
+            float up = Math.Clamp(st.Up, 0f, 1f);
+            float scaleY = Mathf.Lerp(FlatSquashY, 1f, up);
+            float lean = (st.Wobble - 0.5f) * 0.08f * up;
+            float brightness = Mathf.Lerp(0.72f, 1f, up);
+
+            // Contact shadow under the paper foot.
+            if (!st.Kind.NoShadow)
+            {
+                float shadowAlpha = Math.Clamp(0.32f * MathF.Max(0.25f, up), 0f, 0.35f);
+                target.DrawSetTransform(foot + new Vector2(0f, 1f), 0f, new Vector2(1f, 0.32f));
+                target.DrawCircle(Vector2.Zero, width * 0.42f, new Color(0f, 0f, 0f, shadowAlpha));
+            }
+
+            float drawH = height * scaleY;
+            var rect = new Rect2(-width * 0.5f, -drawH, width, drawH);
+            var flipScale = new Vector2(st.FlipH ? -1f : 1f, 1f);
+
+            // Dusk/night lantern, candle, and window glow layer behind cutout holes.
+            if (up > 0.15f && st.Kind.Light != null && table?.Lights.TryGetValue(st.Kind.Light, out var light) == true)
+            {
+                float lit = light.Always ? 1f : look.Lit;
+                if (lit > 0.01f)
+                {
+                    if (light.Pool > 0f && look.Glow > 0.01f)
+                    {
+                        var poolColor = look.PoolColor;
+                        poolColor.A *= Math.Clamp(lit * look.Glow * 0.45f * up, 0f, 0.55f);
+                        target.DrawSetTransform(foot, 0f, new Vector2(1f, 0.55f));
+                        target.DrawCircle(Vector2.Zero, height * light.Pool * 0.4f, poolColor);
+                    }
+                    if (Tex(st.Kind.Name + "_glow") is { } glowTex)
+                    {
+                        target.DrawSetTransform(foot, lean, flipScale);
+                        target.DrawTextureRect(glowTex, rect, false, new Color(1f, 0.96f, 0.84f, lit * up));
+                    }
+                }
+            }
+
+            target.DrawSetTransform(foot, lean, flipScale);
+            var tint = new Color(
+                look.StandeeTint.R * brightness,
+                look.StandeeTint.G * brightness,
+                look.StandeeTint.B * brightness,
+                look.StandeeTint.A);
+            target.DrawTextureRect(texture, rect, false, tint);
+        }
+        target.DrawSetTransform(Vector2.Zero);
+    }
+
+    internal void DrawSigns(
+        CanvasItem target,
+        IReadOnlyList<JigsawNode> nodes,
+        IReadOnlyCollection<int> visited,
+        Func<Vector2, Vector2> gridFloatToCanvas,
+        float cell)
+    {
+        if (signs.Count == 0)
+            return;
+
+        var look = currentLook;
+        var byId = nodes.ToDictionary(n => n.Id);
+        foreach (var sign in signs)
+        {
+            if (!byId.TryGetValue(sign.NodeId, out var node))
+                continue;
+            bool walked = visited.Contains(sign.NodeId);
+            var tex = (walked ? Tex(sign.SignName + "_red") : null) ?? Tex(sign.SignName);
+            if (tex == null)
+                continue;
+
+            var foot = gridFloatToCanvas(new Vector2(node.Center.X, node.Center.Y) + sign.GridOffset);
+            float height = cell * (sign.Room == JigsawRoom.Elite ? 0.95f : 0.78f);
+            float aspect = (float)tex.GetWidth() / MathF.Max(1f, tex.GetHeight());
+            float width = height * aspect;
+            float up = Math.Clamp(sign.Up, 0f, 1f);
+            float scaleY = Mathf.Lerp(FlatSquashY, 1f, up);
+            float drawH = height * scaleY;
+            float brightness = Mathf.Lerp(0.75f, 1f, up);
+
+            target.DrawSetTransform(foot + new Vector2(0f, 1f), 0f, new Vector2(1f, 0.30f));
+            target.DrawCircle(Vector2.Zero, width * 0.36f, new Color(0f, 0f, 0f, 0.28f * MathF.Max(0.3f, up)));
+
+            target.DrawSetTransform(foot, 0f);
+            target.DrawTextureRect(
+                tex,
+                new Rect2(-width * 0.5f, -drawH, width, drawH),
+                false,
+                new Color(look.StandeeTint.R * brightness, look.StandeeTint.G * brightness, look.StandeeTint.B * brightness, 1f));
+        }
+        target.DrawSetTransform(Vector2.Zero);
+    }
+
+    private static Color DesaturatedColor(Vector3 tint, float desat)
+    {
+        float lum = tint.X * 0.299f + tint.Y * 0.587f + tint.Z * 0.114f;
+        float r = Mathf.Lerp(tint.X, lum, desat * 0.5f);
+        float g = Mathf.Lerp(tint.Y, lum, desat * 0.5f);
+        float b = Mathf.Lerp(tint.Z, lum, desat * 0.5f);
+        return new Color(Math.Clamp(r, 0f, 1.5f), Math.Clamp(g, 0f, 1.5f), Math.Clamp(b, 0f, 1.5f), 1f);
+    }
+
+    private static int ComputeLayoutSignature(JigsawRun map, bool includeStandees)
+    {
+        var hash = new HashCode();
+        hash.Add(includeStandees);
+        hash.Add(map.Nodes.Count);
+        foreach (var node in map.Nodes)
+        {
+            hash.Add(node.Id);
+            hash.Add(node.Room);
+            hash.Add(node.Center.X);
+            hash.Add(node.Center.Y);
+        }
+        hash.Add(map.Edges.Count);
+        foreach (var edge in map.Edges)
+        {
+            hash.Add(edge.First);
+            hash.Add(edge.Second);
+        }
+        return hash.ToHashCode();
+    }
+
+    private static float DistanceToSegment(Vector2 p, Vector2 a, Vector2 b)
+    {
+        var ab = b - a;
+        float lenSq = ab.LengthSquared();
+        float t = lenSq < 0.0001f ? 0f : Math.Clamp((p - a).Dot(ab) / lenSq, 0f, 1f);
+        return p.DistanceTo(a + ab * t);
+    }
+
+    private static int Hash(int x)
+    {
+        int h = x * -1640531535;
+        h = (h ^ (h >>> 15)) * -2048144777;
+        return (h ^ (h >>> 13)) & 0x7FFFFFFF;
+    }
+}

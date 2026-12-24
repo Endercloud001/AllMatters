@@ -24,6 +24,7 @@ internal static class JigsawDrawingToolsTests
         ("Jigsaw drawing tools exploration gesture targets only Graveyard and Shame acts", ActBoundary),
         ("Jigsaw drawing tools exploration gesture state machine and non-mod guards", ExplorationGuards),
         ("Jigsaw drawing tools modal blocks new strokes, preempts mid-stroke drag, and restores drawing on close", DrawingModalIsolation),
+        .. JigsawGraveyardPaperMapTests.Cases(),
         .. OptionalGraveyardCases()
     ];
 
