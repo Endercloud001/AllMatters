@@ -35,29 +35,6 @@ internal static class JigsawHuntingServices
     internal static Player MerchantOwner(MerchantEntry entry) => (Player)AccessTools.Field(typeof(MerchantEntry), "_player").GetValue(entry)!;
 }
 
-[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.ShouldDisableRemainingRestSiteOptions))]
-internal static class JigsawHuntingRestRemaining
-{
-    private static bool Prefix(Player player, ref bool __result)
-    {
-        if (!JigsawHuntingServices.RestBlocked(player))
-            return true;
-
-        var synchronizer = MegaCrit.Sts2.Core.Runs.RunManager.Instance.RestSiteSynchronizer;
-        int? chosen = synchronizer.GetChosenOptionIndex(player.NetId);
-        var options = synchronizer.GetOptionsForPlayer(player);
-        if (chosen is not { } index || index < 0 || index >= options.Count ||
-            !JigsawHuntingServices.AllowedRest(options[index]) ||
-            !JigsawHuntingServices.RestChoicesRemain(player))
-            return true;
-
-        // Graveyard's own hook normally clears every option after one GY service.
-        // Keep the room open only while this player still has an enabled legal service.
-        __result = false;
-        return false;
-    }
-}
-
 [HarmonyPatch]
 internal static class JigsawHuntingPurchase
 {
