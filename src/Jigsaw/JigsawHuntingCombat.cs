@@ -62,6 +62,15 @@ internal static class JigsawHuntingOpeningEnemies
             ____monstersWithSlots = [.. ____monstersWithSlots, (addition,
                 __instance.HasScene ? JigsawHuntingCombat.AdditionSlot : null)];
         }
+        // Graveyard battles roll one pool monster from the encounter's native
+        // deterministic RNG before asset preloading and creature creation.
+        if (JigsawHuntingGraveyard.Reinforces(runState, __instance) &&
+            JigsawHuntingGraveyard.CreateAddition(__instance, runState) is { } graveyardAddition)
+        {
+            JigsawHuntingCombat.RegisterLayout(__instance);
+            ____monstersWithSlots = [.. ____monstersWithSlots, (graveyardAddition,
+                __instance.HasScene ? JigsawHuntingCombat.AdditionSlot : null)];
+        }
     }
 }
 

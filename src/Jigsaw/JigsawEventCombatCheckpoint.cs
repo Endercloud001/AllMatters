@@ -69,7 +69,8 @@ internal static class JigsawEventCombatCheckpoint
             combat.ParentEventId == parent.CanonicalEvent.Id &&
             (parent.CanonicalEvent is Colosseum or DenseVegetation ||
                 parent.CanonicalEvent is FieldOfManSizedHoles && combat is
-                { Encounter: HolesEncounter, ShouldResumeParentEventAfterCombat: true }) &&
+                { Encounter: HolesEncounter, ShouldResumeParentEventAfterCombat: true } ||
+                JigsawHuntingGraveyard.IsStoneMuncherEventCombat(parent.CanonicalEvent, combat)) &&
             session.Map is { CurrentRoomHunted: true };
     }
 
@@ -137,6 +138,8 @@ internal static class JigsawEventCombatCheckpoint
             parent = ModelDb.Event<DenseVegetation>();
         else if (point.Combat.ParentEventId == ModelDb.Event<FieldOfManSizedHoles>().Id)
             parent = ModelDb.Event<FieldOfManSizedHoles>();
+        else if (JigsawHuntingGraveyard.IsStoneMuncher(point.Combat.ParentEventId))
+            parent = ModelDb.GetById<EventModel>(point.Combat.ParentEventId);
         else
             throw new InvalidDataException("事件战前点的父事件不受支持。");
         var parentRoom = new EventRoom(parent);
@@ -155,6 +158,8 @@ internal static class JigsawEventCombatCheckpoint
                 NativeDenseVegetation.RestoreCombatPhase(vegetation);
             else if (model is FieldOfManSizedHoles holes)
                 HolesFightReturn.RestoreCombatPhase(holes);
+            else if (JigsawHuntingGraveyard.IsStoneMuncher(model))
+                JigsawHuntingGraveyard.RestoreStoneMuncherPhase(model);
             else
                 throw new InvalidDataException("事件战前点的重建父事件不受支持。");
             AccessTools.Property(typeof(EventModel), nameof(EventModel.Rng)).SetValue(model, Restore(point.Owners[model.Owner!.NetId]));
@@ -171,15 +176,18 @@ internal static class JigsawEventCombatCheckpoint
         await (Task)enter.Invoke(manager, [room, false])!;
     }
 
-    private static bool ValidEncounter(JigsawEventCombatPoint point) => point.Combat.ParentEventId == ModelDb.Event<FieldOfManSizedHoles>().Id
-        ? point.Combat.ShouldResumeParentEvent && point.Combat.EncounterId == ModelDb.Encounter<HolesEncounter>().Id
-        : point.Combat.ParentEventId == ModelDb.Event<DenseVegetation>().Id
-        ? !point.Combat.ShouldResumeParentEvent && point.Combat.EncounterId == ModelDb.Encounter<DenseVegetationEventEncounter>().Id
-        : point.Combat.ParentEventId == ModelDb.Event<Colosseum>().Id && (point.Combat.ShouldResumeParentEvent
-        ? point.Combat.EncounterId == ModelDb.Encounter<ColosseumFirstEncounter>().Id
-        : point.Combat.EncounterId == ModelDb.Encounter<DecimillipedeElite>().Id ||
-          point.Combat.EncounterId == ModelDb.Encounter<EntomancerElite>().Id ||
-          point.Combat.EncounterId == ModelDb.Encounter<InfestedPrismsElite>().Id);
+    private static bool ValidEncounter(JigsawEventCombatPoint point) =>
+        (point.Combat.ParentEventId == ModelDb.Event<FieldOfManSizedHoles>().Id
+            ? point.Combat.ShouldResumeParentEvent && point.Combat.EncounterId == ModelDb.Encounter<HolesEncounter>().Id
+            : point.Combat.ParentEventId == ModelDb.Event<DenseVegetation>().Id
+            ? !point.Combat.ShouldResumeParentEvent && point.Combat.EncounterId == ModelDb.Encounter<DenseVegetationEventEncounter>().Id
+            : point.Combat.ParentEventId == ModelDb.Event<Colosseum>().Id && (point.Combat.ShouldResumeParentEvent
+            ? point.Combat.EncounterId == ModelDb.Encounter<ColosseumFirstEncounter>().Id
+            : point.Combat.EncounterId == ModelDb.Encounter<DecimillipedeElite>().Id ||
+              point.Combat.EncounterId == ModelDb.Encounter<EntomancerElite>().Id ||
+              point.Combat.EncounterId == ModelDb.Encounter<InfestedPrismsElite>().Id))
+        || JigsawHuntingGraveyard.IsStoneMuncherEventCombat(
+            point.Combat.ParentEventId, point.Combat.EncounterId, point.Combat.ShouldResumeParentEvent);
 
     private static JigsawEventCombatRng Capture(Rng rng) => new()
     {
