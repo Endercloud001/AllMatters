@@ -40,7 +40,7 @@ internal static class JigsawDrawingToolsTests
     private static bool Skip() => false;
     private static void Set(object owner, string field, object value) => AccessTools.Field(owner.GetType(), field).SetValue(owner, value);
 
-    private sealed record AttachedTools(
+    internal sealed record AttachedTools(
         JigsawNativeSession Session,
         JigsawScreen Screen,
         NMapScreen Map,
@@ -55,7 +55,7 @@ internal static class JigsawDrawingToolsTests
         JigsawDrawingTools Adapter,
         SceneTree Tree);
 
-    private static Task WithAttachedTools(
+    internal static Task WithAttachedTools(
         Func<AttachedTools, Task> body,
         Action<NMapDrawings>? beforeAttach = null,
         Node[]? extraNodes = null,
