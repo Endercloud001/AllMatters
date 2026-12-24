@@ -25,7 +25,9 @@ using MegaCrit.Sts2.Core.Unlocks;
 internal static class JigsawHuntingNativeTests
 {
     public static readonly (string Name, Func<Task> Test)[] Cases =
-    [ ("Jigsaw hunting native free shop refuses stock and removal without mutating inventory", Shop),
+    [ ("Jigsaw hunting Graveyard rest flow keeps legal choices after selection", GraveyardRestFlow),
+      ("Jigsaw hunting Graveyard rest classification is exact", GraveyardRestClassification),
+      ("Jigsaw hunting native free shop refuses stock and removal without mutating inventory", Shop),
       ("Jigsaw hunting native rest rejects extra actions before side effects and preserves healing", Rest),
       ("Jigsaw hunting native rest without allowed choices exits through native skip", RestExit),
       ("Jigsaw hunting native ordinary event healing remains available", EventService),
@@ -36,6 +38,42 @@ internal static class JigsawHuntingNativeTests
       ("Jigsaw hunting native final map Boss clears before reward save and restore", BossVictory),
       ("Jigsaw hunting native legacy complete points migrate from primary and selected backup", Legacy) ];
     private static void Require(bool value, string reason) => NativeEventTests.Check(value, reason);
+
+    private static Task GraveyardRestFlow()
+    {
+        Require(!JigsawNativeExploration.RestFlowFinished(restBlocked: true, chosenOptionIndex: 0, choicesRemain: true),
+            "A hunted player who chose a service stays in the room while another legal service remains.");
+        Require(JigsawNativeExploration.RestFlowFinished(restBlocked: true, chosenOptionIndex: 0, choicesRemain: false),
+            "A hunted player may finish after the selected service exhausts all legal choices.");
+        Require(JigsawNativeExploration.RestFlowFinished(restBlocked: true, chosenOptionIndex: null, choicesRemain: false),
+            "A hunted player with no enabled legal service may finish without selecting an option.");
+        Require(JigsawNativeExploration.RestFlowFinished(restBlocked: false, chosenOptionIndex: 0, choicesRemain: true),
+            "An unpunished rest site keeps its original chosen-option completion semantics.");
+        return Task.CompletedTask;
+    }
+
+    private static Task GraveyardRestClassification()
+    {
+        var player = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 99);
+        var heal = new HealRestSiteOption(player);
+        var mend = new MendRestSiteOption(player);
+        var unrelated = new ExtraOption(player) { OptionIdOverride = "GY_UNRELATED" };
+        Require(JigsawHuntingServices.AllowedRest(heal) && JigsawHuntingServices.AllowedRest(mend) &&
+            !JigsawHuntingServices.AllowedRest(unrelated),
+            "Native Heal and Mend stay in the original allow-list while an unrelated GY option stays closed.");
+        string[] allowed =
+        [
+            "Graveyard.Core.Events.GyLedgerSettleRestSiteOption",
+            "Graveyard.Core.Events.GySoulHealRestSiteOption",
+            "Graveyard.Core.Events.GySoulSmithRestSiteOption",
+            "Graveyard.Core.Events.GyExorciseRestSiteOption"
+        ];
+        Require(allowed.All(JigsawHuntingServices.AllowedGraveyardRestType), "The four GyLastFire service types are allowed.");
+        Require(!JigsawHuntingServices.AllowedGraveyardRestType("Graveyard.Core.Events.GyExorciseRestSiteOption+Other") &&
+            !JigsawHuntingServices.AllowedGraveyardRestType("Graveyard.Core.Events.GyUnrelatedRestSiteOption") &&
+            !JigsawHuntingServices.AllowedGraveyardRestType(null), "Other GY_ options and malformed type names remain closed.");
+        return Task.CompletedTask;
+    }
     private static bool scriptsRegistered;
     internal static void RegisterScripts()
     {
@@ -211,7 +249,8 @@ internal static class JigsawHuntingNativeTests
     private sealed class ExtraOption(Player player) : RestSiteOption(player)
     {
         internal int Executions;
-        public override string OptionId => "SMITH";
+        internal string OptionIdOverride { get; init; } = "SMITH";
+        public override string OptionId => OptionIdOverride;
         public override Task<bool> OnSelect() { Executions++; return Task.FromResult(true); }
     }
     private static async Task Rest()

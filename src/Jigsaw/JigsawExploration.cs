@@ -312,6 +312,9 @@ internal static class JigsawNativeExploration
 
     internal static bool NativeFlowFinished(JigsawNativeSession session, ulong player) => NativeFlowFinished(session, player, requireLocalSignals: false);
 
+    internal static bool RestFlowFinished(bool restBlocked, int? chosenOptionIndex, bool choicesRemain) =>
+        !restBlocked ? chosenOptionIndex != null : !choicesRemain;
+
     private static bool NativeFlowFinished(JigsawNativeSession session, ulong player, bool requireLocalSignals, bool checkRewards = true)
     {
         if (State(session).DrainingTreasure)
@@ -337,8 +340,10 @@ internal static class JigsawNativeExploration
         {
             CombatRoom combat => combat.IsPreFinished,
             EventRoom => RunManager.Instance.EventSynchronizer.GetEventForPlayer(nativePlayer)?.IsFinished == true,
-            RestSiteRoom => RunManager.Instance.RestSiteSynchronizer.GetChosenOptionIndex(player) != null ||
-                JigsawHuntingServices.RestBlocked(nativePlayer) && !JigsawHuntingServices.RestChoicesRemain(nativePlayer),
+            RestSiteRoom => RestFlowFinished(
+                JigsawHuntingServices.RestBlocked(nativePlayer),
+                RunManager.Instance.RestSiteSynchronizer.GetChosenOptionIndex(player),
+                JigsawHuntingServices.RestBlocked(nativePlayer) && JigsawHuntingServices.RestChoicesRemain(nativePlayer)),
             TreasureRoom => (!requireLocalSignals || State(session).TreasureOpen == Entry(session)) &&
                 (RunManager.Instance.TreasureRoomRelicSynchronizer.CurrentRelics?.Count is not > 0 ||
                  RunManager.Instance.TreasureRoomRelicSynchronizer.GetPlayerVote(nativePlayer)?.voteReceived == true),

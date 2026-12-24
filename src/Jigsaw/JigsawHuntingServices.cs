@@ -15,11 +15,20 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawHuntingServices
 {
+    private const string GyLedgerSettle = "Graveyard.Core.Events.GyLedgerSettleRestSiteOption";
+    private const string GySoulHeal = "Graveyard.Core.Events.GySoulHealRestSiteOption";
+    private const string GySoulSmith = "Graveyard.Core.Events.GySoulSmithRestSiteOption";
+    private const string GyExorcise = "Graveyard.Core.Events.GyExorciseRestSiteOption";
+
     internal static bool ShopBlocked(Player player) => JigsawHuntingNative.RootIsHunted(player) &&
         player.RunState.CurrentRoom is MerchantRoom && player.RunState.CurrentRoomCount == 1;
     internal static bool RestBlocked(Player player) => JigsawHuntingNative.RootIsHunted(player) &&
         player.RunState.CurrentRoom is RestSiteRoom && player.RunState.CurrentRoomCount == 1;
-    internal static bool AllowedRest(RestSiteOption option) => option is HealRestSiteOption or MendRestSiteOption;
+    internal static bool AllowedRest(RestSiteOption option) =>
+        option is HealRestSiteOption or MendRestSiteOption || AllowedGraveyardRest(option);
+    internal static bool AllowedGraveyardRest(RestSiteOption option) =>
+        AllowedGraveyardRestType(option.GetType().FullName);
+    internal static bool AllowedGraveyardRestType(string? typeName) => typeName is GyLedgerSettle or GySoulHeal or GySoulSmith or GyExorcise;
     internal static bool RestChoicesRemain(Player player) =>
         MegaCrit.Sts2.Core.Runs.RunManager.Instance.RestSiteSynchronizer.GetOptionsForPlayer(player)
             .Any(option => option.IsEnabled && (!RestBlocked(player) || AllowedRest(option)));
