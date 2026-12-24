@@ -40,6 +40,7 @@ internal static class JigsawGraveyardTime
             harmony.Patch(room, prefix: new HarmonyMethod(typeof(JigsawGraveyardTime), nameof(ForRoom)));
             harmony.Patch(rests, prefix: new HarmonyMethod(typeof(JigsawGraveyardTime), nameof(RestsUpTo)));
             installedAct = act;
+            Presentation.JigsawGraveyardTimeSlip.Install(act, clock, forMap);
         }
         catch (Exception error)
         {

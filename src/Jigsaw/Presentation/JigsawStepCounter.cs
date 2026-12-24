@@ -102,5 +102,9 @@ public partial class JigsawStepCounter : HBoxContainer
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar._Ready))]
 internal static class JigsawTopBarPatch
 {
-    private static void Postfix(NTopBar __instance) => JigsawStepCounter.Attach(__instance, __instance.BossIcon, floor: __instance.FloorIcon?.GetNodeOrNull<Label>("FloorNumLabel"), potions: __instance.PotionContainer);
+    private static void Postfix(NTopBar __instance)
+    {
+        JigsawStepCounter.Attach(__instance, __instance.BossIcon, floor: __instance.FloorIcon?.GetNodeOrNull<Label>("FloorNumLabel"), potions: __instance.PotionContainer);
+        JigsawGraveyardTimeSlip.Attach(__instance);
+    }
 }
