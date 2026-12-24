@@ -32,6 +32,8 @@ internal static class JigsawSoulGateTests
         yield return ("Jigsaw soul gates real treasure late failure and successful native entry", NativeEntry);
         if (System.Environment.GetEnvironmentVariable("ALLMATTERS_GRAVEYARD_DLL") is { Length: > 0 } path)
             yield return ("Jigsaw soul gates Workshop native charge and boots isolation", () => Workshop(path));
+        foreach (var test in JigsawVaultGateTests.Cases())
+            yield return test;
     }
 
     private static void Check(bool condition, string reason) => NativeEventTests.Check(condition, reason);

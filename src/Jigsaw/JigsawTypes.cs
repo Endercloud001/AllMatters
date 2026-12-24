@@ -43,7 +43,8 @@ public sealed record JigsawEnterAttempt(long Id, int NodeId)
 {
     public JigsawEdge? SourceEdge { get; init; }
 }
-public sealed record JigsawSoulGate(int First, int Second, bool Used = false)
+public enum JigsawGateKind { Soul, VaultToll }
+public sealed record JigsawSoulGate(int First, int Second, bool Used = false, JigsawGateKind Kind = JigsawGateKind.Soul)
 {
     public bool Connects(int first, int second) => First == first && Second == second || First == second && Second == first;
     public bool Touches(int id) => First == id || Second == id;

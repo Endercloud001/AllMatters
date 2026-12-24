@@ -25,7 +25,7 @@ internal static class JigsawHuntingServices
     internal static bool RestBlocked(Player player) => JigsawHuntingNative.RootIsHunted(player) &&
         player.RunState.CurrentRoom is RestSiteRoom && player.RunState.CurrentRoomCount == 1;
     internal static bool AllowedRest(RestSiteOption option) =>
-        option is HealRestSiteOption or MendRestSiteOption || AllowedGraveyardRest(option);
+        option is HealRestSiteOption or MendRestSiteOption || AllowedGraveyardRest(option) || JigsawVaultRestServices.Allows(option);
     internal static bool AllowedGraveyardRest(RestSiteOption option) =>
         AllowedGraveyardRestType(option.GetType().FullName);
     internal static bool AllowedGraveyardRestType(string? typeName) => typeName is GyLedgerSettle or GySoulHeal or GySoulSmith or GyExorcise;

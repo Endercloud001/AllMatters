@@ -308,8 +308,10 @@ public sealed partial class JigsawRun
                 check = JigsawResult.Reject(JigsawFailure.BossBlocksOrdinaryRooms);
         }
         if (check.Success)
+        {
             settlementNode = DirectRest();
-        ConfigureSoulGates();
+            ConfigureSoulGates();
+        }
         choices.Clear();
         Phase = check.Success ? JigsawPhase.Ancient : JigsawPhase.Editing;
         return check;
