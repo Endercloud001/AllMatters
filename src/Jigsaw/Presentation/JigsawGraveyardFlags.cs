@@ -545,6 +545,8 @@ internal sealed class JigsawGraveyardFlags
             RefreshToolIcon(button);
             try
             {
+                if (MegaCrit.Sts2.Core.Nodes.NGame.Instance?.HoverTipsContainer is null)
+                    return;
                 NHoverTipSet.Remove(button);
                 NHoverTipSet.CreateAndShow(button, new HoverTip(
                     new LocString("map", "GRAVEYARD_FLAG_TOOL.title"),

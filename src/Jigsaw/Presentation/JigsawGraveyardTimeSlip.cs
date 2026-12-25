@@ -22,6 +22,7 @@ public partial class JigsawGraveyardTimeSlip : Control
         AccessTools.Field(typeof(NMapScreen), "_runState")
         ?? throw new MissingFieldException(typeof(NMapScreen).FullName, "_runState");
     private static Ui? ui;
+    private static JigsawGraveyardTimeSlip? active;
     private Control? row;
     private (string Period, int Left, string Language) displayed;
 
@@ -77,8 +78,19 @@ public partial class JigsawGraveyardTimeSlip : Control
             });
     }
 
+    internal static bool IsOverVisibleSlip(Vector2 viewportPosition)
+    {
+        var slip = active;
+        if (slip == null || !GodotObject.IsInstanceValid(slip) || !slip.Visible || !slip.IsVisibleInTree())
+            return false;
+        var local = slip.GetGlobalTransformWithCanvas().AffineInverse() * viewportPosition;
+        return new Rect2(Vector2.Zero, slip.Size).HasPoint(local);
+    }
+
     public override void _ExitTree()
     {
+        if (ReferenceEquals(active, this))
+            active = null;
         if (GodotObject.IsInstanceValid(row))
             NHoverTipSet.Remove(row);
         base._ExitTree();
@@ -86,6 +98,7 @@ public partial class JigsawGraveyardTimeSlip : Control
 
     public override void _Process(double delta)
     {
+        active = this;
         if (ui == null || JigsawNativeSession.Current is not { Map.Phase: JigsawPhase.Ancient or JigsawPhase.Exploring } session ||
             !Applies(session.Native) || GetParent() is not NTopBar bar ||
             bar.Map == null || bar.Deck == null || bar.Pause == null)
