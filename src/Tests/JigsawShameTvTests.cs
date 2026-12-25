@@ -120,7 +120,9 @@ internal static class JigsawShameTvTests
         var previousStatic = tvLook.GetField("_staticAt", BindingFlags.Static | BindingFlags.NonPublic)?.GetValue(null);
         var encounters = new[] { "Workshop", "Hospital", "Archive" }
             .Select(name => assembly.GetType($"TheShame.Monsters.Shame{name}MachineRoom", true)!).ToArray();
-        var injected = encounters.Append(shameActType).Append(stateType).Where(t => !ModelDb.Contains(t)).ToArray();
+        var bossTypes = new[] { "MasterGovernor", "CurtainCaller", "LastPageWhale", "ShiftSupervisor", "Ringmaster" }
+            .Select(name => assembly.GetType($"TheShame.Monsters.Shame{name}Boss", true)!).ToArray();
+        var injected = encounters.Concat(bossTypes).Append(shameActType).Append(stateType).Where(t => !ModelDb.Contains(t)).ToArray();
 
         try
         {
@@ -146,6 +148,8 @@ internal static class JigsawShameTvTests
             try
             {
                 acts[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(shameActType)).ToMutable();
+                var bosses = bossTypes.Select(t => ModelDb.GetById<EncounterModel>(ModelDb.GetId(t))).ToArray();
+                acts[0].SetBossEncounter(bosses[0]);
                 native.Map = new MinimalMap();
                 stateType.GetProperty("TvBossRun")!.SetValue(modifier, true);
                 stateType.GetProperty("TvFixed")!.SetValue(modifier, false);
@@ -195,9 +199,11 @@ internal static class JigsawShameTvTests
                 Check(!CanSwitch(native), "Non-Jigsaw past row 0 keeps vanilla lock.");
 
                 // Enable Jigsaw session in Editing phase.
-                var map = JigsawRun.CreateForAct(null, 74, 24, false, [1, 2], [1, 2], isShameAct: true);
+                var order = JigsawShameBosses.Order(native);
+                var map = JigsawRun.CreateForAct(null, 74, 24, false, [1, 2], [1, 2], isShameAct: true,
+                    firstEncounters: order.Select(e => e.Id.Entry).ToArray());
                 var session = JigsawNativeSession.Enable(native);
-                typeof(JigsawNativeSession).GetMethod("SetActMap", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [map, null]);
+                typeof(JigsawNativeSession).GetMethod("SetActMap", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [map, order]);
                 Check(map.Phase == JigsawPhase.Editing, "Starts in Editing phase.");
                 Check(!FullTime(native) && !Enabled() && !SuppressPaper() && !JigsawShameTvNative.IsPaperMapSuppressed(native),
                     "Editing suppresses TV FullTime, Enabled and SuppressPaperMap.");
@@ -212,6 +218,7 @@ internal static class JigsawShameTvTests
                 Check(!JigsawShameTvNative.IsPaperMapSuppressed(native) && !JigsawShameTvNative.IsTvEnabled(native),
                     "Non-Shame act inside Jigsaw reports no TV suppression.");
                 acts[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(shameActType)).ToMutable();
+                acts[0].SetBossEncounter(bosses[0]);
 
                 // Finalize puzzle into Ancient phase.
                 Check(map.ChooseEnd(1, EndChoice.Automatic).Success && map.ChooseEnd(2, EndChoice.Automatic).Success, "Authorize automatic layout.");
@@ -332,13 +339,16 @@ internal static class JigsawShameTvTests
                 var spRun = RunState.CreateForTest([spPlayer], [ModelDb.Act<Overgrowth>()], [spMod], seed: "SHAME_TV_SP");
                 var spActs = (IList<ActModel>)spRun.Acts;
                 spActs[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(shameActType)).ToMutable();
+                spActs[0].SetBossEncounter(bosses[0]);
                 var spMapRef = new MinimalMap();
                 spRun.Map = spMapRef;
                 RunManager.Instance.CleanUp(false);
                 RunManager.Instance.SetUpTest(spRun, new NetSingleplayerGameService());
-                var spMap = JigsawRun.CreateForAct(null, 74, 24, false, [1], [1], isShameAct: true);
+                var spOrder = JigsawShameBosses.Order(spRun);
+                var spMap = JigsawRun.CreateForAct(null, 74, 24, false, [1], [1], isShameAct: true,
+                    firstEncounters: spOrder.Select(e => e.Id.Entry).ToArray());
                 var spSession = JigsawNativeSession.Enable(spRun);
-                typeof(JigsawNativeSession).GetMethod("SetActMap", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(spSession, [spMap, null]);
+                typeof(JigsawNativeSession).GetMethod("SetActMap", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(spSession, [spMap, spOrder]);
                 Check(spMap.ChooseEnd(1, EndChoice.Automatic).Success &&
                     spMap.FinishAutomatic(spMap.AutomaticOperation!, JigsawAutomatic.Solve(spMap, 0)).Success,
                     "Singleplayer Shame map finalized.");
