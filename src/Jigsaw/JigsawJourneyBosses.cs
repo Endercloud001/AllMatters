@@ -13,30 +13,38 @@ internal static class JigsawJourneyBosses
 
     internal static EncounterModel[] Order(RunState native)
     {
+        if (native.Rng == null)
+            throw new InvalidDataException("征程随机源缺失，不能分配双 Boss。");
         var act = native.Acts.ElementAtOrDefault(native.CurrentActIndex);
         if (act?.GetType().FullName != ActType)
             return [];
         var type = act.GetType();
-        var method = type.GetMethod("EnsureDualBossesAssigned", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [native.Rng.GetType()], null);
-        if (method != null)
-            method.Invoke(act, [native.Rng]);
-        else
+        try
         {
-            method = type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-                .SingleOrDefault(candidate => candidate.Name == "EnsureDualBossesAssigned" && candidate.GetParameters() is [{ ParameterType: var parameter }] && parameter.IsInstanceOfType(native.Rng));
-            method?.Invoke(null, [native.Rng]);
+            var methods = type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(candidate => candidate.Name == "EnsureDualBossesAssigned" && candidate.GetParameters() is [{ ParameterType: var parameter }] && parameter.IsInstanceOfType(native.Rng))
+                .ToArray();
+            if (methods.Length != 1)
+                throw new InvalidDataException("征程双 Boss 分配方法重载不唯一。");
+            methods[0].Invoke(methods[0].IsStatic ? null : act, [native.Rng]);
+            var firstProperty = type.GetProperty("BossEncounter", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            var secondProperty = type.GetProperty("SecondBossEncounter", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
+            var first = firstProperty?.GetValue(firstProperty.GetMethod?.IsStatic == true ? null : act) as EncounterModel;
+            var second = secondProperty?.GetValue(secondProperty.GetMethod?.IsStatic == true ? null : act) as EncounterModel;
+            if (first == null || second == null)
+                throw new InvalidDataException("征程双 Boss 遭遇属性缺失。");
+            return [first, second];
         }
-        var firstProperty = type.GetProperty("BossEncounter", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-        var secondProperty = type.GetProperty("SecondBossEncounter", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
-        var first = firstProperty?.GetValue(firstProperty.GetMethod?.IsStatic == true ? null : act) as EncounterModel;
-        var second = secondProperty?.GetValue(secondProperty.GetMethod?.IsStatic == true ? null : act) as EncounterModel;
-        return first != null && second != null ? [first, second] : [];
+        catch (TargetInvocationException error)
+        { throw new InvalidDataException("征程双 Boss 原生分配失败。", error.InnerException ?? error); }
     }
 
     internal static void Bind(JigsawRun map, EncounterModel[] order)
     {
-        if (!map.IsJourneyAct || order.Length != 2)
+        if (!map.IsJourneyAct)
             return;
+        if (order.Length != 2)
+            throw new InvalidDataException("征程双 Boss 遭遇数量不正确。");
         var slots = map.Bosses.First.Concat(map.Bosses.Second).Order().ToArray();
         if (slots.Length != 2 || !slots.Select(id => map.Bosses.Encounters.GetValueOrDefault(id)).SequenceEqual(order.Select(e => e.Id.Entry)))
             throw new InvalidDataException("征程两位 Boss 身份与原生遭遇不符。");

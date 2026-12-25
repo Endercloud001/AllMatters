@@ -123,7 +123,7 @@ internal static class JigsawPool
         {
             // Journey owns two separate terminal pieces. The ordinary single
             // boss pool already supplies a fixed corridor approach for node 4.
-            // Promote node 6 in the next piece to the independent rail boss.
+            // Promote node 8 in the next piece to the independent rail boss.
             var second = result[1].Nodes[3];
             result[1] = result[1] with
             {

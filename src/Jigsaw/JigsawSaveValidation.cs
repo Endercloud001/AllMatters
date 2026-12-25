@@ -48,13 +48,18 @@ internal static class JigsawSaveValidation
         var quota = new Dictionary<JigsawRoom, int> { [JigsawRoom.Combat] = 20, [JigsawRoom.Unknown] = 16, [JigsawRoom.Elite] = 6, [JigsawRoom.Shop] = 4, [JigsawRoom.Rest] = 6, [JigsawRoom.Treasure] = 4 };
         Require(all.All(n => quota.ContainsKey(n.OriginalRoom)) && quota.All(q => all.Count(n => n.OriginalRoom == q.Key) == q.Value), "Original room quota is invalid.");
         Require(JigsawShameMachines.ValidPool(save.Pool, save.IsShameAct), "Invalid Shame machine rooms.");
-        var bosses = new JigsawBossPlan(all, save.IsJourneyAct);
+        Require(save.IsJourneyAct || !save.JourneyHighAscension, "Journey high ascension flag requires a Journey act.");
+        var bosses = new JigsawBossPlan(all, save.IsJourneyAct, save.JourneyHighAscension);
         if (save.IsJourneyAct)
         {
             Require(bosses.First.Count == 1 && bosses.Second.Count == 1, "Journey requires two independent Boss nodes.");
             Require(bosses.Encounters.Count == 2 && bosses.Encounters.Values.Distinct().Count() == 2, "Journey Boss encounters must be bound independently.");
             if (save.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring)
-                Require(bosses.HasIndependentRoutes(save.ExternalEdges.Concat(save.Pool.SelectMany(p => p.InternalEdges))), "Journey Boss routes must be independently reachable.");
+            {
+                var placedPieces = save.Pool.Where(piece => save.Placements.Any(placement => placement.PieceId == piece.Id));
+                var placedEdges = placedPieces.SelectMany(piece => piece.InternalEdges).Concat(save.ExternalEdges).ToArray();
+                Require(bosses.HasIndependentRoutes(placedEdges) && bosses.IndependentRoutesWithin(placedEdges, save.Budget), "Journey Boss routes must be independently reachable within budget.");
+            }
         }
         Require(save.IsJourneyAct || bosses.First.Count == 1 && bosses.Second.Count <= 1 ||
             bosses.First.Count == 2 && bosses.Second.Count == 0 ||
@@ -74,9 +79,11 @@ internal static class JigsawSaveValidation
                     "Invalid four-boss victory sequence.");
             }
             if (save.IsJourneyAct)
-                Require(save.Hunting.BossChecked == bosses.First.Concat(bosses.Second).Any(save.Visited.Contains) &&
-                    save.Visited.Count(bosses.First.Concat(bosses.Second).Contains) <= 2 &&
-                    save.Completed.Count(bosses.First.Concat(bosses.Second).Contains) <= 2,
+                Require(save.Hunting.BossChecked == bosses.All.Any(save.Visited.Contains) &&
+                    save.Visited.Count(bosses.All.Contains) <= (save.JourneyHighAscension ? 2 : 1) &&
+                    save.Completed.Count(bosses.All.Contains) <= (save.JourneyHighAscension ? 2 : 1) &&
+                    bosses.All.Where(save.Visited.Contains).All(id => save.Completed.Contains(id) != (save.CurrentNode == id)) &&
+                    (!save.JourneyHighAscension || save.CurrentNode == null || !bosses.IsBoss(save.CurrentNode.Value) || save.Completed.Count(bosses.All.Contains) == 1),
                     "Invalid Journey Boss victory progress.");
             Require(save.Visited.Count(bosses.First.Contains) <= 1 && save.SoulGates is not { Length: > 0 }, "Invalid parallel Boss progress.");
         }

@@ -291,7 +291,9 @@ public sealed class JigsawNativeSession
         int seed = unchecked((int)Native.Rng.Seed);
         bool journey = JigsawJourneyBosses.IsJourney(Native);
         var journeyOrder = journey ? JigsawJourneyBosses.Order(Native) : [];
-        var order = JigsawShameBosses.Order(Native);
+        if (journey && journeyOrder.Length != 2)
+            throw new InvalidDataException("征程双 Boss 遭遇未能正确分配。");
+        var order = journey ? [] : JigsawShameBosses.Order(Native);
         int firstCount = JigsawShameBosses.FirstCount(order);
         var entries = order.Select(e => e.Id.Entry).ToArray();
         SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
@@ -349,6 +351,8 @@ public sealed class JigsawNativeSession
             throw new InvalidDataException("拼图原队员与原生存档角色名单不一致，不能替换角色恢复。");
         if (mapData.IsShameAct != JigsawShameMachines.IsShameAct(native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType()))
             throw new InvalidDataException("拼图机房数据与当前幕不匹配。");
+        if (mapData.IsJourneyAct != JigsawJourneyBosses.IsJourney(native))
+            throw new InvalidDataException("拼图征程数据与当前幕不匹配。");
         if (mapData.SoulGates is { Length: > 0 } savedGates &&
             !GateKindAllowed(ExpectedGateKind(native), savedGates))
             throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");
@@ -357,7 +361,11 @@ public sealed class JigsawNativeSession
         if (!canActivate)
         {
             // Only native setup can supply the live roster and network service.
-            JigsawShameBosses.Bind(JigsawRun.Restore(mapData), JigsawShameBosses.Order(native));
+            var restored = JigsawRun.Restore(mapData);
+            if (mapData.IsJourneyAct)
+                JigsawJourneyBosses.Bind(restored, JigsawJourneyBosses.Order(native));
+            else
+                JigsawShameBosses.Bind(restored, JigsawShameBosses.Order(native));
             return;
         }
         var restoredMap = JigsawRun.RestoreForDeferredAncient(mapData, ActivePlayers(native));

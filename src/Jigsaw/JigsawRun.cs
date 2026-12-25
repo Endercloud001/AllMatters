@@ -80,8 +80,6 @@ public sealed partial class JigsawRun
         {
             Settlement = settlement,
             IsShameAct = isShameAct
-            ,
-            JourneyHighAscension = journeyHighAscension
         };
         run.generationRandomState = (ulong)(uint)seed + 1;
         run.destinationRandomState = (ulong)(uint)seed + 1;
@@ -554,6 +552,8 @@ public sealed partial class JigsawRun
             return JigsawResult.Reject("Act transition only allowed during exploration.");
         if (Bosses.Cross && !Bosses.Second.Overlaps(completed))
             return JigsawResult.Reject("必须先完成次战。");
+        if (Bosses.Journey && JourneyHighAscension && Bosses.All.Count(completed.Contains) < 2)
+            return JigsawResult.Reject("征程高进阶必须完成两位 Boss 后才能换幕。");
         Steps = 0;
         FirstProgress = 0;
         visited.Clear();
@@ -595,7 +595,7 @@ public sealed partial class JigsawRun
     {
         save = JigsawHuntingMigration.FromLegacy(save);
         JigsawSaveValidation.Validate(save);
-        var run = new JigsawRun(save.Pool, save.Budget, save.OriginalPlayers ?? save.Players, save.OriginalPlayers ?? save.Players, save.IsJourneyAct, save.JourneyHighAscension) { IsShameAct = save.IsShameAct, StepRelicBonus = save.StepRelicBonus, Phase = save.Phase, Steps = save.Steps, FirstProgress = save.FirstProgress, CurrentNode = save.CurrentNode, PendingEntry = save.PendingEntry, nextEntry = save.CurrentNode == null ? save.NextEntry : save.NextEntry, currentEntry = save.CurrentNode == null ? null : save.NextEntry };
+        var run = new JigsawRun(save.Pool, save.Budget, save.OriginalPlayers ?? save.Players, save.OriginalPlayers ?? save.Players, save.IsJourneyAct, save.JourneyHighAscension) { IsShameAct = save.IsShameAct, StepRelicBonus = save.StepRelicBonus, Phase = save.Phase, Steps = save.Steps, FirstProgress = save.FirstProgress, CurrentNode = save.CurrentNode, PendingEntry = save.PendingEntry, nextEntry = save.NextEntry, currentEntry = save.CurrentNode == null ? null : save.NextEntry };
         var savedVaultZones = save.VaultZones?.ToDictionary(pair => pair.Key, pair => pair.Value);
         run.players.IntersectWith(save.Players);
         run.RestoreHunting(save.Hunting!);

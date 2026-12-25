@@ -33,7 +33,7 @@ public sealed partial class JigsawRun
     {
         if (Phase != JigsawPhase.Exploring || HasDeferredAncient || PendingEntry != null)
             return [];
-        if (Bosses.Cross && CurrentNode is int boss && Bosses.First.Contains(boss) && roomCompleted.Count == 0)
+        if (CurrentNode is int boss && Bosses.IsBoss(boss) && roomCompleted.Count == 0 && (Bosses.Cross || Bosses.Journey && JourneyHighAscension))
             return [];
         return DestinationsAfter(CurrentNode is int current ? completed.Append(current).ToHashSet() : completed, target);
     }

@@ -10,6 +10,8 @@ internal sealed class JigsawBossPlan
     internal IReadOnlyDictionary<int, string> Encounters { get; }
     internal bool Parallel => First.Count > 1;
     internal bool Cross => Parallel && Second.Count != 0;
+    internal bool IsBoss(int node) => First.Contains(node) || Second.Contains(node);
+    internal IEnumerable<int> All => First.Concat(Second);
     internal bool ReturnsToMap(int node) => Journey ? JourneyHighAscension && First.Concat(Second).Contains(node) : First.Contains(node) && Second.Count != 0;
     internal bool IsFinal(int node) => Journey && !JourneyHighAscension ? First.Concat(Second).Contains(node) : (Second.Count == 0 ? First : Second).Contains(node);
 
