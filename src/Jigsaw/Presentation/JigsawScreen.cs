@@ -117,9 +117,23 @@ public partial class JigsawScreen : Control
     private readonly JigsawMapGesture mapGesture = new();
     private bool ExplorationGestureEnabled =>
         map.Phase == JigsawPhase.Exploring && JigsawMapGesture.IsSupportedAct(nativeAct);
+    private bool IsVaultAct => nativeAct?.GetType().FullName == "TreasureVault.Core.Acts.TreasureVault";
+    private void ApplyCanvasInset()
+    {
+        if (canvas == null)
+            return;
+        // Clip TreasureVault maps to the inner parchment bounds so zoomed or
+        // panned nodes and roads cannot render over the burnt paper margin.
+        bool vault = IsVaultAct;
+        canvas.AnchorLeft = vault ? .055f : .01f;
+        canvas.AnchorTop = vault ? .065f : .01f;
+        canvas.AnchorRight = vault ? .945f : .99f;
+        canvas.AnchorBottom = vault ? .935f : .99f;
+    }
     private void SetGraveyardMap(MegaCrit.Sts2.Core.Models.ActModel? currentAct)
     {
         graveyardMap = JigsawGraveyardPaperMap.TryCreate(currentAct);
+        ApplyCanvasInset();
         if (paper != null)
             paper.QueueRedraw();
     }
@@ -260,13 +274,9 @@ public partial class JigsawScreen : Control
         explorationNotice.OffsetBottom = -20;
         canvas = new JigsawCanvas { OwnerScreen = this, FocusMode = FocusModeEnum.All, ClipContents = true, MouseFilter = MouseFilterEnum.Stop };
         paper.AddChild(canvas);
-        // Keep the clipping surface flush with the paper. The paper already
-        // owns the editor chrome, so a second inset here cuts off graveyard
-        // scenery at an invisible frame.
-        canvas.AnchorLeft = .01f;
-        canvas.AnchorTop = .01f;
-        canvas.AnchorRight = .99f;
-        canvas.AnchorBottom = .99f;
+        // Keep the clipping surface flush with the paper for non-Vault acts so
+        // graveyard scenery is not cut off at an invisible frame.
+        ApplyCanvasInset();
         overlay = new JigsawOverlay { OwnerScreen = this, ZIndex = 1, MouseFilter = MouseFilterEnum.Ignore };
         canvas.AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
