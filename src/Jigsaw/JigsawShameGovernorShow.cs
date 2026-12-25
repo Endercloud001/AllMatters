@@ -28,8 +28,7 @@ internal static class JigsawShameGovernorShow
             return;
         }
         var prefix = typeof(JigsawShameGovernorShow)
-            .GetMethod(nameof(Play), BindingFlags.Static | BindingFlags.NonPublic)!
-            .MakeGenericMethod(show);
+            .GetMethod(nameof(Play), BindingFlags.Static | BindingFlags.NonPublic)!;
         var harmony = new Harmony(ModEntry.ModId + ".ShameGovernorShow");
         try
         {
@@ -54,11 +53,13 @@ internal static class JigsawShameGovernorShow
 
     // GovernorConverge awaits Done in singleplayer and waits Seconds in
     // multiplayer; both become immediate while charge and stage effects stay.
-    private static bool Play<TShow>(Creature __0, ref TShow __result) where TShow : struct
+    // Harmony boxes value-type returns through object; a generic prefix cannot
+    // survive HarmonySharedState patch-info round trips.
+    private static bool Play(Creature __0, ref object __result)
     {
         if (showCtor == null || Map(__0?.CombatState?.RunState) is null)
             return true;
-        __result = (TShow)showCtor.Invoke(new object[] { Task.CompletedTask, 0f });
+        __result = showCtor.Invoke(new object[] { Task.CompletedTask, 0f });
         return false;
     }
 }
