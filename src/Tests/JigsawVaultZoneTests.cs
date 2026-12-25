@@ -62,9 +62,20 @@ internal static class JigsawVaultZoneTests
         var types = Enumerable.Range(0, 20).SelectMany(seed => JigsawVaultZones.Generate(Map(32, true).Nodes, Map(32, true).Edges, (ulong)seed).Values).Distinct().Count();
         Check(types == 5, "Seed variation eventually selects all five exhibit types.");
         return Task.CompletedTask;
-    }    private static void Check(bool value, string message)
+    }    private static Task NativeInstall()
+    {
+        if (Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL") is not { Length: > 0 } path || !File.Exists(path)) return Task.CompletedTask;
+        var assembly = System.Reflection.Assembly.LoadFrom(path);
+        var act = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
+        var native = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.JigsawVaultZoneNative", true)!;
+        var install = native.GetMethod("Install", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        install.Invoke(null, [act]);
+        return Task.CompletedTask;
+    }
+    private static void Check(bool value, string message)
     {
         if (!value) throw new Exception(message);
     }
 }
+
 

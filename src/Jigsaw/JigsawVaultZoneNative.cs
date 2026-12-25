@@ -29,7 +29,7 @@ internal static class JigsawVaultZoneNative
             Patch(harmony, mapZones, "At", nameof(At));
             Patch(harmony, mapZones, "Get", nameof(Get));
             var visuals = act.Assembly.GetType("TreasureVault.Events.ZoneMapVisuals", false);
-            var refresh = visuals?.GetMethod("Refresh", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [act.Assembly.GetType("MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen", true)!]);
+            var refresh = visuals?.GetMethod("Refresh", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen)]);
             if (refresh != null) harmony.Patch(refresh, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipVisuals)));
             installedAct = act;
         }
@@ -97,4 +97,5 @@ internal static class JigsawVaultZoneNative
         return field?.GetValue(screen) as RunState;
     }
 }
+
 

@@ -1161,6 +1161,22 @@ public partial class JigsawScreen : Control
             DrawHolding(target, map.Nodes.Where(n => n.PieceId == holding.Value.PieceId).ToArray(), holding.Key);
         drawingTools?.GraveyardFlags.DrawFlags(target, map.Nodes, map.Completed, GridToCanvas, Cell, Time.GetTicksMsec() / 1000f, graveyardMap?.Signs);
         DrawSoulPrices(target);
+        DrawVaultZoneHover(target);
+    }
+    private void DrawVaultZoneHover(CanvasItem target)
+    {
+        if (map.Phase != JigsawPhase.Exploring || drawingCapture || Reading || drawingTools?.IsDrawing == true || drawingTools?.IsSharing == true || mapGesture.IsPanning || IsBlockedByForegroundUi()) return;
+        var mouse = canvas.GetLocalMousePosition();
+        if (HitSoulPrice(mouse) || Hit(mouse) != null) return;
+        if (JigsawVaultZoneVisuals.Hit(map, mouse, GridToCanvas, Cell) is not { } type) return;
+        var font = canvas.GetThemeDefaultFont();
+        var text = JigsawVaultZoneVisuals.Description(type);
+        var size = font.GetStringSize(text, fontSize: 16) + new Vector2(20, 12);
+        var at = mouse + new Vector2(12, 12);
+        at.X = Math.Clamp(at.X, 0, Math.Max(0, canvas.Size.X - size.X));
+        at.Y = Math.Clamp(at.Y, 0, Math.Max(0, canvas.Size.Y - size.Y));
+        target.DrawRect(new Rect2(at, size), new Color("18131ff5"));
+        target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), text, fontSize: 16, modulate: Colors.White);
     }
     internal void PingNode(int node, Color color)
     {
@@ -1393,4 +1409,8 @@ public partial class JigsawRoomPulse : Sprite2D
         Scale = Vector2.One * BaseScale * pulse;
     }
 }
+
+
+
+
 
