@@ -156,20 +156,11 @@ internal static class JigsawVaultZoneNative
     private static bool RegenerateMapPrefix(ref Task __result)
     {
         var session = JigsawNativeSession.Current;
-        if (session?.Native is not { } native || !Owns(native) || session.Map is not { } map)
+        if (session == null || !Owns(session.Native))
             return true;
-        bool vip = native.Players.Any(p => p.Relics.Any(r => r.GetType().FullName == "TreasureVault.Core.VaultAdmissionTicket" && HasVipFlag(r)));
-        map.ApplyVipTreasure(vip);
         session.EnsureVaultPreviews();
         __result = Task.CompletedTask;
         return false;
-    }
-
-    private static bool HasVipFlag(object relic)
-    {
-        var value = relic.GetType().GetProperty("VaultTicketFlags", BindingFlags.Instance | BindingFlags.Public)?.GetValue(relic);
-        var bits = value is Enum e ? Convert.ToInt32(e) : value is IConvertible c ? c.ToInt32(null) : 0;
-        return (bits & 1) != 0;
     }
 
     private static bool AddVipTreasurePrefix(IRunState runState, ActMap map, int actIndex)

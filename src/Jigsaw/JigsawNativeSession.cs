@@ -258,7 +258,7 @@ public sealed class JigsawNativeSession
 
     internal void EnsureVaultPreviews()
     {
-        if (Map?.Settlement != JigsawSettlement.Vault)
+        if (Map?.Settlement != JigsawSettlement.Vault || Map.Phase is not (JigsawPhase.Ancient or JigsawPhase.Exploring))
             return;
         bool staff = Native.Players.Any(JigsawVaultStaff.HasStaffTicket);
         if (!Map.VipTreasureApplied && Native.Players.SelectMany(player => player.Relics).Any(HasVipTicket))

@@ -152,7 +152,8 @@ internal static class JigsawVaultVipTests
             {
                 var candidate = Activator.CreateInstance(type);
                 var traits = candidate?.GetType().GetProperty("Traits")?.GetValue(candidate);
-                if (traits is Enum flags && flags.HasFlag((Enum)vipTrait)) { encounter = candidate; break; }
+                if (traits is Enum flags && flags.HasFlag((Enum)vipTrait))
+                { encounter = candidate; break; }
             }
             catch { }
         }
