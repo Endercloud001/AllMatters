@@ -117,10 +117,38 @@ internal sealed class JigsawNativeArt(ActModel? act)
                 using var image = texture.GetImage();
                 if (image != null && !image.IsEmpty() && (!image.IsCompressed() || image.Decompress() == Error.Ok))
                 {
-                    var used = image.GetUsedRect();
-                    float scale = size.X / image.GetWidth();
-                    if (used.Size.X > 0)
-                        source = new Rect2(used.Position.X * scale, 0, used.Size.X * scale, size.Y);
+                    int width = image.GetWidth();
+                    int height = image.GetHeight();
+                    int left = width;
+                    int right = -1;
+                    foreach (float ratio in new[] { .2f, .35f, .5f, .65f, .8f })
+                    {
+                        int y = Math.Clamp((int)(height * ratio), 0, height - 1);
+                        for (int x = 0; x < width; x++)
+                        {
+                            if (image.GetPixel(x, y).A < .5f)
+                                continue;
+                            if (x < left)
+                                left = x;
+                            if (x > right)
+                                right = x;
+                        }
+                    }
+                    if (right > left)
+                    {
+                        float pad = width * .015f;
+                        float x0 = Math.Max(0f, left - pad);
+                        float x1 = Math.Min(width, right + 1 + pad);
+                        float scale = size.X / width;
+                        source = new Rect2(x0 * scale, 0, (x1 - x0) * scale, size.Y);
+                    }
+                    else
+                    {
+                        var used = image.GetUsedRect();
+                        float scale = size.X / width;
+                        if (used.Size.X > 0)
+                            source = new Rect2(used.Position.X * scale, 0, used.Size.X * scale, size.Y);
+                    }
                 }
             }
             catch (Exception) { /* GPU readback unavailable. Keep the fallback inset. */ }

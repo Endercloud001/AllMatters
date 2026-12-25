@@ -819,7 +819,18 @@ public partial class JigsawScreen : Control
             return new Rect2(min, max - min);
         }
     }
-    private float Cell => drawingCapture ? 48 : Math.Max(52 * Math.Max(.75f, Size.Y / 1080f), Math.Min(64 * Math.Max(1, Size.Y / 720), Math.Min(Math.Max(1, canvas.Size.X - 64) / ContentBounds.Size.X, Math.Max(1, canvas.Size.Y - 64) / ContentBounds.Size.Y))) * zoom;
+    private float Cell
+    {
+        get
+        {
+            if (drawingCapture)
+                return 48;
+            float maxCell = 64 * Math.Max(1, Size.Y / 720);
+            float fitX = Math.Max(1, canvas.Size.X * .88f) / ContentBounds.Size.X;
+            float fitY = Math.Max(1, canvas.Size.Y * .88f) / ContentBounds.Size.Y;
+            return Math.Clamp(Math.Min(fitX, fitY), 20f, maxCell) * zoom;
+        }
+    }
     private Vector2 MapOrigin => canvas.Size / 2 + (drawingCapture ? Vector2.Zero : pan) - ContentBounds.GetCenter() * Cell;
     private Vector2 GridFloatToCanvas(Vector2 p) => MapOrigin + new Vector2(p.X, -p.Y) * Cell;
     public Vector2 GridToCanvas(GridPoint p) => MapOrigin + new Vector2(p.X, -p.Y) * Cell;
