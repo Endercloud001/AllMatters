@@ -1,10 +1,58 @@
 using Godot;
+using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Nodes.HoverTips;
 
 namespace AllMatters.Jigsaw.Presentation;
 
 public partial class JigsawScreen
 {
     internal event Action<CanvasItem>? SoulPricesDrawn;
+    private readonly Dictionary<string, Control> soulGateTags = [];
+
+    private static Texture2D? LoadSoulGateTexture(bool open)
+    {
+        var path = open
+            ? "res://Graveyard/images/map/paper/soul_gate_open.png"
+            : "res://Graveyard/images/map/paper/soul_gate_closed.png";
+        try
+        { return ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null; }
+        catch { return null; }
+    }
+
+    private void SyncSoulGateTag(JigsawSoulGate gate, Rect2 box, bool affordable)
+    {
+        string key = $"{gate.First}_{gate.Second}";
+        if (!soulGateTags.TryGetValue(key, out var tag) || !GodotObject.IsInstanceValid(tag))
+        {
+            tag = new Control { Name = "GraveyardSoulGate_" + key, MouseFilter = Control.MouseFilterEnum.Pass };
+            tag.MouseEntered += () =>
+            {
+                try
+                {
+                    NHoverTipSet.Remove(tag);
+                    var text = new LocString("map", "GRAVEYARD_SOUL_GATE.price");
+                    text.Add("Souls", 3m);
+                    text.Add("Hp", 10m);
+                    var description = text.GetFormattedText() + "\n" +
+                        new LocString("map", gate.Used ? "GRAVEYARD_SOUL_GATE.used" : "GRAVEYARD_SOUL_GATE.once").GetFormattedText() + "\n" +
+                        new LocString("map", "GRAVEYARD_SOUL_GATE.revisit").GetFormattedText();
+                    if (!gate.Used && !affordable)
+                        description += "\n" + new LocString("map", "GRAVEYARD_SOUL_GATE.locked").GetFormattedText();
+                    NHoverTipSet.CreateAndShow(tag, new HoverTip(
+                        new LocString("map", "GRAVEYARD_SOUL_GATE.title"), description));
+                }
+                catch { }
+            };
+            tag.MouseExited += () => NHoverTipSet.Remove(tag);
+            canvas.AddChild(tag);
+            soulGateTags[key] = tag;
+        }
+        tag.Position = box.Position;
+        tag.Size = box.Size;
+        tag.Visible = true;
+    }
 
     private Rect2 SoulPriceBounds(JigsawSoulGate gate) => SoulPriceBounds(
         GridToCanvas(map.Nodes.Single(n => n.Id == gate.First).Center),
@@ -37,7 +85,15 @@ public partial class JigsawScreen
     private void DrawSoulPrices(CanvasItem target)
     {
         if (map.SoulGates.Count == 0)
+        {
+            foreach (var tag in soulGateTags.Values)
+            {
+                NHoverTipSet.Remove(tag);
+                tag.QueueFree();
+            }
+            soulGateTags.Clear();
             return;
+        }
         var mouse = canvas.GetLocalMousePosition();
         bool hover = !drawingCapture && !Reading && drawingTools?.IsDrawing != true &&
             drawingTools?.IsSharing != true && drawingTools?.GraveyardFlags.FlagMode != true &&
@@ -54,6 +110,23 @@ public partial class JigsawScreen
             bool active = hover && box.HasPoint(mouse);
             bool mismatched = !gate.Used && (map.SoulParty == null || map.SoulParty.GateKind != gate.Kind);
             var (lines, hintText) = DescribeGate(gate, map.SoulParty, checkMismatch: true);
+            bool affordable = gate.Used || (map.SoulParty?.CanPay() ?? false);
+            if (gate.Kind == JigsawGateKind.Soul)
+            {
+                var texture = LoadSoulGateTexture(gate.Used);
+                SyncSoulGateTag(gate, box, affordable);
+                if (texture != null)
+                {
+                    var tint = affordable ? Colors.White : new Color(0.55f, 0.55f, 0.58f, 0.9f);
+                    target.DrawTextureRect(texture, box, false, tint);
+                    if (active)
+                    {
+                        hint = box;
+                        description = hintText;
+                    }
+                    continue;
+                }
+            }
             var ink = gate.Used
                 ? new Color("9edbc5")
                 : mismatched || gate.Kind == JigsawGateKind.VaultToll && !map.SoulParty!.CanPay()
@@ -76,11 +149,20 @@ public partial class JigsawScreen
                 description = hintText;
             }
         }
+        foreach (var (key, tag) in soulGateTags.ToArray())
+        {
+            if (!map.SoulGates.Any(g => $"{g.First}_{g.Second}" == key))
+            {
+                NHoverTipSet.Remove(tag);
+                tag.QueueFree();
+                soulGateTags.Remove(key);
+            }
+        }
         SoulPricesDrawn?.Invoke(target);
-        if (hint is not { } tag)
+        if (hint is not { } hintRect)
             return;
         var size = font.GetStringSize(description, fontSize: 16) + new Vector2(20, 12);
-        var at = new Vector2(tag.GetCenter().X - size.X / 2, tag.Position.Y > size.Y + 6 ? tag.Position.Y - size.Y - 6 : tag.End.Y + 6);
+        var at = new Vector2(hintRect.GetCenter().X - size.X / 2, hintRect.Position.Y > size.Y + 6 ? hintRect.Position.Y - size.Y - 6 : hintRect.End.Y + 6);
         at.X = Math.Clamp(at.X, 0, Math.Max(0, canvas.Size.X - size.X));
         target.DrawRect(new Rect2(at, size), new Color("18131ff5"));
         target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), description, fontSize: 16, modulate: Colors.White);

@@ -124,7 +124,8 @@ internal sealed class JigsawDrawingTools : IDisposable
         screen.AddChild(button);
         button.Pressed += () => MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(SharePublic());
 #endif
-        flagButton = graveyardFlags.CreateToolButton(tools);
+        var flagContainer = tools.GetNodeOrNull<HBoxContainer>("HBoxContainer") ?? tools;
+        flagButton = graveyardFlags.CreateToolButton(flagContainer);
         graveyardFlags.ModeChanged += OnFlagModeChanged;
         screen.TreeExiting += Dispose;
         screen.VisibilityChanged += OnScreenVisibilityChanged;
@@ -188,13 +189,6 @@ internal sealed class JigsawDrawingTools : IDisposable
         }
         var origin = tools.GlobalPosition - bounds.Position;
         tools.GlobalPosition = screen.GlobalPosition + origin + new Vector2(32, screen.Size.Y - bounds.Size.Y - 20);
-        if (GodotObject.IsInstanceValid(flagButton) && flagButton.Visible)
-        {
-            var clearRect = clearButton.GetGlobalRect();
-            float side = Math.Max(40f, clearRect.Size.Y);
-            flagButton.Size = new Vector2(side, side);
-            flagButton.GlobalPosition = new Vector2(clearRect.End.X + 8f, clearRect.Position.Y);
-        }
     }
 
     private void ResizeDrawingCoordinates(Vector2 size)

@@ -1,6 +1,9 @@
 using Godot;
 using MegaCrit.Sts2.Core.ControllerInput;
 using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Models;
 
 namespace AllMatters.Jigsaw.Presentation;
@@ -538,8 +541,25 @@ internal sealed class JigsawGraveyardFlags
         button.AddChild(icon);
         icon.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
 
-        button.MouseEntered += () => { SetToolHovered(true); RefreshToolIcon(button); };
-        button.MouseExited += () => { SetToolHovered(false); RefreshToolIcon(button); };
+        button.MouseEntered += () =>
+        {
+            SetToolHovered(true);
+            RefreshToolIcon(button);
+            try
+            {
+                NHoverTipSet.Remove(button);
+                NHoverTipSet.CreateAndShow(button, new HoverTip(
+                    new LocString("map", "GRAVEYARD_FLAG.title"),
+                    new LocString("map", "GRAVEYARD_FLAG.description").GetFormattedText()));
+            }
+            catch { }
+        };
+        button.MouseExited += () =>
+        {
+            SetToolHovered(false);
+            RefreshToolIcon(button);
+            NHoverTipSet.Remove(button);
+        };
         button.Pressed += () =>
         {
             ToggleMode();
