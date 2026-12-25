@@ -4,10 +4,9 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Monsters;
 using MegaCrit.Sts2.Core.Models.Powers;
-using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.ValueProps;
 
 namespace AllMatters.Jigsaw;
@@ -20,7 +19,6 @@ internal static class JigsawHuntingShameElites
     private const string LiftingHand = "TheShame.Monsters.ShameLiftingHand";
     private const string MeasuringKnight = "TheShame.Monsters.ShameMeasuringKnight";
     private const string Counterweight = "TheShame.Monsters.ShameCounterweightAttendant";
-    private const string Overseer = "TheShame.Monsters.ShameUnsignedOverseer";
     private const string BlankCast = "TheShame.Monsters.ShameBlankCast";
     private static readonly ConditionalWeakTable<Creature, object> Applied = new();
 
@@ -29,7 +27,7 @@ internal static class JigsawHuntingShameElites
         if (state is not RunState run || encounter.RoomType != RoomType.Elite ||
             encounter.GetType().FullName is not (Funeral or Dimensions or OverseerEncounter) ||
             run.Acts.ElementAtOrDefault(run.CurrentActIndex)?.GetType().FullName != JigsawHuntingShame.ActType ||
-            run.Players.FirstOrDefault() is not { } owner || !JigsawHuntingNative.RootIsHunted(owner) ||
+            run.Players.Count == 0 || !JigsawHuntingNative.RootIsHunted(run.Players[0]) ||
             run.CurrentRoomCount != 1 || run.CurrentRoom is not CombatRoom { ParentEventId: null } room ||
             !ReferenceEquals(room.Encounter, encounter))
             return false;
@@ -61,19 +59,21 @@ internal static class JigsawHuntingShameElites
         await original;
         if (!IsHuntedElite(monster) || Applied.TryGetValue(monster.Creature, out _))
             return;
-        Applied.Add(monster.Creature, new object());
+        string encounterType = monster.CombatState?.Encounter?.GetType().FullName ?? string.Empty;
         string type = monster.GetType().FullName ?? string.Empty;
         var context = new ThrowingPlayerChoiceContext();
-        if (type == LiftingHand)
+        if (encounterType == Funeral && type == LiftingHand)
         {
+            Applied.Add(monster.Creature, new object());
             if (!monster.Creature.HasPower<BarricadePower>())
                 await PowerCmd.Apply<BarricadePower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
             if (monster.Creature.Block < monster.Creature.MaxHp)
                 await CreatureCmd.GainBlock(monster.Creature, monster.Creature.MaxHp - monster.Creature.Block,
                     ValueProp.Unpowered, null, fast: true);
         }
-        else if (type is MeasuringKnight or Counterweight)
+        else if (encounterType == Dimensions && type is MeasuringKnight or Counterweight)
         {
+            Applied.Add(monster.Creature, new object());
             if (!monster.Creature.HasPower<BufferPower>())
                 await PowerCmd.Apply<BufferPower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
         }
@@ -112,6 +112,3 @@ internal static class JigsawHuntingShameEliteOpening
             __result = JigsawHuntingShameElites.ApplyOpening(__instance, __result);
     }
 }
-
-
-
