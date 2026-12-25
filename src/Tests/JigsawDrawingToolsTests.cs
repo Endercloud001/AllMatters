@@ -81,9 +81,9 @@ internal static class JigsawDrawingToolsTests
         var tools = new Control { Name = "DrawingTools", Size = new(180, 60) };
         var flagRow = new HBoxContainer { Name = "HBoxContainer", Position = new(0, 0), Size = new(180, 60) };
         tools.AddChild(flagRow);
-        var draw = new NMapDrawButton { Name = "DrawButton", Position = new(-96, 0), Size = new(48, 48) };
-        var erase = new NMapEraseButton { Name = "EraseButton", Position = new(-40, 0), Size = new(48, 48) };
-        var clear = new NMapClearButton { Name = "ClearButton", Position = new(16, 0), Size = new(48, 48) };
+        var draw = new NMapDrawButton { Name = "DrawButton", CustomMinimumSize = new(48, 48), Size = new(48, 48) };
+        var erase = new NMapEraseButton { Name = "EraseButton", CustomMinimumSize = new(48, 48), Size = new(48, 48) };
+        var clear = new NMapClearButton { Name = "ClearButton", CustomMinimumSize = new(48, 48), Size = new(48, 48) };
         var owner = ResourceLoader.Load<PackedScene>("res://scenes/screens/map/map_drawing.tscn").Instantiate<Control>();
         var viewport = owner.GetNode<SubViewport>("DrawViewport");
         var texture = owner.GetNode<TextureRect>("DrawViewportTextureRect");
@@ -101,14 +101,14 @@ internal static class JigsawDrawingToolsTests
             map.AddChild(tools);
             tools.Owner = map;
             tools.UniqueNameInOwner = true;
-            tools.AddChild(draw);
+            flagRow.AddChild(draw);
             draw.Owner = map;
             draw.UniqueNameInOwner = true;
-            tools.AddChild(erase);
+            flagRow.AddChild(erase);
             erase.Owner = map;
             erase.UniqueNameInOwner = true;
             peripheral.SkipReady(typeof(NMapClearButton));
-            tools.AddChild(clear);
+            flagRow.AddChild(clear);
             clear.Owner = map;
             clear.UniqueNameInOwner = true;
             var drawIcon = new TextureRect();
@@ -952,4 +952,5 @@ internal sealed partial class FakeJigsawModal : Control, MegaCrit.Sts2.Core.Node
         }
     }
 }
+
 
