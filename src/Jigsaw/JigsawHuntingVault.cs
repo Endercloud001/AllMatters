@@ -32,7 +32,15 @@ internal static class JigsawHuntingVaultOpening
 
     internal static void RestoreEventPhase(EventModel model, bool victory)
     {
-        string page = (model.GetType().FullName ?? "").EndsWith("ForgeryGallery", StringComparison.Ordinal) ? "FORGERY_GALLERY.pages.FAKE" : "VAULT_STOREROOM.pages.AMBUSH";
+        bool forgery = (model.GetType().FullName ?? "").EndsWith("ForgeryGallery", StringComparison.Ordinal);
+        if (victory && !forgery)
+        {
+            // VaultStoreroom resumes its crate sequence after the ambush. Its native
+            // Resume implementation restores _opened/_ambushed and regenerates options.
+            _ = model.Resume(null!);
+            return;
+        }
+        string page = forgery ? "FORGERY_GALLERY.pages.FAKE" : "VAULT_STOREROOM.pages.AMBUSH";
         if (victory)
             AllMatters.Events.NativeEventActions.Finish(model, page + ".description");
         else
@@ -100,7 +108,6 @@ internal static class JigsawHuntingVaultOpening
                     return;
                 await CardPileCmd.Add(card, PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
             }
-            await CardPileCmd.Shuffle(context, player);
         }
     }
 

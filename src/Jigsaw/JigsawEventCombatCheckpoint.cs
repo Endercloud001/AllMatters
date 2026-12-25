@@ -149,6 +149,8 @@ internal static class JigsawEventCombatCheckpoint
                 NativeDenseVegetation.RestoreCombatPhase(vegetation);
             else if (model is FieldOfManSizedHoles holes)
                 HolesFightReturn.RestoreCombatPhase(holes);
+            else if (JigsawHuntingVaultOpening.IsVaultEvent(model))
+                JigsawHuntingVaultOpening.RestoreEventPhase(model, victory: false);
             else
                 JigsawHuntingGraveyard.RestoreEventPhase(model, victory: false);
             AccessTools.Property(typeof(EventModel), nameof(EventModel.Rng)).SetValue(model, Restore(point.Owners[model.Owner!.NetId]));
@@ -214,11 +216,15 @@ internal static class JigsawRestoreGraveyardRewardParent
             JigsawNativeSession.Current is not { Map.CurrentRoomHunted: true } session ||
             session.Native.CurrentRoom is not EventRoom parent ||
             combat.ParentEventId != parent.CanonicalEvent.Id ||
+            combat.ShouldResumeParentEventAfterCombat ||
             !(JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) || JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat)))
             return;
         foreach (var model in __instance.EventSynchronizer.Events)
             if (!model.IsFinished)
-                JigsawHuntingGraveyard.RestoreEventPhase(model, victory: true);
+                if (JigsawHuntingVaultOpening.IsVaultEvent(model))
+                    JigsawHuntingVaultOpening.RestoreEventPhase(model, victory: true);
+                else
+                    JigsawHuntingGraveyard.RestoreEventPhase(model, victory: true);
     }
 }
 

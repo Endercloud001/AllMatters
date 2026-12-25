@@ -9,7 +9,6 @@ using System.Reflection;
 using System.Runtime.Loader;
 using AllMatters.Jigsaw;
 using MegaCrit.Sts2.Core.Entities.Cards;
-using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models.Events;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
@@ -81,6 +80,16 @@ internal static class JigsawHuntingVaultTests
         var fakeStoreroom = new CombatRoom(encounter.ToMutable(), run) { ParentEventId = storeroom.Id, ShouldResumeParentEventAfterCombat = true };
         Check(JigsawHuntingVaultOpening.IsEventCombat(forgery, fakeForgery), "ForgeryGallery combat uses non-resuming event flag.");
         Check(JigsawHuntingVaultOpening.IsEventCombat(storeroom, fakeStoreroom), "VaultStoreroom combat uses resuming event flag.");
+        Check(!JigsawHuntingVaultOpening.IsEventCombat(forgery, fakeStoreroom) && !JigsawHuntingVaultOpening.IsEventCombat(storeroom, fakeForgery),
+            "Vault event combat matching rejects the opposite parent-resume flag.");
+        JigsawHuntingVaultOpening.RestoreEventPhase(forgery, victory: false);
+        Check(!forgery.IsFinished, "ForgeryGallery combat recovery restores its fight page without finishing the parent event.");
+        JigsawHuntingVaultOpening.RestoreEventPhase(forgery, victory: true);
+        Check(forgery.IsFinished, "ForgeryGallery victory recovery finishes the non-resuming parent event.");
+        JigsawHuntingVaultOpening.RestoreEventPhase(storeroom, victory: false);
+        Check(!storeroom.IsFinished, "VaultStoreroom combat recovery restores its ambush page without finishing the parent event.");
+        JigsawHuntingVaultOpening.RestoreEventPhase(storeroom, victory: true);
+        Check(!storeroom.IsFinished, "VaultStoreroom victory recovery resumes the parent event instead of finishing it.");
         return Task.CompletedTask;
     }
 
@@ -143,6 +152,10 @@ internal static class JigsawHuntingVaultTests
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.Encounter<SpinyToadNormal>().ToMutable());
         foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
         run.PushRoom(new CombatRoom(battle.Combat));
+        foreach (var player in players)
+            while (PileType.Draw.GetPile(player).Cards.Count < 5)
+                await CardPileCmd.Add(run.CreateCard(player.Deck.Cards[PileType.Draw.GetPile(player).Cards.Count % player.Deck.Cards.Count], player),
+                    PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
         JigsawCheckpoint.Capture(run, BossRoot(true, [players[0].NetId], JigsawRoom.Combat));
         JigsawNativeSession.Restore(run);
         await Hook.BeforeCombatStart(run, battle.Combat);
@@ -151,6 +164,7 @@ internal static class JigsawHuntingVaultTests
         {
             int wax = PileType.Hand.GetPile(player).Cards.Count(c => c.GetType() == waxType) + PileType.Draw.GetPile(player).Cards.Count(c => c.GetType() == waxType);
             Check(wax == 3 && PileType.Deck.GetPile(player).Cards.All(c => c.GetType() != waxType) &&
+                PileType.Hand.GetPile(player).Cards.Any(c => c.GetType() == waxType) &&
                 player.Creature.GetPowerAmount<VulnerablePower>() == 0 && player.Creature.GetPowerAmount<WeakPower>() == 0,
                 "Native hunted Vault ordinary opening gives each player exactly three transient WaxCard instances and no debuffs.");
         }
