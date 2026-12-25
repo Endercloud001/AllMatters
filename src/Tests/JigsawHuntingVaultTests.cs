@@ -24,7 +24,7 @@ internal static class JigsawHuntingVaultTests
     [
         ("Jigsaw hunting vault real TreasureVault models and wax card are loaded", RealModels),
         ("Jigsaw hunting vault real ForgeryGallery and VaultStoreroom event combat flags restore", EventCombatFlags),
-        ("Jigsaw hunting vault real combat room excludes Boss and accepts only ordinary or elite roots", RoomBoundary),
+        ("Jigsaw hunting vault real elite opening applies per-player debuffs", EliteOpening),
         ("Jigsaw hunting vault real card pile API inserts wax cards before draw", RealPileApi)
     ];
 
@@ -78,13 +78,28 @@ internal static class JigsawHuntingVaultTests
         return Task.CompletedTask;
     }
 
-    private static Task RoomBoundary()
+    private static async Task EliteOpening()
     {
-        var source = typeof(JigsawHuntingVaultOpening).Assembly.GetType("AllMatters.Jigsaw.JigsawHuntingVaultOpening")!;
-        Check(source != null, "Vault opening patch is loaded in the production assembly.");
-        return Task.CompletedTask;
+        var assembly = LoadVault();
+        if (assembly == null) return;
+        var vaultActType = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
+        var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
+        using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
+        var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
+        var run = RunState.CreateForTest([players[0]], acts: [ModelDb.Act<Hive>()], seed: "VAULT_REAL_ELITE");
+        ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
+        var encounter = ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Elite).ToMutable();
+        using var battle = new HeadlessTestSetup.EncounterCombatScope(run, encounter);
+        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
+        run.PushRoom(new CombatRoom(battle.Combat));
+        JigsawCheckpoint.Capture(run, BossRoot(true, players.Select(p => p.NetId), JigsawRoom.Elite));
+        JigsawNativeSession.Restore(run);
+        await Hook.BeforeCombatStart(run, battle.Combat);
+        foreach (var player in players)
+            Check(player.Creature.GetPowerAmount<VulnerablePower>() == 1 && player.Creature.GetPowerAmount<WeakPower>() == 1 && PileType.Draw.GetPile(player).Cards.All(c => c.GetType() != waxType), "Elite opening applies exactly one Vulnerable and Weak without WaxCards.");
+        await Hook.BeforeCombatStart(run, battle.Combat);
+        Check(players.All(p => p.Creature.GetPowerAmount<VulnerablePower>() == 1 && p.Creature.GetPowerAmount<WeakPower>() == 1), "Repeated elite opening does not stack debuffs.");
     }
-
     private static async Task RealPileApi()
     {
         var assembly = LoadVault();
@@ -129,6 +144,9 @@ internal static class JigsawHuntingVaultTests
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 }
+
+
+
 
 
 
