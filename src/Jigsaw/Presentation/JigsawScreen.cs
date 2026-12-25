@@ -1167,7 +1167,7 @@ public partial class JigsawScreen : Control
     {
         if (map.Phase != JigsawPhase.Exploring || drawingCapture || Reading || drawingTools?.IsDrawing == true || drawingTools?.IsSharing == true || drawingTools?.IsOverToolbar(GetViewport().GetMousePosition()) == true || mapGesture.IsPanning || IsBlockedByForegroundUi()) return;
         var mouse = canvas.GetLocalMousePosition();
-        if (!canvas.GetRect().HasPoint(mouse)) return;
+        if (!new Rect2(Vector2.Zero, canvas.Size).HasPoint(mouse)) return;
         if (HitSoulPrice(mouse) || Hit(mouse) != null) return;
         if (JigsawVaultZoneVisuals.Hit(map, mouse, GridToCanvas, Cell) is not { } type) return;
         var font = canvas.GetThemeDefaultFont();

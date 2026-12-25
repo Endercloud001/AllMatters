@@ -2,17 +2,20 @@ using AllMatters.Jigsaw;
 
 internal static class JigsawVaultZoneTests
 {
-    internal static readonly (string Name, Func<Task> Test)[] Cases =
-    [
-        ("Jigsaw Treasure Vault zones use connected roads and 31/32 thresholds", Thresholds),
-        ("Jigsaw Treasure Vault zones reject board adjacency without roads", NoRoads),
-        ("Jigsaw Treasure Vault zones downgrade by one zone at a time", Downgrade),
-        ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism),
-        ("Jigsaw Treasure Vault zones native DLL Install and save behavior", NativeInstall),
-        ("Jigsaw Treasure Vault zones hover priority and Chinese fallback", HoverPriority),
-        ("Jigsaw Treasure Vault zones save validation rejects malformed assignments", SaveValidation)
-    ];
-
+internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
+    {
+        foreach (var test in new (string Name, Func<Task> Test)[]
+        {
+            ("Jigsaw Treasure Vault zones use connected roads and 31/32 thresholds", Thresholds),
+            ("Jigsaw Treasure Vault zones reject board adjacency without roads", NoRoads),
+            ("Jigsaw Treasure Vault zones downgrade by one zone at a time", Downgrade),
+            ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism),
+            ("Jigsaw Treasure Vault zones hover priority and Chinese fallback", HoverPriority),
+            ("Jigsaw Treasure Vault zones save validation rejects malformed assignments", SaveValidation)
+        }) yield return test;
+        if (Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL") is { Length: > 0 } path && File.Exists(path))
+            yield return ("Jigsaw Treasure Vault zones native DLL Install and MapZones patch", () => NativeInstall(path));
+    }
     private static (JigsawNode[] Nodes, JigsawEdge[] Edges) Map(int count, bool roads)
     {
         var nodes = Enumerable.Range(0, count + 1).Select(id => new JigsawNode(id, 1, id == 0 ? JigsawRoom.Ancient : JigsawRoom.Combat, new(id, 0))).ToArray();
@@ -65,9 +68,8 @@ internal static class JigsawVaultZoneTests
         var types = Enumerable.Range(0, 20).SelectMany(seed => JigsawVaultZones.Generate(Map(32, true).Nodes, Map(32, true).Edges, (ulong)seed).Values).Distinct().Count();
         Check(types == 5, "Seed variation eventually selects all five exhibit types.");
         return Task.CompletedTask;
-    }    private static Task NativeInstall()
+    }    private static Task NativeInstall(string path)
     {
-        if (Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL") is not { Length: > 0 } path || !File.Exists(path)) return Task.CompletedTask;
         var assembly = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(MegaCrit.Sts2.Core.Runs.RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         var act = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
         var native = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.JigsawVaultZoneNative", true)!;
