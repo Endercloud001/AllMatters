@@ -87,11 +87,10 @@ internal static class JigsawHuntingVaultTests
         var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
         using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
         var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
-        var run = RunState.CreateForTest([players[0]], acts: [ModelDb.Act<Hive>()], seed: "VAULT_REAL_ELITE");
+        var run = RunState.CreateForTest(players, acts: [ModelDb.Act<Hive>()], seed: "VAULT_REAL_ELITE");
         ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
         var encounter = ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Elite).ToMutable();
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, encounter);
-        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
         run.PushRoom(new CombatRoom(battle.Combat));
         JigsawCheckpoint.Capture(run, BossRoot(true, players.Select(p => p.NetId), JigsawRoom.Elite));
         JigsawNativeSession.Restore(run);
@@ -111,11 +110,10 @@ internal static class JigsawHuntingVaultTests
         foreach ((JigsawRoom root, bool hunted) in new[] { (JigsawRoom.Boss, true), (JigsawRoom.Combat, false), (JigsawRoom.Elite, false) })
         {
             var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
-            var run = RunState.CreateForTest([players[0]], acts: [ModelDb.Act<Hive>()], seed: "VAULT_BOUNDARY");
+            var run = RunState.CreateForTest(players, acts: [ModelDb.Act<Hive>()], seed: "VAULT_BOUNDARY");
             ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
             var encounter = ModelDb.AllEncounters.First(e => e.RoomType == (root == JigsawRoom.Boss ? RoomType.Boss : root == JigsawRoom.Elite ? RoomType.Elite : RoomType.Monster)).ToMutable();
             using var battle = new HeadlessTestSetup.EncounterCombatScope(run, encounter);
-            foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
             run.PushRoom(new CombatRoom(battle.Combat));
             JigsawCheckpoint.Capture(run, BossRoot(hunted, players.Select(p => p.NetId), root));
             JigsawNativeSession.Restore(run);
@@ -132,11 +130,10 @@ internal static class JigsawHuntingVaultTests
         var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
         using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
         var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
-        var run = RunState.CreateForTest([players[0]], acts: [ModelDb.Act<Hive>()], seed: "VAULT_REAL_OPENING");
+        var run = RunState.CreateForTest(players, acts: [ModelDb.Act<Hive>()], seed: "VAULT_REAL_OPENING");
         run.CurrentActIndex = 0;
         ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.Encounter<SpinyToadNormal>().ToMutable());
-        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
         run.PushRoom(new CombatRoom(battle.Combat));
         JigsawCheckpoint.Capture(run, BossRoot(true, players.Select(p => p.NetId), JigsawRoom.Combat));
         JigsawNativeSession.Restore(run);
@@ -185,6 +182,7 @@ internal static class JigsawHuntingVaultTests
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 }
+
 
 
 
