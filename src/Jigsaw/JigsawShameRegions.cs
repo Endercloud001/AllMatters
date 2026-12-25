@@ -9,14 +9,23 @@ internal static class JigsawShameRegions
     {
         var machines = nodes.Where(n => n.ShameMachine.HasValue).OrderBy(n => n.ShameMachine).ToArray();
         var result = machines.ToDictionary(n => n.Id, n => n.ShameMachine!.Value);
-        var remaining = nodes.Where(Eligible).ToList();
+        // Keep each industrial zone as a compact Manhattan cluster.  Ownership is
+        // assigned in deterministic machine/id order, while round-robin turns keep
+        // the three groups balanced for every remaining-node count.
+        var remaining = nodes.Where(Eligible).OrderBy(n => n.Id).ToList();
+        var members = machines.ToDictionary(n => n.ShameMachine!.Value, n => new List<JigsawNode> { n });
         for (int round = 0; round < 4; round++)
             foreach (var machine in machines)
             {
                 if (remaining.Count == 0)
                     return result;
-                var next = remaining.MinBy(n => (Distance(machine.Center, n.Center), n.Id))!;
+                var owned = members[machine.ShameMachine!.Value];
+                var next = remaining
+                    .OrderBy(candidate => owned.Min(member => Distance(member.Center, candidate.Center)))
+                    .ThenBy(candidate => candidate.Id)
+                    .First();
                 result.Add(next.Id, machine.ShameMachine!.Value);
+                owned.Add(next);
                 remaining.Remove(next);
             }
         return result;
