@@ -264,8 +264,8 @@ internal static class JigsawJourneyTimetableStampsTests
         Check(!Reachable(State(SyntheticMap(ancientStationNodes, ancientStationEdges, [0], [], null), [0, 5], current: 5)),
             "An Ancient station designation never fills the rail stamp category.");
         var ancientTransitEdges = new[] { (0, 5), (0, 1), (5, 2), (5, 3) };
-        Check(Reachable(State(SyntheticMap(nodes, ancientTransitEdges, [1], [], null), [0, 5], current: 5)),
-            "Ancient remains transit while rail, corridor and service fill from ordinary nodes.");
+        Check(!Reachable(State(SyntheticMap(nodes, ancientTransitEdges, [1], [], null), [0, 5], current: 5)),
+            "Ancient cannot be re-entered as transit to reach a rail station behind it.");
         Check(!Reachable(State(FullMap(), [0, 5, 4], current: 4)),
             "Staying on any Boss node rejects all-category stamp reachability.");
         Check(!Reachable(State(FullMap(), [0], pending: 8)),
@@ -564,12 +564,24 @@ internal static class JigsawJourneyTimetableStampsTests
                 "The real stamp event is allowed when unvisited Rest and Shop remain reachable from the current node.");
             var visited = (HashSet<int>)AccessTools.Field(typeof(JigsawRun), "visited")!.GetValue(host.Map)!;
             visited.Add(1);
+            Check(!eventModel.IsAllowed(host.Native),
+                "A visited non-shop node cannot be crossed to reach the Shop stamp.");
+            visited.Remove(1);
             Check(eventModel.IsAllowed(host.Native),
-                "A visited transit node still reaches unvisited Rest and Shop stamps through Jigsaw edges.");
+                "Restoring node 1 as unvisited restores reachability to the Shop stamp.");
             await AddQuest(scope, host);
             Check(!eventModel.IsAllowed(host.Native),
                 "The real stamp event keeps its native rule that a player holding the quest is ineligible.");
         }
+
+        var visitedShopTransitNodes = new[] { (5, JigsawRoom.Unknown), (1, JigsawRoom.Shop), (2, JigsawRoom.Rest), (3, JigsawRoom.Shop) };
+        var visitedShopTransitEdges = new[] { (0, 5), (5, 1), (1, 2), (1, 3), (2, 4), (3, 8) };
+        Check(Allowed("JOURNEY_STAMP_EVENT_SHOP_TRANSIT_OK", visitedShopTransitNodes, visitedShopTransitEdges,
+                configure: map => SetMapState(map, [0, 5, 1], current: 5)),
+            "A visited Shop can be revisited as transit to reach unvisited Rest and Shop stamps.");
+        Check(!Allowed("JOURNEY_STAMP_EVENT_SHOP_TRANSIT_NO_NEW_SHOP", visitedShopTransitNodes, visitedShopTransitEdges,
+                configure: map => SetMapState(map, [0, 5, 1, 3], current: 5)),
+            "A visited transit Shop does not itself fill the Shop stamp when no unvisited Shop remains.");
 
         Check(!Allowed("JOURNEY_STAMP_EVENT_NO_REST",
                 new[] { (5, JigsawRoom.Unknown), (1, JigsawRoom.Combat), (3, JigsawRoom.Shop) },
@@ -594,10 +606,10 @@ internal static class JigsawJourneyTimetableStampsTests
                 new[] { (0, 5), (5, 1), (5, 2), (2, 4) }, stations: [0],
                 configure: map => SetResolvedRoom(map, 0, JigsawRoom.Shop)),
             "An Ancient node is never counted as a reachable Rest or Shop fill for the real stamp event.");
-        Check(Allowed("JOURNEY_STAMP_EVENT_ANCIENT_TRANSIT",
+        Check(!Allowed("JOURNEY_STAMP_EVENT_ANCIENT_TRANSIT",
                 new[] { (5, JigsawRoom.Unknown), (2, JigsawRoom.Rest), (3, JigsawRoom.Shop) },
                 new[] { (0, 5), (0, 2), (0, 3) }),
-            "Ancient remains transit while ordinary reachable Rest and Shop nodes satisfy the real stamp event.");
+            "Ancient cannot be re-entered as transit to reach Rest and Shop nodes behind it.");
         Check(!Allowed("JOURNEY_STAMP_EVENT_A10", restShopNodes, restShopEdges, ascension: 10,
                 configure: map => SetMapState(map, [0, 5, 4], completed: [0, 4], current: 5)),
             "After an A10+ first Boss win the real stamp event rejects stamp reachability.");

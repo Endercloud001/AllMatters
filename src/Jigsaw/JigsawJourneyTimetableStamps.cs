@@ -247,9 +247,9 @@ internal static class JigsawJourneyTimetableStamps
     }
 
     // Mirrors ThingsStampBookEvent.CanReachAllStampCategories (legacy) and
-    // CanReachRestAndShop (3.4.1+) on the actual Jigsaw topology: any Boss blocks
-    // expansion and never contributes a stamp, Ancient is only transit, and
-    // visited nodes can be crossed but cannot fill a category.
+    // CanReachRestAndShop (3.4.1+) on the actual Jigsaw topology: Boss and Ancient
+    // block expansion and never contribute stamps, and visited nodes never fill a
+    // category and only expand when they are revisitable Shops.
     internal static bool CanReachAllStampCategories(JigsawRun? map)
     {
         var reach = ReachableStampCategories(map);
@@ -298,20 +298,23 @@ internal static class JigsawJourneyTimetableStamps
         {
             if (!byId.ContainsKey(id))
                 continue;
-            // Native traversal stops and does not count when PointType == Boss.
-            if (map.Bosses.IsBoss(id))
+            // Jigsaw movement forbids entering Ancient (0), Bosses, and visited non-shop rooms.
+            if (id == 0 || map.Bosses.IsBoss(id))
                 continue;
-            if (id != 0 && !visited.Contains(id))
+            if (visited.Contains(id))
             {
-                if (map.IsJourneyStation(id))
-                    rail = true;
-                else
-                    corridor = true;
-                if (map.ResolvedRoom(id) == JigsawRoom.Rest)
-                    rest = true;
-                else if (map.ResolvedRoom(id) == JigsawRoom.Shop)
-                    shop = true;
+                if (map.ResolvedRoom(id) == JigsawRoom.Shop)
+                    EnqueueNeighbors(id);
+                continue;
             }
+            if (map.IsJourneyStation(id))
+                rail = true;
+            else
+                corridor = true;
+            if (map.ResolvedRoom(id) == JigsawRoom.Rest)
+                rest = true;
+            else if (map.ResolvedRoom(id) == JigsawRoom.Shop)
+                shop = true;
             EnqueueNeighbors(id);
         }
         return new StampReachability(rail, corridor, rest, shop);
