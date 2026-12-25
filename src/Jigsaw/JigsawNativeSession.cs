@@ -253,6 +253,7 @@ public sealed class JigsawNativeSession
             JigsawShameRegionNative.Install(Native.Act.GetType());
             JigsawShameTvNative.Install(Native.Act.GetType());
             JigsawShameGovernorShow.Install(Native.Act.GetType());
+            Presentation.JigsawShamePaperMap.InstallPerspectiveBypass(Native.Act.GetType());
         }
         EnsureVaultPreviews();
         var party = JigsawGraveyardGates.Bind(Native) ?? (IJigsawSoulParty?)JigsawVaultGates.Bind(Native);

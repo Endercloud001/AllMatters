@@ -331,7 +331,36 @@ internal sealed class JigsawGraveyardPaperMap
         public float TargetUp { get; set; } = 1f;
     }
 
+    internal sealed record PaperTheme(
+        string AssetDir,
+        string GroundTexture,
+        string PathTexture,
+        string PlazaTexture,
+        string? PlazaFallbackTexture,
+        string? AncientPlazaTexture,
+        string[] OuterGroups,
+        string? BottomOuterGroup,
+        string[] InnerGroups,
+        string[] WeedGroups,
+        Func<JigsawShameMachine, string>? RegionGroupFor,
+        Func<bool>? EnabledProvider);
+
+    private static readonly PaperTheme GraveyardTheme = new(
+        PaperDir,
+        "ground",
+        "path",
+        "plaza",
+        null,
+        null,
+        ["landmark", "landmarkNear", "landmarkFill"],
+        null,
+        ["grave", "plotEnd", "lawnGrave", "pathLight", "scatter"],
+        ["weed"],
+        null,
+        null);
+
     private readonly PaperPropsTable? table;
+    private readonly PaperTheme theme;
     private readonly Func<string, Texture2D?> textureLoader;
     private readonly Func<string?> moodProvider;
     private readonly Dictionary<string, Texture2D?> textureCache = new(StringComparer.Ordinal);
@@ -339,11 +368,13 @@ internal sealed class JigsawGraveyardPaperMap
     private readonly List<SignInstance> signs = [];
     private PaperLook currentLook;
     private string currentMood = "";
+    private bool lastEnabled = true;
     private int layoutSignature;
     private bool hasLayout;
     private bool allNodesFit = true;
 
     internal bool HasPropsTable => table != null;
+    internal bool IsEnabled => theme.EnabledProvider?.Invoke() ?? true;
     internal bool AllNodesFit => allNodesFit;
     internal bool LastBackgroundDrawn { get; private set; }
     internal bool LastPathDrawn { get; private set; }
@@ -351,6 +382,23 @@ internal sealed class JigsawGraveyardPaperMap
     internal PaperLook CurrentLook => currentLook;
     internal IReadOnlyList<StandeeInstance> Standees => standees;
     internal IReadOnlyList<SignInstance> Signs => signs;
+
+    internal bool RefreshEnabled()
+    {
+        bool enabled = IsEnabled;
+        if (enabled == lastEnabled)
+            return false;
+        lastEnabled = enabled;
+        if (!enabled)
+            MarkDisabledDraw();
+        return true;
+    }
+
+    internal void MarkDisabledDraw()
+    {
+        LastBackgroundDrawn = false;
+        LastPathDrawn = false;
+    }
 
     internal static bool IsGraveyardAct(ActModel? act) =>
         act != null && IsGraveyardActType(act.GetType());
@@ -380,7 +428,7 @@ internal sealed class JigsawGraveyardPaperMap
             TryDetachPerspective();
         InstallClockReader(act.GetType());
         var table = LoadPropsTable();
-        return new JigsawGraveyardPaperMap(table, LoadMountedTexture, ReadActiveForMap);
+        return new JigsawGraveyardPaperMap(table, GraveyardTheme, LoadMountedTexture, ReadActiveForMap);
     }
 
     private static void TryDetachPerspective()
@@ -399,17 +447,27 @@ internal sealed class JigsawGraveyardPaperMap
         PaperPropsTable? table,
         Func<string, Texture2D?>? textureLoader = null,
         Func<string?>? moodProvider = null) =>
-        new(table, textureLoader ?? (_ => null), moodProvider ?? (() => null));
+        new(table, GraveyardTheme, textureLoader ?? (_ => null), moodProvider ?? (() => null));
+
+    internal static JigsawGraveyardPaperMap CreateForTheme(
+        PaperPropsTable? table,
+        PaperTheme theme,
+        Func<string, Texture2D?>? textureLoader = null,
+        Func<string?>? moodProvider = null) =>
+        new(table, theme, textureLoader ?? LoadMountedTexture, moodProvider ?? (() => null));
 
     private JigsawGraveyardPaperMap(
         PaperPropsTable? table,
+        PaperTheme theme,
         Func<string, Texture2D?> textureLoader,
         Func<string?> moodProvider)
     {
         this.table = table;
+        this.theme = theme;
         this.textureLoader = textureLoader;
         this.moodProvider = moodProvider;
         currentLook = table?.BaseLook ?? new PaperLook();
+        lastEnabled = IsEnabled;
         RefreshMood();
     }
 
@@ -446,7 +504,7 @@ internal sealed class JigsawGraveyardPaperMap
     {
         if (string.IsNullOrEmpty(name))
             return null;
-        string path = PaperDir + name + ".png";
+        string path = theme.AssetDir + name + ".png";
         if (textureCache.TryGetValue(path, out var cached))
             return cached;
         var loaded = textureLoader(path);
@@ -587,10 +645,14 @@ internal sealed class JigsawGraveyardPaperMap
             return;
         layoutSignature = signature;
         hasLayout = true;
-        BuildLayout(map.Nodes, map.Edges, includeStandees);
+        BuildLayout(map.Nodes, map.Edges, includeStandees, theme.RegionGroupFor != null ? map.ShameRegions : null);
     }
 
-    internal void BuildLayout(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges, bool includeStandees)
+    internal void BuildLayout(
+        IReadOnlyList<JigsawNode> nodes,
+        IReadOnlyList<JigsawEdge> edges,
+        bool includeStandees,
+        IReadOnlyDictionary<int, JigsawShameMachine>? regionOwners = null)
     {
         standees.Clear();
         signs.Clear();
@@ -603,7 +665,7 @@ internal sealed class JigsawGraveyardPaperMap
 
         BuildSigns(nodes, edges, byId);
         if (includeStandees)
-            BuildStandees(nodes, edges, byId);
+            BuildStandees(nodes, edges, byId, regionOwners);
     }
 
     private void BuildSigns(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges, Dictionary<int, JigsawNode> byId)
@@ -656,7 +718,11 @@ internal sealed class JigsawGraveyardPaperMap
         }
     }
 
-    private void BuildStandees(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges, Dictionary<int, JigsawNode> byId)
+    private void BuildStandees(
+        IReadOnlyList<JigsawNode> nodes,
+        IReadOnlyList<JigsawEdge> edges,
+        Dictionary<int, JigsawNode> byId,
+        IReadOnlyDictionary<int, JigsawShameMachine>? regionOwners)
     {
         if (table == null)
             return;
@@ -673,11 +739,36 @@ internal sealed class JigsawGraveyardPaperMap
                 segments.Add((new Vector2(a.Center.X, a.Center.Y), new Vector2(b.Center.X, b.Center.Y)));
         }
 
-        PropKind[] outerPool = CombineAvailable(table, "landmark", "landmarkNear", "landmarkFill");
-        PropKind[] innerPool = CombineAvailable(table, "grave", "plotEnd", "lawnGrave", "pathLight", "scatter");
-        PropKind[] weedPool = CombineAvailable(table, "weed");
+        PropKind[] outerPool = CombineAvailable(table, theme.OuterGroups);
+        PropKind[] bottomOuterPool = !string.IsNullOrEmpty(theme.BottomOuterGroup)
+            ? CombineAvailable(table, theme.BottomOuterGroup)
+            : [];
+        PropKind[] innerPool = CombineAvailable(table, theme.InnerGroups);
+        PropKind[] weedPool = CombineAvailable(table, theme.WeedGroups);
 
-        if (outerPool.Length == 0 && innerPool.Length == 0 && weedPool.Length == 0)
+        Dictionary<JigsawShameMachine, PropKind[]>? regionPools = null;
+        List<(Vector2 Pos, JigsawShameMachine Kind)>? regionNodes = null;
+        if (theme.RegionGroupFor != null && regionOwners is { Count: > 0 })
+        {
+            regionPools = [];
+            foreach (var kind in JigsawShameMachines.Kinds)
+            {
+                var pool = CombineAvailable(table, theme.RegionGroupFor(kind));
+                if (pool.Length > 0)
+                    regionPools[kind] = pool;
+            }
+            if (regionPools.Count > 0)
+            {
+                regionNodes = [];
+                foreach (var node in nodes)
+                {
+                    if (regionOwners.TryGetValue(node.Id, out var kind) && regionPools.ContainsKey(kind))
+                        regionNodes.Add((new Vector2(node.Center.X, node.Center.Y), kind));
+                }
+            }
+        }
+
+        if (outerPool.Length == 0 && bottomOuterPool.Length == 0 && innerPool.Length == 0 && weedPool.Length == 0 && (regionNodes == null || regionNodes.Count == 0))
             return;
 
         bool IsClear(Vector2 pos, float nodeClear, float edgeClear)
@@ -699,8 +790,8 @@ internal sealed class JigsawGraveyardPaperMap
         float unitDiv = Math.Max(1f, table.Unit);
 
         // 1. Several broad perimeter rings. Keeping the layers deterministic
-        // fills the camera overscan without leaving a hard rectangle of grass.
-        if (outerPool.Length > 0)
+        // fills the camera overscan without leaving a hard rectangle of ground.
+        if (outerPool.Length > 0 || bottomOuterPool.Length > 0)
         {
             // Inner-to-outer ranges intentionally reach well beyond the old
             // single 2.6 by 2.4 ring, while spacing each layer to avoid clumps.
@@ -711,24 +802,29 @@ internal sealed class JigsawGraveyardPaperMap
                 (8.4f, 6.4f, 907),
                 (11.5f, 8.5f, 1301)
             };
+            var foregroundPool = bottomOuterPool.Length > 0 ? bottomOuterPool : outerPool;
+            var backgroundPool = outerPool.Length > 0 ? outerPool : bottomOuterPool;
             foreach (var (padX, padY, salt) in layers)
             {
                 const float step = 2.45f;
                 for (float x = minX - padX; x <= maxX + padX; x += step)
                 {
-                    TryAddRing(x, maxY + padY, outerPool, salt + 0);
-                    TryAddRing(x, minY - padY, outerPool, salt + 110);
+                    TryAddRing(x, maxY + padY, backgroundPool, salt + 0);
+                    TryAddRing(x, minY - padY, foregroundPool, salt + 110);
                 }
                 for (float y = minY - padY + step; y <= maxY + padY - step; y += step)
                 {
-                    TryAddRing(minX - padX, y, outerPool, salt + 220);
-                    TryAddRing(maxX + padX, y, outerPool, salt + 330);
+                    var sidePool = y < minY + 1.5f ? foregroundPool : backgroundPool;
+                    TryAddRing(minX - padX, y, sidePool, salt + 220);
+                    TryAddRing(maxX + padX, y, sidePool, salt + 330);
                 }
             }
         }
 
         void TryAddRing(float gx, float gy, PropKind[] pool, int salt)
         {
+            if (pool.Length == 0)
+                return;
             int h = Hash((int)MathF.Round(gx * 17f) * 31 + (int)MathF.Round(gy * 17f) * 97 + salt);
             var jitter = new Vector2(((h % 100) / 100f - 0.5f) * 0.9f, (((h >> 8) % 100) / 100f - 0.5f) * 0.7f);
             var pos = new Vector2(gx, gy) + jitter;
@@ -748,8 +844,8 @@ internal sealed class JigsawGraveyardPaperMap
             });
         }
 
-        // 2. Inner lawns between nodes/edges (stays upright inside the zoom zone).
-        if (innerPool.Length > 0 || weedPool.Length > 0)
+        // 2. Inner lawns/yards between nodes/edges (stays upright inside the zoom zone).
+        if (innerPool.Length > 0 || weedPool.Length > 0 || (regionNodes != null && regionNodes.Count > 0))
         {
             int startX = (int)MathF.Floor(minX - 1f);
             int endX = (int)MathF.Ceiling(maxX + 1f);
@@ -765,7 +861,31 @@ internal sealed class JigsawGraveyardPaperMap
                     var pos = new Vector2(x + ((h % 100) / 100f - 0.5f) * 0.45f, y + (((h >> 8) % 100) / 100f - 0.5f) * 0.45f);
                     if (!IsClear(pos, 1.15f, 0.72f))
                         continue;
-                    var chosenPool = (weedPool.Length > 0 && ((h >> 16) % 4 == 0)) || innerPool.Length == 0 ? weedPool : innerPool;
+
+                    PropKind[] chosenPool;
+                    if (regionNodes is { Count: > 0 } && regionPools != null && (h % 7) < 5)
+                    {
+                        float bestDistSq = 3.2f * 3.2f;
+                        JigsawShameMachine? nearest = null;
+                        foreach (var (rpos, rkind) in regionNodes)
+                        {
+                            float dSq = pos.DistanceSquaredTo(rpos);
+                            if (dSq < bestDistSq)
+                            {
+                                bestDistSq = dSq;
+                                nearest = rkind;
+                            }
+                        }
+                        if (nearest is { } rk && regionPools.TryGetValue(rk, out var rp))
+                            chosenPool = rp;
+                        else
+                            chosenPool = innerPool;
+                    }
+                    else
+                    {
+                        chosenPool = (weedPool.Length > 0 && ((h >> 16) % 4 == 0)) || innerPool.Length == 0 ? weedPool : innerPool;
+                    }
+
                     var kind = PickWeighted(chosenPool, h >> 4);
                     if (kind == null)
                         continue;
@@ -935,7 +1055,12 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal bool DrawPaperBackground(CanvasItem target, Vector2 size, Vector2 mapOrigin, float cell)
     {
-        var ground = Tex("ground");
+        if (!IsEnabled)
+        {
+            LastBackgroundDrawn = false;
+            return false;
+        }
+        var ground = Tex(theme.GroundTexture);
         if (ground == null)
         {
             LastBackgroundDrawn = false;
@@ -971,7 +1096,12 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal bool DrawPath(CanvasItem target, Vector2 start, Vector2 end, float cell)
     {
-        var road = Tex("path");
+        if (!IsEnabled)
+        {
+            LastPathDrawn = false;
+            return false;
+        }
+        var road = Tex(theme.PathTexture);
         if (road == null)
         {
             LastPathDrawn = false;
@@ -1013,13 +1143,22 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal void DrawPlazas(CanvasItem target, IReadOnlyList<JigsawNode> nodes, Func<Vector2, Vector2> gridToCanvas, float cell)
     {
-        var plaza = Tex("plaza");
-        if (plaza == null)
+        if (!IsEnabled)
+            return;
+        var primaryPlaza = Tex(theme.PlazaTexture);
+        var fallbackPlaza = theme.PlazaFallbackTexture != null ? Tex(theme.PlazaFallbackTexture) : null;
+        var ancientPlaza = theme.AncientPlazaTexture != null ? Tex(theme.AncientPlazaTexture) : null;
+        if (primaryPlaza == null && fallbackPlaza == null && ancientPlaza == null)
             return;
 
         var look = currentLook;
         foreach (var node in nodes)
         {
+            var plaza = node.Room == JigsawRoom.Ancient
+                ? ancientPlaza ?? primaryPlaza ?? fallbackPlaza
+                : primaryPlaza ?? fallbackPlaza;
+            if (plaza == null)
+                continue;
             var center = gridToCanvas(new Vector2(node.Center.X, node.Center.Y));
             float radius = node.Room switch
             {
@@ -1037,7 +1176,7 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal void DrawDecorations(CanvasItem target, Func<Vector2, Vector2> gridFloatToCanvas, float cell)
     {
-        if (standees.Count == 0)
+        if (!IsEnabled || standees.Count == 0)
             return;
 
         var look = currentLook;
@@ -1107,7 +1246,7 @@ internal sealed class JigsawGraveyardPaperMap
         Func<Vector2, Vector2> gridFloatToCanvas,
         float cell)
     {
-        if (signs.Count == 0)
+        if (!IsEnabled || signs.Count == 0)
             return;
 
         var look = currentLook;
@@ -1152,7 +1291,7 @@ internal sealed class JigsawGraveyardPaperMap
         return new Color(Math.Clamp(r, 0f, 1.5f), Math.Clamp(g, 0f, 1.5f), Math.Clamp(b, 0f, 1.5f), 1f);
     }
 
-    private static int ComputeLayoutSignature(JigsawRun map, bool includeStandees)
+    private int ComputeLayoutSignature(JigsawRun map, bool includeStandees)
     {
         var hash = new HashCode();
         hash.Add(includeStandees);
@@ -1169,6 +1308,15 @@ internal sealed class JigsawGraveyardPaperMap
         {
             hash.Add(edge.First);
             hash.Add(edge.Second);
+        }
+        if (theme.RegionGroupFor != null)
+        {
+            hash.Add(map.ShameRegions.Count);
+            foreach (var pair in map.ShameRegions.OrderBy(p => p.Key))
+            {
+                hash.Add(pair.Key);
+                hash.Add(pair.Value);
+            }
         }
         return hash.ToHashCode();
     }
