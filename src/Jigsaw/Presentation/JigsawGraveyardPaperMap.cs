@@ -375,7 +375,8 @@ internal sealed class JigsawGraveyardPaperMap
         ["grave", "plotEnd", "lawnGrave", "pathLight", "scatter"],
         ["weed"],
         null,
-        null);
+        null,
+        InnerLargePropThreshold: 1.35f);
 
     private readonly PaperPropsTable? table;
     private readonly PaperTheme theme;
