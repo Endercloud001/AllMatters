@@ -40,10 +40,31 @@ public static class JigsawVaultStaff
     public static Dictionary<int, JigsawRoom> BuildPreviews(
         IEnumerable<JigsawNode> nodes, bool staff, int revealUntil, ulong seed)
     {
-        var all = BuildPreviews(nodes, staff, seed);
+        var nodeList = nodes.ToArray();
+        var all = BuildPreviews(nodeList, staff || revealUntil > 0, seed);
         if (staff || revealUntil <= 0)
             return all;
-        return all.Where(pair => nodes.First(n => n.Id == pair.Key).Center.Y <= revealUntil)
+        return all.Where(pair => nodeList.First(n => n.Id == pair.Key).Center.Y <= revealUntil)
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+    }
+
+    public static Dictionary<int, JigsawRoom> BuildPreviews(
+        IEnumerable<JigsawNode> nodes, IEnumerable<JigsawEdge> edges, bool staff, int revealUntil, ulong seed)
+    {
+        var nodeList = nodes.ToArray();
+        var all = BuildPreviews(nodeList, staff || revealUntil > 0, seed);
+        if (staff || revealUntil <= 0)
+            return all;
+        var distance = new Dictionary<int, int> { [0] = 0 };
+        var queue = new Queue<int>([0]);
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var next in edges.Where(e => e.Touches(current)).Select(e => e.First == current ? e.Second : e.First))
+                if (!distance.ContainsKey(next))
+                { distance[next] = distance[current] + 1; queue.Enqueue(next); }
+        }
+        return all.Where(pair => distance.GetValueOrDefault(pair.Key, int.MaxValue) <= revealUntil)
             .ToDictionary(pair => pair.Key, pair => pair.Value);
     }
 

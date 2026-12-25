@@ -1660,7 +1660,7 @@ public sealed class JigsawNativeSession
         {
             nativeShops[(nodeId, inventory.Player.NetId)] = inventory;
             var captured = JigsawNativeShopPersistence.Capture(inventory);
-            if (JigsawVaultStaff.HasStaffTicket(inventory.Player) && captured.NativeStock is { } stock)
+            if (Map.Settlement == JigsawSettlement.Vault && JigsawVaultStaff.HasStaffTicket(inventory.Player) && captured.NativeStock is { } stock)
                 captured = captured with { NativeStock = JigsawVaultStaff.RestrictStaffStock(stock) };
             Map.RecordShopInventory(nodeId, inventory.Player.NetId, captured);
         }

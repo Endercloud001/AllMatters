@@ -35,11 +35,17 @@ internal static class JigsawVaultZoneNative
             var refresh = visuals?.GetMethod("Refresh", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen)]);
             if (refresh != null)
                 harmony.Patch(refresh, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipVisuals)));
-            var normalPoint = typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NNormalMapPoint);
-            var mapScreen = typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen);
-            foreach (var method in new[] { normalPoint.GetMethod("OnFocus", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), normalPoint.GetMethod("RefreshState", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), mapScreen.GetMethod("SetMap", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) })
-                if (method != null)
-                    harmony.Patch(method, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipRevealedMapPatch)));
+            foreach (var name in new[] { "RevealedMapIconPatch", "RevealedMapHoverPatch", "RevealedMapSetMapPatch" })
+            {
+                var owner = act.Assembly.GetType("TreasureVault.Events." + name, false);
+                var postfix = owner?.GetMethod("Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (postfix != null)
+                    harmony.Patch(postfix, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipRevealedMapPatch)));
+            }
+            var effects = act.Assembly.GetType("TreasureVault.Events.VaultMapEffects", true)!;
+            var revealed = effects.GetMethod("RevealedContent", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(MegaCrit.Sts2.Core.Runs.IRunState), typeof(MapPoint)]);
+            if (revealed != null)
+                harmony.Patch(revealed, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(RevealedContentPrefix)));
             installedAct = act;
         }
         catch
@@ -111,17 +117,26 @@ internal static class JigsawVaultZoneNative
         return JigsawNativeSession.TryGet(run)?.Map?.Settlement != JigsawSettlement.Vault;
     }
 
-    private static bool SkipRevealedMapPatch(object? __0 = null, object? __instance = null)
+    private static bool SkipRevealedMapPatch() => !Owns(JigsawNativeSession.Current?.Native);
+
+    private static bool RevealedContentPrefix(MegaCrit.Sts2.Core.Runs.IRunState runState, MapPoint point, ref MegaCrit.Sts2.Core.Rooms.RoomType? __result)
     {
-        var candidate = __0 ?? __instance;
-        RunState? run = candidate switch
+        if (!Owns(runState) || JigsawNativeSession.TryGet((RunState)runState)?.Map is not { } map)
+            return true;
+        var node = map.PendingEntry?.NodeId ?? map.CurrentNode;
+        if (node is not int id)
+            return false;
+        var room = map.VaultPreviewRoom(id);
+        if (room == JigsawRoom.Unknown)
+            return false;
+        __result = room switch
         {
-            RunState state => state,
-            MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen => GetRunState(screen),
-            MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapPoint point => AccessTools.Field(typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapPoint), "_runState")?.GetValue(point) as RunState,
-            _ => null
+            JigsawRoom.Treasure => MegaCrit.Sts2.Core.Rooms.RoomType.Treasure,
+            JigsawRoom.Shop => MegaCrit.Sts2.Core.Rooms.RoomType.Shop,
+            JigsawRoom.Combat => MegaCrit.Sts2.Core.Rooms.RoomType.Monster,
+            _ => MegaCrit.Sts2.Core.Rooms.RoomType.Event
         };
-        return run == null || !Owns(run);
+        return false;
     }
 
     private static RunState? GetRunState(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen)

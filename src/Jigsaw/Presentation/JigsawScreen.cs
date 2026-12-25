@@ -1264,7 +1264,7 @@ public partial class JigsawScreen : Control
                 target.AddChild(icon);
             }
             icon.Show();
-            icon.Texture = art.Icon(n.Room, map.VaultPreviewRoom(n.Id));
+            icon.Texture = art.Icon(n.Room, map.Visited.Contains(n.Id) ? map.ResolvedRoom(n.Id) : map.VaultPreviewRoom(n.Id));
             icon.Position = at;
             icon.BaseScale = size / Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight());
             icon.Available = available;

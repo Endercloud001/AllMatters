@@ -41,7 +41,7 @@ public sealed partial class JigsawRun
     {
         if (Settlement != JigsawSettlement.Vault)
             return;
-        var generated = JigsawVaultStaff.BuildPreviews(Nodes, staff, revealUntil, seed ?? generationRandomState);
+        var generated = JigsawVaultStaff.BuildPreviews(Nodes, Edges, staff, revealUntil, seed ?? generationRandomState);
         foreach (var pair in generated)
             vaultStaffPreviews[pair.Key] = pair.Value;
     }
