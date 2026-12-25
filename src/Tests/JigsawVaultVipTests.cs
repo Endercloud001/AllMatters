@@ -15,9 +15,11 @@ internal static class JigsawVaultVipTests
         var pieces = nodes.Select(node => new JigsawPiece(node.Id, JigsawShape.I, [node], [])).ToArray();
         var run = new JigsawRun(pieces);
         var placements = (Dictionary<int, JigsawPlacement>)typeof(JigsawRun).GetField("placements", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(run)!;
-        foreach (var piece in pieces) placements[piece.Id] = new(piece.Id, new(0, 0), 0);
+        foreach (var piece in pieces)
+            placements[piece.Id] = new(piece.Id, new(0, 0), 0);
         var zones = (Dictionary<int, JigsawVaultZoneType>)typeof(JigsawRun).GetField("vaultZones", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(run)!;
-        if (count > 0) zones[1] = JigsawVaultZoneType.GildedGallery;
+        if (count > 0)
+            zones[1] = JigsawVaultZoneType.GildedGallery;
         var external = (List<JigsawEdge>)typeof(JigsawRun).GetField("external", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(run)!;
         external.Add(new(1, 100));
         return run;

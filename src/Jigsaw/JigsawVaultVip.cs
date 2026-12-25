@@ -36,19 +36,24 @@ public sealed partial class JigsawRun
             state = 0x9E3779B97F4A7C15UL;
         ulong Next()
         {
-            state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
             return state;
         }
         var ranked = eligible.OrderBy(_ => Next()).ThenBy(id => id).ToArray();
         var selected = new List<int>(count);
         foreach (var id in ranked)
         {
-            if (selected.Count == count) break;
+            if (selected.Count == count)
+                break;
             bool adjacent = selected.Any(chosen => Edges.Any(e => e.Connects(chosen, id)));
-            if (!adjacent) selected.Add(id);
+            if (!adjacent)
+                selected.Add(id);
         }
         foreach (var id in ranked)
-            if (selected.Count < count && !selected.Contains(id)) selected.Add(id);
+            if (selected.Count < count && !selected.Contains(id))
+                selected.Add(id);
         vipTreasureNodes = selected.Order().ToHashSet();
         return VipTreasureNodes;
     }
@@ -57,7 +62,8 @@ public sealed partial class JigsawRun
 
     internal void RestoreVipTreasure(int[]? values)
     {
-        if (values == null) return;
+        if (values == null)
+            return;
         var ids = values.ToHashSet();
         if (values.Length > 3 || ids.Count != values.Length)
             throw new ArgumentException("Saved VIP treasure nodes are duplicated or exceed three nodes.");

@@ -629,7 +629,8 @@ public sealed partial class JigsawRun
             if (savedVaultZones != null)
             {
                 run.vaultZones.Clear();
-                foreach (var pair in savedVaultZones) run.vaultZones[pair.Key] = pair.Value;
+                foreach (var pair in savedVaultZones)
+                    run.vaultZones[pair.Key] = pair.Value;
             }
             if (run.AutomaticOperation != null && !JigsawAutomatic.Validate(run, new(save.Placements, save.ExternalEdges)).Success)
                 throw new ArgumentException("Finalized automatic checkpoint does not satisfy automatic requirements.", nameof(save));
