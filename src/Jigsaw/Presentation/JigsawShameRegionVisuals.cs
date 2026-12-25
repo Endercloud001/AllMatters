@@ -103,6 +103,6 @@ internal static class JigsawShameRegionVisuals
     {
         foreach (var patch in Patches(map))
             JigsawVaultZoneVisuals.DrawCells(target, point, cell, JigsawShameMachineVisuals.Tint(patch.Kind),
-                patch.Cells, patch.Outline);
+                patch.Cells, patch.Outline, alphaScale: 0.8f);
     }
 }

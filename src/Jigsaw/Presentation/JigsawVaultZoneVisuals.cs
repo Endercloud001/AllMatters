@@ -98,17 +98,25 @@ internal static class JigsawVaultZoneVisuals
     }
 
     internal static void DrawCells(JigsawCanvas target, Func<GridPoint, Vector2> point, float cell, Color color,
-        HashSet<GridPoint> cells, IEnumerable<(GridPoint Center, GridPoint Normal)> outline)
+        HashSet<GridPoint> cells, IEnumerable<(GridPoint Center, GridPoint Normal)> outline,
+        float alphaScale = 1f)
     {
+        alphaScale = Math.Clamp(alphaScale, 0f, 1f);
         float half = cell * .5f;
         foreach (var center in cells)
-            target.DrawRect(new Rect2(point(center) - Vector2.One * half, Vector2.One * cell), new Color(color, .22f));
+        {
+            var fill = color;
+            fill.A *= .22f * alphaScale;
+            target.DrawRect(new Rect2(point(center) - Vector2.One * half, Vector2.One * cell), fill);
+        }
         foreach (var (center, normal) in outline)
         {
             var outward = new Vector2(normal.X, -normal.Y);
             var middle = point(center) + outward * half;
             var along = outward.Orthogonal() * half;
-            target.DrawLine(middle - along, middle + along, color, Math.Max(1.5f, cell * .04f), true);
+            var edge = color;
+            edge.A *= alphaScale;
+            target.DrawLine(middle - along, middle + along, edge, Math.Max(1.5f, cell * .04f), true);
         }
     }
 }

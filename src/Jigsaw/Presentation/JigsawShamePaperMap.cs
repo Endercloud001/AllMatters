@@ -58,16 +58,16 @@ internal static class JigsawShamePaperMap
         enabledProvider,
         KeepSurfaceWhenDisabled: true,
         DrawEmptySigns: false,
-        InnerDensityPercent: 16,
-        InnerNodeClearance: 1.65f,
-        InnerEdgeClearance: 1.15f,
-        InnerHeadroomCheck: 0.9f,
-        InnerMinSpacing: 2.4f,
-        InnerHeightScale: 0.48f,
-        InnerMaxHeight: 1.45f,
-        OuterStep: 4.2f,
-        OuterMinSpacing: 2.8f,
-        OuterHeightScale: 0.92f,
+        InnerDensityPercent: 30,
+        InnerNodeClearance: 1.35f,
+        InnerEdgeClearance: 0.92f,
+        InnerHeadroomCheck: 0.65f,
+        InnerMinSpacing: 1.9f,
+        InnerHeightScale: 0.65f,
+        InnerMaxHeight: 1.75f,
+        OuterStep: 3.5f,
+        OuterMinSpacing: 2.3f,
+        OuterHeightScale: 0.88f,
         OuterMinHeight: 0.95f,
         OuterMaxHeight: 3.8f,
         BossPlazaScale: 0.95f,
@@ -187,6 +187,43 @@ internal static class JigsawShamePaperMap
         table.Groups[groupName] = kinds;
         foreach (var kind in kinds)
             table.Kinds.TryAdd(kind.Name, kind);
+    }
+
+    // The original Shame paper map uses the plaza/disc texture plus a grounded
+    // shadow and a dark ink rim. Boss and Ancient discs have distinct warm tints.
+    internal static Color SpecialNodeTint(JigsawRoom room) => room switch
+    {
+        JigsawRoom.Boss or JigsawRoom.SecondBoss => new Color(0.70f, 0.64f, 0.60f, 1f),
+        JigsawRoom.Ancient => new Color(0.90f, 0.86f, 0.80f, 1f),
+        _ => new Color(0.90f, 0.86f, 0.80f, 1f)
+    };
+
+    internal static void DrawSpecialNodePaper(
+        CanvasItem target, Vector2 center, float radius, JigsawRoom room,
+        Texture2D? plaza, Texture2D? shadow, Texture2D? iconOutline = null,
+        Color? iconTint = null)
+    {
+        if (shadow != null)
+        {
+            target.DrawSetTransform(center + new Vector2(radius * 0.1f, radius * 0.86f), 0f,
+                new Vector2(1f, 0.28f));
+            target.DrawTextureRect(shadow, new Rect2(-radius, -radius * 0.28f, radius * 2f, radius * 0.56f), false,
+                new Color(1f, 1f, 1f, 0.55f));
+            target.DrawSetTransform(Vector2.Zero);
+        }
+        if (plaza != null)
+        {
+            float rotation = Mathf.PosMod(center.X * 13f + center.Y, Mathf.Tau);
+            target.DrawSetTransform(center, rotation);
+            target.DrawTextureRect(plaza, new Rect2(-radius, -radius, radius * 2f, radius * 2f), false,
+                SpecialNodeTint(room));
+            target.DrawSetTransform(Vector2.Zero);
+            target.DrawArc(center, radius * 0.96f, 0f, Mathf.Tau, 48,
+                new Color(0.19f, 0.16f, 0.20f, 0.92f), MathF.Max(2f, radius * 0.045f), true);
+        }
+        if (iconOutline != null)
+            target.DrawTextureRect(iconOutline, new Rect2(center - Vector2.One * radius, Vector2.One * radius * 2f),
+                false, iconTint ?? Colors.White);
     }
 
     internal static JigsawGraveyardPaperMap? TryCreate(ActModel? act)

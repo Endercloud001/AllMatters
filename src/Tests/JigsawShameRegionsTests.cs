@@ -45,6 +45,13 @@ internal static class JigsawShameRegionsTests
             var regions = JigsawShameRegions.Assign(nodes);
             var counts = JigsawShameMachines.Kinds.Select(kind => regions.Values.Count(k => k == kind) - 1);
             Check(counts.SequenceEqual(count switch { 9 => [3, 3, 3], 10 => [4, 3, 3], _ => new[] { 4, 4, 4 } }), $"Round-robin split for {count}.");
+            foreach (var kind in JigsawShameMachines.Kinds)
+            {
+                var machine = nodes.Single(n => n.ShameMachine == kind);
+                var assigned = nodes.Where(n => regions.GetValueOrDefault(n.Id) == kind && n.ShameMachine == null);
+                Check(assigned.All(n => JigsawShameRegions.Distance(machine.Center, n.Center) <= 100),
+                    $"Industrial {kind} remains a compact Manhattan cluster for {count}.");
+            }
             Check(regions[10] == JigsawShameMachine.Furnace && !regions.Keys.Intersect([0, 4, 5, 6]).Any(), "A chest cannot block or join a region.");
             nodes.Reverse();
             Check(regions.SequenceEqual(JigsawShameRegions.Assign(nodes)), "Input order does not affect ownership.");
