@@ -28,6 +28,7 @@ public static class ModEntry
         var harmony = new Harmony(ModId);
         harmony.PatchAll(typeof(ModEntry).Assembly);
         Jigsaw.JigsawJourneyRailwayNative.EnsureInstalled();
+        Jigsaw.JigsawJourneyTimetableStamps.EnsureInstalled();
         GD.Print($"[{ModId}] Hello World adjustment and returning events loaded.");
     }
 }

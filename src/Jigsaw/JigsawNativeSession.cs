@@ -136,6 +136,7 @@ public sealed class JigsawNativeSession
         JigsawCompatibility.RequireSupportedNewRun(native);
         JigsawThingsCrossroads.PrepareForJigsaw(native, null);
         JigsawJourneyRailwayNative.EnsureInstalled();
+        JigsawJourneyTimetableStamps.EnsureInstalled();
         if (native.Players.Count != 1)
         {
             var net = RunManager.Instance.NetService;
@@ -348,6 +349,7 @@ public sealed class JigsawNativeSession
         JigsawCompatibility.RequireSupportedCheckpoint(native);
         JigsawThingsCrossroads.PrepareForJigsaw(native, checkpoint);
         JigsawJourneyRailwayNative.EnsureInstalled();
+        JigsawJourneyTimetableStamps.EnsureInstalled();
         data.Map = JigsawHuntingMigration.FromLegacy(data.Map);
         var originals = native.Players.Select(p => p.NetId).ToArray();
         var mapData = data.Map.OriginalPlayers == null ? data.Map with { OriginalPlayers = originals } : data.Map;
