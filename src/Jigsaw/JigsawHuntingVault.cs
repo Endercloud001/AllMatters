@@ -39,14 +39,14 @@ internal static class JigsawHuntingVaultOpening
             // VaultStoreroom resumes its crate sequence after the ambush. Its native
             // Resume implementation restores _opened/_ambushed and regenerates options.
             EnsureEventsKey("VAULT_STOREROOM.pages.AFTER_AMBUSH.description");
-            EnsureEventsKey("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.OPEN_SAFE");
-            EnsureEventsKey("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.LEAVE");
+            EnsureOptionKeys("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.OPEN_SAFE");
+            EnsureOptionKeys("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.LEAVE");
             _ = model.Resume(null!);
             return;
         }
         string page = forgery ? "FORGERY_GALLERY.pages.FAKE" : "VAULT_STOREROOM.pages.AMBUSH";
         EnsureEventsKey(page + ".description");
-        EnsureEventsKey(page + ".options.FIGHT");
+        EnsureOptionKeys(page + ".options.FIGHT");
         if (victory)
             AllMatters.Events.NativeEventActions.Finish(model, page + ".description");
         else
@@ -59,6 +59,12 @@ internal static class JigsawHuntingVaultOpening
         var translations = (Dictionary<string, string>)typeof(LocTable)
             .GetField("_translations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(table)!;
         translations.TryAdd(key, key);
+    }
+
+    private static void EnsureOptionKeys(string optionKey)
+    {
+        EnsureEventsKey(optionKey + ".title");
+        EnsureEventsKey(optionKey + ".description");
     }
 
     internal static EventModel? ResolveEvent(string parentId, bool resumes)
