@@ -36,7 +36,8 @@ internal static class JigsawHuntingVaultTests
     private static Assembly? LoadVault()
     {
         var path = Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL");
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return null;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return null;
         return AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
     }
 
@@ -46,7 +47,8 @@ internal static class JigsawHuntingVaultTests
         foreach (var name in names)
         {
             var type = assembly.GetType(name, true)!;
-            if (!ModelDb.Contains(type)) { ModelDb.Inject(type); added.Add(type); }
+            if (!ModelDb.Contains(type))
+            { ModelDb.Inject(type); added.Add(type); }
         }
         return new Scope(added);
     }
@@ -59,7 +61,8 @@ internal static class JigsawHuntingVaultTests
     private static Task RealModels()
     {
         var assembly = LoadVault();
-        if (assembly == null) return Task.CompletedTask;
+        if (assembly == null)
+            return Task.CompletedTask;
         using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard", "TreasureVault.Events.ForgeryGallery", "TreasureVault.Events.VaultStoreroom");
         var wax = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
         Check(ModelDb.Contains(wax), "TreasureVault WaxCard is registered in ModelDb.");
@@ -70,7 +73,8 @@ internal static class JigsawHuntingVaultTests
     private static Task EventCombatFlags()
     {
         var assembly = LoadVault();
-        if (assembly == null) return Task.CompletedTask;
+        if (assembly == null)
+            return Task.CompletedTask;
         using var models = Inject(assembly, "TreasureVault.Events.ForgeryGallery", "TreasureVault.Events.VaultStoreroom");
         var forgery = ModelDb.GetById<EventModel>(ModelDb.GetId(assembly.GetType("TreasureVault.Events.ForgeryGallery", true)!));
         var storeroom = ModelDb.GetById<EventModel>(ModelDb.GetId(assembly.GetType("TreasureVault.Events.VaultStoreroom", true)!));
@@ -96,7 +100,8 @@ internal static class JigsawHuntingVaultTests
     private static async Task EliteOpening()
     {
         var assembly = LoadVault();
-        if (assembly == null) return;
+        if (assembly == null)
+            return;
         var vaultActType = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
         var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
         using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
@@ -105,7 +110,8 @@ internal static class JigsawHuntingVaultTests
         ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
         var encounter = ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Elite).ToMutable();
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, encounter);
-        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
+        foreach (var player in players.Skip(1))
+        { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
         run.PushRoom(new CombatRoom(battle.Combat));
         JigsawCheckpoint.Capture(run, BossRoot(true, [players[0].NetId], JigsawRoom.Elite));
         JigsawNativeSession.Restore(run);
@@ -118,7 +124,8 @@ internal static class JigsawHuntingVaultTests
     private static async Task BossAndNonHunted()
     {
         var assembly = LoadVault();
-        if (assembly == null) return;
+        if (assembly == null)
+            return;
         var vaultActType = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
         var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
         using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
@@ -129,7 +136,8 @@ internal static class JigsawHuntingVaultTests
             ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
             var encounter = ModelDb.AllEncounters.First(e => e.RoomType == (root == JigsawRoom.Boss ? RoomType.Boss : root == JigsawRoom.Elite ? RoomType.Elite : RoomType.Monster)).ToMutable();
             using var battle = new HeadlessTestSetup.EncounterCombatScope(run, encounter);
-        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
+            foreach (var player in players.Skip(1))
+            { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
             run.PushRoom(new CombatRoom(battle.Combat));
             JigsawCheckpoint.Capture(run, BossRoot(hunted, [players[0].NetId], root));
             JigsawNativeSession.Restore(run);
@@ -141,7 +149,8 @@ internal static class JigsawHuntingVaultTests
     private static async Task RealPileApi()
     {
         var assembly = LoadVault();
-        if (assembly == null) return;
+        if (assembly == null)
+            return;
         var vaultActType = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
         var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
         using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
@@ -150,7 +159,8 @@ internal static class JigsawHuntingVaultTests
         run.CurrentActIndex = 0;
         ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.Encounter<SpinyToadNormal>().ToMutable());
-        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
+        foreach (var player in players.Skip(1))
+        { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
         run.PushRoom(new CombatRoom(battle.Combat));
         foreach (var player in players)
             while (PileType.Draw.GetPile(player).Cards.Count < 5)
@@ -159,7 +169,8 @@ internal static class JigsawHuntingVaultTests
         JigsawCheckpoint.Capture(run, BossRoot(true, [players[0].NetId], JigsawRoom.Combat));
         JigsawNativeSession.Restore(run);
         await Hook.BeforeCombatStart(run, battle.Combat);
-        foreach (var player in players) await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 5, player);
+        foreach (var player in players)
+            await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 5, player);
         foreach (var player in players)
         {
             int wax = PileType.Hand.GetPile(player).Cards.Count(c => c.GetType() == waxType) + PileType.Draw.GetPile(player).Cards.Count(c => c.GetType() == waxType);
@@ -176,10 +187,13 @@ internal static class JigsawHuntingVaultTests
     private static JigsawRun BossRoot(bool hunted, IEnumerable<ulong> players, JigsawRoom targetRoom)
     {
         var map = JigsawRun.Create(75, players: players);
-        foreach (ulong player in map.ActivePlayers) NativeEventTests.Check(map.ChooseEnd(player, EndChoice.Automatic).Success, "choose end");
+        foreach (ulong player in map.ActivePlayers)
+            NativeEventTests.Check(map.ChooseEnd(player, EndChoice.Automatic).Success, "choose end");
         NativeEventTests.Check(map.FinishAutomatic(map.AutomaticOperation!, JigsawAutomatic.Solve(map, 0)).Success, "finish map");
-        foreach (ulong player in map.ActivePlayers) NativeEventTests.Check(map.CompleteAncient(player).Success, "complete ancient");
-        foreach (ulong player in map.ActivePlayers) NativeEventTests.Check(map.Continue(player).Success, "continue map");
+        foreach (ulong player in map.ActivePlayers)
+            NativeEventTests.Check(map.CompleteAncient(player).Success, "complete ancient");
+        foreach (ulong player in map.ActivePlayers)
+            NativeEventTests.Check(map.Continue(player).Success, "continue map");
         NativeEventTests.Check(map.SetRemainingSteps(hunted ? 0 : 100).Success, "steps");
         var queue = new Queue<int>();
         var previous = new Dictionary<int, int> { [0] = -1 };
@@ -188,17 +202,20 @@ internal static class JigsawHuntingVaultTests
             foreach (var edge in map.Edges.Where(edge => edge.Touches(current)))
             {
                 int next = edge.First == current ? edge.Second : edge.First;
-                if (previous.TryAdd(next, current)) queue.Enqueue(next);
+                if (previous.TryAdd(next, current))
+                    queue.Enqueue(next);
             }
         int target = map.Nodes.Where(node => node.Room == targetRoom).First(node => previous.ContainsKey(node.Id)).Id;
         var path = new List<int>();
-        for (int node = target; node != 0; node = previous[node]) path.Add(node);
+        for (int node = target; node != 0; node = previous[node])
+            path.Add(node);
         path.Reverse();
         foreach (int node in path)
         {
             var entry = map.BeginEnter(node)!;
             NativeEventTests.Check(map.ConfirmEnter(entry.Id).Success, "confirm enter");
-            if (node != target) NativeEventTests.Check(map.CompleteRoom(entry.Id).Success, "complete room");
+            if (node != target)
+                NativeEventTests.Check(map.CompleteRoom(entry.Id).Success, "complete room");
         }
         return map;
     }
