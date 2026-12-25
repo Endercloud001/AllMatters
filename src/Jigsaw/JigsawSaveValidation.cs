@@ -83,7 +83,7 @@ internal static class JigsawSaveValidation
                     save.Visited.Count(bosses.All.Contains) <= (save.JourneyHighAscension ? 2 : 1) &&
                     save.Completed.Count(bosses.All.Contains) <= (save.JourneyHighAscension ? 2 : 1) &&
                     bosses.All.Where(save.Visited.Contains).All(id => save.Completed.Contains(id) != (save.CurrentNode == id)) &&
-                    (!save.JourneyHighAscension || save.CurrentNode == null || !bosses.IsBoss(save.CurrentNode.Value) || save.Completed.Count(bosses.All.Contains) == 1),
+                    (!save.JourneyHighAscension || save.CurrentNode == null || !bosses.IsBoss(save.CurrentNode.Value) || save.Completed.Count(bosses.All.Contains) <= 1),
                     "Invalid Journey Boss victory progress.");
             Require(save.Visited.Count(bosses.First.Contains) <= 1 && save.SoulGates is not { Length: > 0 }, "Invalid parallel Boss progress.");
         }

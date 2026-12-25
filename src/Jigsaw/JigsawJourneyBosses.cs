@@ -13,11 +13,11 @@ internal static class JigsawJourneyBosses
 
     internal static EncounterModel[] Order(RunState native)
     {
-        if (native.Rng == null)
-            throw new InvalidDataException("征程随机源缺失，不能分配双 Boss。");
         var act = native.Acts.ElementAtOrDefault(native.CurrentActIndex);
         if (act?.GetType().FullName != ActType)
             return [];
+        if (native.Rng == null)
+            throw new InvalidDataException("征程随机源缺失，不能分配双 Boss。");
         var type = act.GetType();
         try
         {

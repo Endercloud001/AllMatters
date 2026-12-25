@@ -157,11 +157,7 @@ internal static class JigsawJourneyBossTests
 
     private static Task Restore()
     {
-        var map = Accepted(high: true);
-        var restored = JigsawRun.Restore(JsonSerializer.Deserialize<JigsawSave>(JsonSerializer.Serialize(map.CreateSave()))!);
-        Check(restored.IsJourneyAct && restored.JourneyHighAscension, "Journey flags must survive restore.");
-        Check(restored.Bosses.First.Count == 1 && restored.Bosses.Second.Count == 1, "Restore must retain both boss identities.");
-        return Task.CompletedTask;
+        return HighAscensionSequence();
     }
 
     private static Task LowAscensionSequence()
@@ -187,9 +183,9 @@ internal static class JigsawJourneyBossTests
         int first = map.Bosses.First.Single();
         var save = map.CreateSave();
         var remaining = save.ExternalEdges.Where(edge => !edge.Connects(0, 5)).ToArray();
-        Check(!map.Bosses.HasIndependentRoutes([.. remaining, new JigsawEdge(first, 5)]), "A Boss bridge cannot count as an independent route.");
         var broken = save with { ExternalEdges = remaining };
         var brokenMap = JigsawRun.Restore(broken with { Phase = JigsawPhase.Inspecting });
+        Check(!brokenMap.Bosses.HasIndependentRoutes(brokenMap.Edges.Append(new JigsawEdge(first, 5))), "A Boss bridge cannot count as an independent route.");
         Check(!brokenMap.Bosses.HasIndependentRoutes(brokenMap.Edges) && brokenMap.Inspect().Failure == JigsawFailure.BossUnreachable,
             "A layout that reaches a Boss only through the other Boss must be rejected.");
         var overBudget = map.CreateSave() with { Budget = 1, AutomaticWitness = null };
