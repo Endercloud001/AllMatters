@@ -104,4 +104,3 @@ internal static class JigsawSaveValidation
         }
         return true;
     }}
-

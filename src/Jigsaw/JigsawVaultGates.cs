@@ -161,4 +161,3 @@ internal sealed class JigsawVaultGates(RunState run, Func<Player, int> getLedger
         }
     }
 }
-

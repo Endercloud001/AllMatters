@@ -105,4 +105,3 @@ public sealed record JigsawShopRelic(
     int SlotIndex,
     Dictionary<string, object>? NativeState,
     int OriginalPrice);
-
