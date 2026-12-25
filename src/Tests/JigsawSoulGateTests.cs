@@ -53,7 +53,7 @@ internal static class JigsawSoulGateTests
     {
         var texture = ImageTexture.CreateFromImage(Image.CreateEmpty(40, 80, false, Image.Format.Rgba8));
         var bounds = JigsawScreen.SoulGateTextureBounds(new Rect2(10, 20, 80, 40), texture, 64);
-        Check(Math.Abs(bounds.Size.Y - 86.4f) < .1f && Math.Abs(bounds.Size.X - 43.2f) < .1f, "Soul gate drawing bounds preserve texture aspect ratio.");
+        Check(Math.Abs(bounds.Size.Y - 69.12f) < .1f && Math.Abs(bounds.Size.X - 34.56f) < .1f, "Soul gate drawing bounds preserve texture aspect ratio at the compact scale.");
         var screen = JigsawScreen.Create(JigsawRun.Create(91), 1, () => { }, () => Task.CompletedTask, () => Task.CompletedTask, _ => Task.CompletedTask, () => { }, new MemoryJigsawTutorialProfile { Sentence = 6 }, nativeAct: ModelDb.Act<Overgrowth>());
         var tags = (System.Collections.IDictionary)AccessTools.Field(typeof(JigsawScreen), "soulGateTags").GetValue(screen)!;
         var stale = new Control(); tags["stale"] = stale; screen.AddChild(stale);
