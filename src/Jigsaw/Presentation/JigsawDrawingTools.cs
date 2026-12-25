@@ -37,6 +37,7 @@ internal sealed class JigsawDrawingTools : IDisposable
     private NMapDrawingInput? input;
     private Rect2 bounds;
     private bool sharing;
+    private bool flagLayoutExpanded;
     private Vector2 oldPaperSize, oldPaperPosition, oldNativeSize;
     private float oldLeft, oldTop, oldRight, oldBottom;
 
@@ -188,16 +189,20 @@ internal sealed class JigsawDrawingTools : IDisposable
 
     private void UpdateFlagLayout(bool enabled)
     {
-        tools.OffsetRight = enabled ? toolsRight + 60f : toolsRight;
+        if (flagLayoutExpanded == enabled)
+            return;
+        flagLayoutExpanded = enabled;
+        float delta = enabled ? 60f : -60f;
+        tools.OffsetRight += delta;
         if (flagContainer != null)
         {
-            flagContainer.OffsetLeft = enabled ? containerLeft - 30f : containerLeft;
-            flagContainer.OffsetRight = enabled ? containerRight + 30f : containerRight;
+            flagContainer.OffsetLeft -= delta * 0.5f;
+            flagContainer.OffsetRight += delta * 0.5f;
         }
         if (toolsHotkey != null)
         {
-            toolsHotkey.OffsetLeft = enabled ? hotkeyLeft - 30f : hotkeyLeft;
-            toolsHotkey.OffsetRight = enabled ? hotkeyRight - 30f : hotkeyRight;
+            toolsHotkey.OffsetLeft -= delta * 0.5f;
+            toolsHotkey.OffsetRight -= delta * 0.5f;
         }
     }
 
