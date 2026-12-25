@@ -126,6 +126,7 @@ public sealed class JigsawNativeSession
     public bool AncientReady => Map is { } map && ActivePlayerIds.All(map.CreateSave().AncientCompleted.Contains);
     internal bool CanSetRemainingSteps => Map is { Phase: JigsawPhase.Exploring, PendingEntry: null, HasDeferredAncient: false } &&
         Native.CurrentRoomCount == 1 && Native.CurrentRoom is not CombatRoom && !paused;
+    internal bool IsScreenOpen => GodotObject.IsInstanceValid(screen) && screen!.IsVisibleInTree();
     public bool CanResetLayout => Map?.Phase == JigsawPhase.Editing && Native.CurrentRoom is MapRoom &&
         !paused && (TestMode.IsOn || screen is { Visible: true } && screen.IsProcessingInput());
 
@@ -248,7 +249,10 @@ public sealed class JigsawNativeSession
         map.Settlement = JigsawSettlement.For(Native);
         map.Settlement?.Install(Native.Act.GetType());
         if (map.IsShameAct)
+        {
             JigsawShameRegionNative.Install(Native.Act.GetType());
+            JigsawShameTvNative.Install(Native.Act.GetType());
+        }
         EnsureVaultPreviews();
         var party = JigsawGraveyardGates.Bind(Native) ?? (IJigsawSoulParty?)JigsawVaultGates.Bind(Native);
         if (party != null && map.SoulGates.Any(g => g.Kind != party.GateKind) ||
