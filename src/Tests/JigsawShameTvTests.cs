@@ -49,7 +49,7 @@ internal static class JigsawShameTvTests
     {
         internal NetGameType GameType { get; set; } = NetGameType.Host;
         internal ulong LocalId { get; set; } = 1;
-        internal Delegate? Handler { get; private set; }
+        private readonly Dictionary<Type, Delegate> handlers = [];
         internal readonly List<object> Sent = [];
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
@@ -64,25 +64,30 @@ internal static class JigsawShameTvTests
                 case "get_IsConnected": return true;
                 case "get_IsGameLoading": return false;
                 case "RegisterMessageHandler":
-                    Handler = args?[0] as Delegate;
+                    if (args is [Delegate handler])
+                        handlers[targetMethod.GetGenericArguments()[0]] = handler;
                     return null;
                 case "UnregisterMessageHandler":
-                    if (ReferenceEquals(Handler, args?[0]))
-                        Handler = null;
+                    var messageType = targetMethod.GetGenericArguments()[0];
+                    if (args is [Delegate existing] && handlers.TryGetValue(messageType, out var current) && ReferenceEquals(current, existing))
+                        handlers.Remove(messageType);
                     return null;
                 case "SendMessage":
                     if (args is { Length: > 0 } && args[0] is { } msg)
                         Sent.Add(msg);
                     return null;
                 default:
-                    return targetMethod.ReturnType.IsValueType
+                    return targetMethod.ReturnType != typeof(void) && targetMethod.ReturnType.IsValueType
                         ? Activator.CreateInstance(targetMethod.ReturnType)
                         : null;
             }
         }
 
-        internal void Receive(object message, ulong senderId) =>
-            Handler?.DynamicInvoke(message, senderId);
+        internal void Receive(object message, ulong senderId)
+        {
+            if (handlers.TryGetValue(message.GetType(), out var handler))
+                handler.DynamicInvoke(message, senderId);
+        }
     }
 
     private static Task MissingModAndNonShame()
