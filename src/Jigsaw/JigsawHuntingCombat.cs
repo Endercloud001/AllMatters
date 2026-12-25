@@ -48,6 +48,9 @@ internal static class JigsawHuntingCombat
         return nodeId != null && map.Nodes.Single(node => node.Id == nodeId).Room is JigsawRoom.Combat or JigsawRoom.Unknown;
     }
 
+    internal static bool IsNativeActThreeReinforcement(IRunState native) =>
+        native is RunState run && run.Act is Overgrowth or Underdocks or Glory;
+
     internal static bool IsGraveMist(MonsterModel monster) =>
         monster.GetType().FullName == "Graveyard.Core.Monsters.GyGraveMist";
     internal static float GraveMistGap(Vector2 mist, Vector2 addition) => MathF.Abs(addition.X - mist.X);
@@ -63,7 +66,7 @@ internal static class JigsawHuntingOpeningEnemies
         if (JigsawHuntingCombat.IsVantomBossRoot(runState, __instance))
             ____monstersWithSlots = [(ModelDb.Monster<Inklet>().ToMutable(), null),
                 .. ____monstersWithSlots, (ModelDb.Monster<Inklet>().ToMutable(), null)];
-        if (JigsawHuntingCombat.IsOrdinaryRoot(runState) && runState.Act is Overgrowth or Underdocks or Glory)
+        if (JigsawHuntingCombat.IsOrdinaryRoot(runState) && JigsawHuntingCombat.IsNativeActThreeReinforcement(runState))
         {
             JigsawHuntingCombat.RegisterLayout(__instance);
             MonsterModel addition = runState.Act switch
