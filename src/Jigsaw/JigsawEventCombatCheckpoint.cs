@@ -222,15 +222,12 @@ internal static class JigsawRestoreGraveyardRewardParent
             combat.ParentEventId != parent.CanonicalEvent.Id ||
             combat.ShouldResumeParentEventAfterCombat ||
             !(JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) ||
-              JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat) ||
-              JigsawHuntingShame.IsEventCombat(parent.CanonicalEvent, combat)))
+              JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat)))
             return;
         foreach (var model in __instance.EventSynchronizer.Events)
             if (!model.IsFinished)
                 if (JigsawHuntingVaultOpening.IsVaultEvent(model))
                     JigsawHuntingVaultOpening.RestoreEventPhase(model, victory: true);
-                else if (JigsawHuntingShame.IsShameEvent(model))
-                    JigsawHuntingShame.RestoreEventPhase(model, victory: true);
                 else
                     JigsawHuntingGraveyard.RestoreEventPhase(model, victory: true);
     }

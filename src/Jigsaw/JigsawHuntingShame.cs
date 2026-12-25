@@ -9,6 +9,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -42,8 +43,25 @@ internal static class JigsawHuntingShame
     {
         if (victory)
             return;
-        NativeEventActions.State(model, "SHAME_MISDELIVERED_TOOLBOX.pages.WAIT",
-            [new EventOption(model, null, "SHAME_MISDELIVERED_TOOLBOX.pages.ALL.options.LEAVE")]);
+        const string page = "SHAME_MISDELIVERED_TOOLBOX.pages.WAIT";
+        const string leave = "SHAME_MISDELIVERED_TOOLBOX.pages.INITIAL.options.LEAVE";
+        EnsureEventsKey(page + ".description");
+        EnsureOptionKeys(leave);
+        NativeEventActions.State(model, page + ".description", [new EventOption(model, null, leave)]);
+    }
+
+    private static void EnsureEventsKey(string key)
+    {
+        var table = LocManager.Instance.GetTable("events");
+        var translations = (Dictionary<string, string>)typeof(LocTable)
+            .GetField("_translations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(table)!;
+        translations.TryAdd(key, key);
+    }
+
+    private static void EnsureOptionKeys(string optionKey)
+    {
+        EnsureEventsKey(optionKey + ".title");
+        EnsureEventsKey(optionKey + ".description");
     }
 
     private static Type? FindType(string fullName) => AppDomain.CurrentDomain.GetAssemblies()
@@ -51,6 +69,8 @@ internal static class JigsawHuntingShame
 
     private static CardModel? CreateCard(ICombatState combat, Type cardType, Player owner)
     {
+        if (!ModelDb.Contains(cardType))
+            return null;
         var method = typeof(ModelDb).GetMethods(BindingFlags.Public | BindingFlags.Static)
             .SingleOrDefault(m => m.Name == "Card" && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1);
         if (method?.MakeGenericMethod(cardType).Invoke(null, null) is not CardModel canonical)

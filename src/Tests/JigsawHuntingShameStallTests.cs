@@ -24,6 +24,7 @@ internal static class JigsawHuntingShameStallTests
             {
                 yield return ("Jigsaw hunting Shame identifies ShameStall and toolbox event combat", RealModelsAndEventCombat);
                 yield return ("Jigsaw hunting Shame ordinary opening inserts transient stalls for every player", RealOrdinaryOpening);
+                yield return ("Jigsaw hunting Shame deterministic opening can miss stalls on turn one", RealMissOpening);
                 yield return ("Jigsaw hunting Shame elite boss and non-hunted openings stay unchanged", Boundaries);
             }
         }
@@ -59,6 +60,10 @@ internal static class JigsawHuntingShameStallTests
             NativeEventTests.Check(JigsawHuntingShame.IsEventCombat(parent, combat), "The Shame toolbox event combat is recognized only with its native encounter and resume flag.");
             var nonResuming = new CombatRoom(encounter, run) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = false };
             NativeEventTests.Check(!JigsawHuntingShame.IsEventCombat(parent, nonResuming), "A non-resuming Shame event combat is excluded.");
+            NativeEventTests.Check(JigsawHuntingShame.ResolveEventCombat(parent.Id, encounter.Id, true)?.Id == parent.Id,
+                "The Shame event combat checkpoint resolves its parent from serialized IDs.");
+            JigsawHuntingShame.RestoreEventPhase(parent, victory: false);
+            NativeEventTests.Check(!parent.IsFinished, "The Shame event combat checkpoint restores its WAIT page without finishing the parent event.");
             return Task.CompletedTask;
         }
         finally
@@ -76,10 +81,9 @@ internal static class JigsawHuntingShameStallTests
         var stallType = assembly.GetType(JigsawHuntingShame.StallType, true)!;
         using var models = Inject(assembly, actType, stallType);
         var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
-        var run = RunState.CreateForTest([players[0]], [ModelDb.Act<Hive>()], seed: "SHAME_STALL_OPENING");
+        var run = RunState.CreateForTest(players, [ModelDb.Act<Hive>()], seed: "SHAME_STALL_OPENING");
         ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(actType)).ToMutable();
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Monster).ToMutable());
-        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
         run.PushRoom(new CombatRoom(battle.Combat));
         // The native test run owns the host player. The second combat owner is
         // attached to the combat state after setup, matching Vault's recovery
@@ -96,13 +100,38 @@ internal static class JigsawHuntingShameStallTests
         var counts = players.Select(player =>
             PileType.Hand.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
             PileType.Draw.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
-            PileType.Exhaust.GetPile(player).Cards.Count(c => c.GetType() == stallType)).ToArray();
+            PileType.Discard.GetPile(player).Cards.Count(c => c.GetType() == stallType)).ToArray();
         NativeEventTests.Check(counts.SequenceEqual([3, 3]), "Hunted Shame ordinary combat gives each player exactly three stalls and repeated hooks do not duplicate them.");
         NativeEventTests.Check(players.All(player => PileType.Deck.GetPile(player).Cards.Count == deckCounts[player] &&
             PileType.Deck.GetPile(player).Cards.All(card => card.GetType() != stallType)), "Stalls remain transient and never enter permanent decks.");
-        foreach (var player in players) await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 1, player);
-        NativeEventTests.Check(players.All(player => PileType.Hand.GetPile(player).Cards.Any(card => card.GetType() == stallType) ||
-            PileType.Draw.GetPile(player).Cards.Any(card => card.GetType() == stallType)), "A fixed opening sequence leaves stalls available for the first-turn draw without requiring every first draw to be a stall.");
+        foreach (var player in players) await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 5, player);
+        var handStalls = players.Select(player => PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType)).ToArray();
+        NativeEventTests.Check(handStalls.All(count => count > 0) && handStalls.All(count => count < 3), "The fixed ordinary opening sequence draws some, but not all, stalls on turn one.");
+    }
+
+    private static async Task RealMissOpening()
+    {
+        var assembly = LoadShame();
+        if (assembly == null) return;
+        var actType = assembly.GetType(JigsawHuntingShame.ActType, true)!;
+        var stallType = assembly.GetType(JigsawHuntingShame.StallType, true)!;
+        using var models = Inject(assembly, actType, stallType);
+        var player = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1);
+        var run = RunState.CreateForTest([player], [ModelDb.Act<Hive>()], seed: "SHAME_STALL_OPENING_MISS");
+        ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(actType)).ToMutable();
+        using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Monster).ToMutable());
+        run.PushRoom(new CombatRoom(battle.Combat));
+        JigsawCheckpoint.Capture(run, ShameRoot(true, [player.NetId], JigsawRoom.Combat));
+        JigsawNativeSession.Restore(run);
+        while (PileType.Draw.GetPile(player).Cards.Count < 5)
+            await CardPileCmd.Add(battle.Combat.CreateCard(player.Deck.Cards[0].CanonicalInstance, player), PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
+        await Hook.BeforeCombatStart(run, battle.Combat);
+        await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 1, player);
+        int handStalls = PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType);
+        int totalStalls = PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
+            PileType.Draw.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
+            PileType.Discard.GetPile(player).Cards.Count(card => card.GetType() == stallType);
+        NativeEventTests.Check(handStalls == 0 && totalStalls == 3, "A second fixed opening seed misses all stalls on the first draw while retaining all three in transient piles.");
     }
 
     private static async Task Boundaries()
