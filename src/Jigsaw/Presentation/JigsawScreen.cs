@@ -932,14 +932,16 @@ public partial class JigsawScreen : Control
             } // Leave wheel/click events to the Help GUI, never the map camera.
             var p = canvas.GetGlobalTransformWithCanvas().AffineInverse() * mouse.Position;
             bool inMap = new Rect2(Vector2.Zero, canvas.Size).HasPoint(p);
+            bool overOverlayUi = drawingTools?.IsOverToolbar(mouse.Position) == true ||
+                JigsawGraveyardTimeSlip.IsOverVisibleSlip(mouse.Position);
             if (mouse.ButtonIndex == MouseButton.Middle)
             {
                 mapGesture.Reset();
-                dragging = mouse.Pressed && inMap && !Reading;
+                dragging = mouse.Pressed && inMap && !Reading && !overOverlayUi;
                 if (!dragging)
                     panDirection = Vector2.Zero;
             }
-            if (inMap && mouse.Pressed && mouse.ButtonIndex is MouseButton.WheelUp or MouseButton.WheelDown)
+            if (inMap && !overOverlayUi && mouse.Pressed && mouse.ButtonIndex is (MouseButton.WheelUp or MouseButton.WheelDown))
             {
                 mapGesture.Reset();
                 zoom = Math.Clamp(zoom * (mouse.ButtonIndex == MouseButton.WheelUp ? 1.12f : 1 / 1.12f), .25f, 3);
@@ -947,7 +949,7 @@ public partial class JigsawScreen : Control
             }
             else if (ExplorationGestureEnabled && mouse.ButtonIndex == MouseButton.Left)
             {
-                bool overToolbar = drawingTools?.IsOverToolbar(mouse.Position) == true;
+                bool overToolbar = overOverlayUi;
                 if (mouse.Pressed)
                 {
                     if (Reading || !inMap || overToolbar)
@@ -970,7 +972,7 @@ public partial class JigsawScreen : Control
                 }
             }
             else if (inMap && mouse.Pressed && mouse.ButtonIndex is MouseButton.Left or MouseButton.Right &&
-                     !(map.Phase == JigsawPhase.Exploring && mouse.ButtonIndex == MouseButton.Left && drawingTools?.IsOverToolbar(mouse.Position) == true))
+                     !overOverlayUi)
             { cursor = CanvasToGrid(p); ActivateMap(Hit(p)?.Id, cursor, mouse.ButtonIndex == MouseButton.Right); GetViewport()?.SetInputAsHandled(); }
             if (mouse.ButtonIndex is MouseButton.Right or MouseButton.Middle)
                 GetViewport()?.SetInputAsHandled();
@@ -1386,4 +1388,5 @@ public partial class JigsawRoomPulse : Sprite2D
         Scale = Vector2.One * BaseScale * pulse;
     }
 }
+
 
