@@ -278,7 +278,8 @@ public sealed class JigsawNativeSession
         int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
         SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
-            index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId)));
+            index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
+            isShameAct: JigsawShameMachines.IsShameAct(Native.Acts.ElementAtOrDefault(index)?.GetType())));
         actMasksPending = true;
         return true;
     }
@@ -326,6 +327,8 @@ public sealed class JigsawNativeSession
         var mapData = data.Map.OriginalPlayers == null ? data.Map with { OriginalPlayers = originals } : data.Map;
         if (!originals.ToHashSet().SetEquals(mapData.OriginalPlayers!))
             throw new InvalidDataException("拼图原队员与原生存档角色名单不一致，不能替换角色恢复。");
+        if (mapData.IsShameAct != JigsawShameMachines.IsShameAct(native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType()))
+            throw new InvalidDataException("拼图机房数据与当前幕不匹配。");
         if (mapData.SoulGates is { Length: > 0 } savedGates &&
             !GateKindAllowed(ExpectedGateKind(native), savedGates))
             throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");

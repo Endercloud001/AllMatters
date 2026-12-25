@@ -106,7 +106,7 @@ public static class JigsawAutomatic
                 return JigsawResult.Reject("自动候选缺少完整布局或边。");
             if (layout.Placements.Any(p => p.Rotation < 0 || p.Rotation > 3) || layout.Placements.Select(p => p.PieceId).Distinct().Count() != layout.Placements.Length || layout.Edges.Select(e => (Math.Min(e.First, e.Second), Math.Max(e.First, e.Second))).Distinct().Count() != layout.Edges.Length)
                 return JigsawResult.Reject("自动候选含非法旋转、重复碎块或重复边。");
-            var candidate = new JigsawRun(original.Pool, original.Budget);
+            var candidate = new JigsawRun(original.Pool, original.Budget) { IsShameAct = original.IsShameAct };
             foreach (var p in layout.Placements)
             {
                 var take = candidate.Take(1, p.PieceId);

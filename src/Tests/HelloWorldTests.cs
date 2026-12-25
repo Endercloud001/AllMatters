@@ -86,6 +86,7 @@ internal static class HelloWorldTests
 #if !STS2_PUBLIC
                 .Concat(NativeMuseumOfTortureTests.Cases)
 #endif
+                .Concat(JigsawShameMachineRoomTests.Cases())
                 .Concat(JigsawHuntingRestRelicTests.Cases)
                 .Concat(JigsawMapDrawingSaveTests.Cases)
                 .Concat(JigsawDrawingToolsTests.Cases)

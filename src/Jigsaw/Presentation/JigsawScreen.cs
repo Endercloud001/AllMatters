@@ -433,6 +433,8 @@ public partial class JigsawScreen : Control
             int row = poolButtons.Count;
             var holders = map.Holdings.Where(h => h.Value.PieceId == p.Id).Select(h => h.Key).ToArray();
             var b = MakeButton("", () => Take(p.Id));
+            b.TooltipText = string.Join("\n", p.Nodes.Where(n => n.ShameMachine.HasValue)
+                .Select(n => JigsawShameMachineVisuals.Tooltip(n.ShameMachine!.Value)));
             b.FocusEntered += () =>
             {
                 if (Reading)
@@ -666,7 +668,7 @@ public partial class JigsawScreen : Control
     {
         if (result.Success)
         { ShowNotice("你的愿望实现了..."); return; }
-        string reason = Reason(result.Failure);
+        string reason = result.Failure == JigsawFailure.ShameMachineRequirements ? result.Reason : Reason(result.Failure);
         secondError = manual ? L("（提示：" + reason + "）") : "";
         dialog.Text = L(manual ? "你的愿景触犯了尖塔的规则，我不能实现……" : "你的愿景触犯了尖塔的规则...") + (!manual ? L("（提示：" + reason + "）") : "");
         recent = dialog.Text + (manual ? "\n" + secondError : "");
@@ -1159,7 +1161,7 @@ public partial class JigsawScreen : Control
     {
         if (!map.Holdings.TryGetValue(player, out var held))
             return [];
-        return map.Pool.First(p => p.Id == held.PieceId).Nodes.Select(n => { var point = n.Offset; for (int r = 0; r < held.Rotation; r++) point = point.Rotate(); return new JigsawNode(n.Id, held.PieceId, n.Room, point + cursor); }).ToArray();
+        return map.Pool.First(p => p.Id == held.PieceId).Nodes.Select(n => { var point = n.Offset; for (int r = 0; r < held.Rotation; r++) point = point.Rotate(); return new JigsawNode(n.Id, held.PieceId, n.Room, point + cursor) { ShameMachine = n.ShameMachine }; }).ToArray();
     }
     internal void DrawMarkers(CanvasItem target)
     {
@@ -1176,14 +1178,20 @@ public partial class JigsawScreen : Control
             var at = GridToCanvas(map.Nodes.Single(candidate => candidate.Id == node).Center);
             row.Position = at + new Vector2(-row.Size.X / 2, Cell * .65f);
         }
+        var heldNodes = HeldPreview();
         foreach (var n in map.Nodes)
         {
             float size = Cell * (n.Radius * 2 + 1);
             var at = GridToCanvas(n.Center);
             var rect = new Rect2(at - Vector2.One * size / 2, Vector2.One * size);
             DrawFocus(target, n, rect);
+            if (n.ShameMachine is { } machine && !heldNodes.Any(node => node.Id == n.Id))
+                JigsawShameMachineVisuals.Draw(target, at, Cell, machine, adaptiveTheme.DefaultFont);
         }
-        DrawHolding(target, HeldPreview(), player);
+        foreach (var node in heldNodes)
+            if (node.ShameMachine is { } machine)
+                JigsawShameMachineVisuals.Draw(target, GridToCanvas(node.Center), Cell, machine, adaptiveTheme.DefaultFont);
+        DrawHolding(target, heldNodes, player);
         foreach (var holding in map.Holdings.Where(h => h.Key != player))
             DrawHolding(target, map.Nodes.Where(n => n.PieceId == holding.Value.PieceId).ToArray(), holding.Key);
         drawingTools?.GraveyardFlags.DrawFlags(target, map.Nodes, map.Completed, GridToCanvas, Cell, Time.GetTicksMsec() / 1000f, graveyardMap?.Signs);
@@ -1325,6 +1333,8 @@ public partial class JigsawPiecePreview : Control
                 { JigsawNativeArt.FitBoss(boss, Point(node.Offset), side); continue; }
             }
             DrawTextureRect(Art.Icon(node.Room), new Rect2(Point(node.Offset) - Vector2.One * side / 2, Vector2.One * side), false);
+            if (node.ShameMachine is { } machine)
+                JigsawShameMachineVisuals.Draw(this, Point(node.Offset), unit, machine, GetThemeDefaultFont());
         }
     }
 }
