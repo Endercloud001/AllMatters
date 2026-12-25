@@ -118,7 +118,12 @@ public partial class JigsawScreen
     private Rect2 SoulPriceBounds(JigsawSoulGate gate) => SoulPriceBounds(
         GridToCanvas(map.Nodes.Single(n => n.Id == gate.First).Center),
         GridToCanvas(map.Nodes.Single(n => n.Id == gate.Second).Center), Cell);
-    private bool HitSoulPrice(Vector2 point) => map.SoulGates.Any(gate => SoulPriceBounds(gate).HasPoint(point));
+    private bool HitSoulPrice(Vector2 point) => map.SoulGates.Any(gate =>
+    {
+        if (IsGraveyardAct && gate.Kind == JigsawGateKind.Soul && LoadSoulGateTexture(gate.Used) is { } texture)
+            return SoulGateTextureBounds(SoulPriceBounds(gate), texture, Cell).HasPoint(point);
+        return SoulPriceBounds(gate).HasPoint(point);
+    });
     internal static Rect2 SoulPriceBounds(Vector2 first, Vector2 second, float cell)
     {
         var size = new Vector2(1.1f, .78f) * cell;
