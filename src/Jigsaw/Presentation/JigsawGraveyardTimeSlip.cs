@@ -127,7 +127,8 @@ public partial class JigsawGraveyardTimeSlip : Control
             }
             displayed = state;
         }
-        Position = new(Math.Max(0, local.End.X - Size.X - 4), local.End.Y + 88);
+        float rightEdge = bar.Size.X > 0 ? bar.Size.X : local.End.X;
+        Position = new(Math.Max(0, rightEdge - Size.X - 4), local.End.Y + 88);
         Visible = true;
     }
 }

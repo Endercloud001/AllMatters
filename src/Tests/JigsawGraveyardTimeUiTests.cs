@@ -164,8 +164,9 @@ internal static class JigsawGraveyardTimeUiTests
                 var buttons = bar.Map.GetGlobalRect().Merge(bar.Deck.GetGlobalRect()).Merge(bar.Pause.GetGlobalRect());
                 var bounds = slip.GetGlobalRect();
                 Console.WriteLine($"Graveyard top bar scale={scale} buttons={buttons} slip={bounds}");
-                Check(bounds.Position.Y >= buttons.End.Y && Mathf.Abs(bounds.End.X - buttons.End.X) < 1 &&
-                    bounds.Position.X >= 0 && bounds.End.X <= tree.Root.Size.X, $"Slip {bounds} must clear buttons {buttons}.");
+                Check(bounds.Position.Y >= buttons.End.Y + 80 * scale && bounds.End.X >= buttons.End.X &&
+                    bounds.End.X <= bar.GetGlobalRect().End.X && bounds.Position.X >= 0,
+                    $"Slip {bounds} must clear buttons {buttons} and remain in the top bar.");
             }
             int shop = map.AvailableDestinations.First();
             var cancelled = map.BeginEnter(shop)!;
