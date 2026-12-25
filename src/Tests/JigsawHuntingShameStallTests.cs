@@ -12,6 +12,8 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Multiplayer;
@@ -66,36 +68,24 @@ internal static class JigsawHuntingShameStallTests
             var combat = new CombatRoom(battle.Combat) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = true };
             run.PushRoom(new EventRoom(parent));
             run.PushRoom(combat);
-            var (host, client) = await JigsawHuntingGraveyardTests.ConnectOwners();
-            try
-            {
-                RunManager.Instance.CleanUp(false);
-                RunManager.Instance.SetUpTest(run, host);
-                var player = run.Players[0];
-                var map = ShameRoot(true, [player.NetId], JigsawRoom.Unknown);
-                JigsawCheckpoint.Capture(run, map);
-                JigsawNativeSession.Restore(run);
-                NativeEventTests.Check(JigsawHuntingShame.IsEventCombat(parent, combat), "The Shame toolbox event combat is recognized only with its native encounter and resume flag.");
-                var nonResuming = new CombatRoom(encounter, run) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = false };
-                NativeEventTests.Check(!JigsawHuntingShame.IsEventCombat(parent, nonResuming), "A non-resuming Shame event combat is excluded.");
-                NativeEventTests.Check(JigsawHuntingShame.ResolveEventCombat(parent.Id, encounter.Id, true)?.Id == parent.Id,
-                    "The Shame event combat checkpoint resolves its parent from serialized IDs.");
-                JigsawHuntingShame.RestoreEventPhase(parentState, victory: false);
-                NativeEventTests.Check(!parentState.IsFinished, "The Shame event combat checkpoint restores its WAIT page without finishing the parent event.");
-                await Hook.BeforeCombatStart(run, battle.Combat);
-                await Hook.BeforeCombatStart(run, battle.Combat);
-                int stalls = PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
-                    PileType.Draw.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
-                    PileType.Discard.GetPile(player).Cards.Count(card => card.GetType() == stallType);
-                NativeEventTests.Check(stalls == 3, "The hunted Shame toolbox event combat inserts exactly three transient stalls across repeated hooks.");
-                NativeEventTests.Check(PileType.Deck.GetPile(player).Cards.All(card => card.GetType() != stallType), "Event combat stalls never enter the permanent deck.");
-            }
-            finally
-            {
-                RunManager.Instance.CleanUp(false);
-                if (client.IsConnected) client.Disconnect(NetError.Quit);
-                if (host.IsConnected) host.Disconnect(NetError.Quit);
-            }
+            var player = run.Players[0];
+            var map = ShameRoot(true, [player.NetId], JigsawRoom.Unknown);
+            JigsawCheckpoint.Capture(run, map);
+            JigsawNativeSession.Restore(run);
+            NativeEventTests.Check(JigsawHuntingShame.IsEventCombat(parent, combat), "The Shame toolbox event combat is recognized only with its native encounter and resume flag.");
+            var nonResuming = new CombatRoom(encounter, run) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = false };
+            NativeEventTests.Check(!JigsawHuntingShame.IsEventCombat(parent, nonResuming), "A non-resuming Shame event combat is excluded.");
+            NativeEventTests.Check(JigsawHuntingShame.ResolveEventCombat(parent.Id, encounter.Id, true)?.Id == parent.Id,
+                "The Shame event combat checkpoint resolves its parent from serialized IDs.");
+            JigsawHuntingShame.RestoreEventPhase(parentState, victory: false);
+            NativeEventTests.Check(!parentState.IsFinished, "The Shame event combat checkpoint restores its WAIT page without finishing the parent event.");
+            await Hook.BeforeCombatStart(run, battle.Combat);
+            await Hook.BeforeCombatStart(run, battle.Combat);
+            int stalls = PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
+                PileType.Draw.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
+                PileType.Discard.GetPile(player).Cards.Count(card => card.GetType() == stallType);
+            NativeEventTests.Check(stalls == 3, "The hunted Shame toolbox event combat inserts exactly three transient stalls across repeated hooks.");
+            NativeEventTests.Check(PileType.Deck.GetPile(player).Cards.All(card => card.GetType() != stallType), "Event combat stalls never enter the permanent deck.");
         }
         finally
         {
@@ -114,13 +104,25 @@ internal static class JigsawHuntingShameStallTests
         var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
         var run = RunState.CreateForTest(players, [ModelDb.Act<Hive>()], seed: "SHAME_STALL_OPENING");
         ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(actType)).ToMutable();
-        using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Monster).ToMutable());
+        var encounter = ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Monster).ToMutable();
+        var combat = new CombatState(encounter, run) { RoundNumber = 1 };
+        foreach (var player in players)
+        {
+            combat.AddPlayer(player);
+            player.ResetCombatState();
+        }
         var (host, client) = await JigsawHuntingGraveyardTests.ConnectOwners();
         try
         {
-            RunManager.Instance.CleanUp(false);
             RunManager.Instance.SetUpTest(run, host);
-            run.PushRoom(new CombatRoom(battle.Combat));
+            LocalContext.NetId = players[0].NetId;
+            CombatManager.Instance.Reset(true);
+            CombatManager.Instance.SetUpCombat(combat);
+            encounter.GenerateMonstersWithSlots(run);
+            var (monster, slot) = encounter.MonstersWithSlots.Single();
+            combat.AddCreature(combat.CreateCreature(monster, CombatSide.Enemy, slot));
+            monster.SetUpForCombat();
+            run.PushRoom(new CombatRoom(combat));
             // Keep both native owners in the map checkpoint. Restore validates the
             // original and active roster before replacing player instances.
             var map = ShameRoot(true, players.Select(player => player.NetId), JigsawRoom.Combat);
@@ -129,9 +131,9 @@ internal static class JigsawHuntingShameStallTests
             var deckCounts = players.ToDictionary(p => p, p => PileType.Deck.GetPile(p).Cards.Count);
             foreach (var player in players)
                 while (PileType.Draw.GetPile(player).Cards.Count < 5)
-                    await CardPileCmd.Add(battle.Combat.CreateCard(player.Deck.Cards[0].CanonicalInstance, player), PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
-            await Hook.BeforeCombatStart(run, battle.Combat);
-            await Hook.BeforeCombatStart(run, battle.Combat);
+                    await CardPileCmd.Add(combat.CreateCard(player.Deck.Cards[0].CanonicalInstance, player), PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
+            await Hook.BeforeCombatStart(run, combat);
+            await Hook.BeforeCombatStart(run, combat);
             var counts = players.Select(player =>
                 PileType.Hand.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
                 PileType.Draw.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
@@ -145,6 +147,7 @@ internal static class JigsawHuntingShameStallTests
         }
         finally
         {
+            CombatManager.Instance.Reset(true);
             RunManager.Instance.CleanUp(false);
             if (client.IsConnected) client.Disconnect(NetError.Quit);
             if (host.IsConnected) host.Disconnect(NetError.Quit);
