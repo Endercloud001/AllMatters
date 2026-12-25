@@ -2,7 +2,7 @@ using AllMatters.Jigsaw;
 
 internal static class JigsawVaultZoneTests
 {
-internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
+    internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
         foreach (var test in new (string Name, Func<Task> Test)[]
         {
@@ -68,7 +68,9 @@ internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
         var types = Enumerable.Range(0, 20).SelectMany(seed => JigsawVaultZones.Generate(Map(32, true).Nodes, Map(32, true).Edges, (ulong)seed).Values).Distinct().Count();
         Check(types == 5, "Seed variation eventually selects all five exhibit types.");
         return Task.CompletedTask;
-    }    private static Task NativeInstall(string path)
+    }
+
+    private static Task NativeInstall(string path)
     {
         var assembly = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(MegaCrit.Sts2.Core.Runs.RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         var act = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
@@ -80,16 +82,32 @@ internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     private static Task HoverPriority()
     {
         var visuals = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.Presentation.JigsawVaultZoneVisuals", true)!;
+        var run = JigsawRun.Create(74);
+        Check(run.ChooseEnd(1, EndChoice.Automatic).Success, "Automatic choice accepted.");
+        Check(run.FinishAutomatic(run.AutomaticOperation!, JigsawAutomatic.Solve(run, 0)).Success, "Automatic map accepted.");
+        var zones = new Dictionary<int, JigsawVaultZoneType>();
+        var nodes = run.Nodes.Where(n => n.Room is JigsawRoom.Combat or JigsawRoom.Elite).Take(3).ToArray();
+        foreach (var node in nodes) zones[node.Id] = JigsawVaultZoneType.FloodedHold;
+        typeof(JigsawRun).GetField("vaultZones", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(run, zones);
+        var hit = visuals.GetMethod("Hit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        var point = (Func<GridPoint, Godot.Vector2>)(p => new Godot.Vector2(p.X, -p.Y));
+        var edge = run.Edges.First(e => zones.ContainsKey(e.First) && zones.ContainsKey(e.Second));
+        var a = run.Nodes.Single(n => n.Id == edge.First).Center;
+        var b = run.Nodes.Single(n => n.Id == edge.Second).Center;
+        var middle = new Godot.Vector2((a.X + b.X) / 2f, -(a.Y + b.Y) / 2f);
+        Check((JigsawVaultZoneType?)hit.Invoke(null, [run, point(run.Nodes.Single(n => n.Id == nodes[0].Id).Center) + new Godot.Vector2(.75f, 0), point, 1f]) == JigsawVaultZoneType.FloodedHold, "Zone outer ring hits the zone.");
+        Check((JigsawVaultZoneType?)hit.Invoke(null, [run, middle, point, 1f]) == JigsawVaultZoneType.FloodedHold, "Zone road midpoint hits the zone.");
+        Check(hit.Invoke(null, [run, new Godot.Vector2(100, 100), point, 1f]) == null, "Non-zone location misses.");
         var describe = visuals.GetMethod("Description", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         foreach (var type in Enum.GetValues<JigsawVaultZoneType>())
             Check(describe.Invoke(null, [type]) is string text && !string.IsNullOrWhiteSpace(text), $"Chinese fallback for {type} is non-empty.");
-        var map = Map(31, true);
-        var zones = JigsawVaultZones.Generate(map.Nodes, map.Edges, 7);
-        Check(zones.Count > 0 && zones.Keys.All(id => map.Nodes.Any(n => n.Id == id)), "Zone hit candidates are valid map nodes.");
         return Task.CompletedTask;
     }
     private static Task SaveValidation()
     {
+        var run = JigsawRun.Create(74);
+        var save = run.CreateSave();
+        Check(JigsawRun.Restore(save).VaultZones.Count == 0, "Legacy save without zones restores without zones.");
         var map = Map(31, true);
         var valid = new Dictionary<int, JigsawVaultZoneType> { [1] = JigsawVaultZoneType.GildedGallery, [2] = JigsawVaultZoneType.GildedGallery, [3] = JigsawVaultZoneType.GildedGallery };
         Check(JigsawVaultZones.Validate(map.Nodes, map.Edges, valid), "A connected three-node zone is valid.");
