@@ -214,6 +214,12 @@ internal sealed class JigsawDrawingTools : IDisposable
         }
         var origin = tools.GlobalPosition - bounds.Position;
         tools.GlobalPosition = screen.GlobalPosition + origin + new Vector2(32, screen.Size.Y - bounds.Size.Y - 20);
+        if (flagContainer == null && GodotObject.IsInstanceValid(flagButton) && flagButton.Visible)
+        {
+            var clearRect = clearButton.GetGlobalRect();
+            flagButton.Size = new Vector2(Math.Max(40f, clearRect.Size.Y), Math.Max(40f, clearRect.Size.Y));
+            flagButton.GlobalPosition = new Vector2(clearRect.End.X + 8f, clearRect.Position.Y);
+        }
     }
 
     private void ResizeDrawingCoordinates(Vector2 size)
