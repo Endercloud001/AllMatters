@@ -66,9 +66,11 @@ internal static class JigsawShameRegionsTests
 
     private static JigsawRun Finalized()
     {
-        var map = JigsawRun.CreateForAct(null, 74, 40, false, isShameAct: true);
-        Check(map.ChooseEnd(1, EndChoice.Automatic).Success &&
-            map.FinishAutomatic(map.AutomaticOperation!, JigsawAutomatic.Solve(map, 0)).Success, "Finalize real witness.");
+        // Six witness pieces supply 23 ordinary destinations plus one Boss.
+        var map = JigsawRun.CreateForAct(null, 74, 24, false, isShameAct: true);
+        Check(map.ChooseEnd(1, EndChoice.Automatic).Success, "Authorize automatic generation.");
+        var result = map.FinishAutomatic(map.AutomaticOperation!, JigsawAutomatic.Solve(map, 0));
+        Check(result.Success, $"Finalize real witness: {result.Reason}");
         Check(map.ShameRegions.Count == 15 && map.CompleteAncient(1).Success && map.Continue(1).Success, "Regions exist before exploration.");
         return map;
     }
