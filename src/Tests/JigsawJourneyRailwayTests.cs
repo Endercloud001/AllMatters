@@ -18,6 +18,7 @@ internal static class JigsawJourneyRailwayTests
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases =>
     [
         ("Journey railway T11 graph boundaries", GraphBoundaries),
+        ("Journey railway equal shortest paths on a cycle defer the junction", EqualShortestPaths),
         ("Journey railway late merge preserves independent rail segments", LateMerge),
         ("Journey railway native proxy degrades when no session exists", SafeProxy),
         ("Journey railway save field remains optional for legacy saves", OptionalSaveField),
@@ -66,6 +67,21 @@ internal static class JigsawJourneyRailwayTests
         var restored = RoundTrip(save with { JourneyRailways = transit }).JourneyRailways!;
         Check(restored.Branches[0].SequenceEqual(transit.Branches[0]) && !restored.Stations.Contains(0) &&
             !restored.Junctions.Contains(0), "Restore must retain the saved Ancient crossing.");
+        return Task.CompletedTask;
+    }
+
+    private static Task EqualShortestPaths()
+    {
+        // The flexible leaf can go via 2 or 3 in four steps. Fixed BFS picks 2 for both leaves.
+        foreach (bool flexibleFirst in new[] { true, false })
+        {
+            int flexible = flexibleFirst ? 10 : 11;
+            int fixedLeaf = flexibleFirst ? 11 : 10;
+            var rails = BuildGraph((flexible, 1), (1, 2), (1, 3), (2, 4), (3, 4), (fixedLeaf, 2), (4, 99));
+            Check(rails.Branches.Single(p => p[0] == flexible).SequenceEqual([flexible, 1, 3, 4, 99]) &&
+                rails.Branches.Single(p => p[0] == fixedLeaf).SequenceEqual([fixedLeaf, 2, 4, 99]) &&
+                rails.Junctions.SequenceEqual([4]), "Only the final edge may be shared, regardless of leaf ID order.");
+        }
         return Task.CompletedTask;
     }
 
