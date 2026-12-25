@@ -1170,12 +1170,35 @@ public partial class JigsawScreen : Control
         var mouse = canvas.GetLocalMousePosition();
         if (!new Rect2(Vector2.Zero, canvas.Size).HasPoint(mouse))
             return;
-        if (HitSoulPrice(mouse) || Hit(mouse) != null)
+        if (HitSoulPrice(mouse))
             return;
+        if (Hit(mouse) is { } node)
+        {
+            if (!map.Visited.Contains(node.Id) && node.Room == JigsawRoom.Unknown && map.StaffPreviews.TryGetValue(node.Id, out var preview))
+                DrawPreviewHover(target, mouse, preview);
+            return;
+        }
         if (JigsawVaultZoneVisuals.Hit(map, mouse, GridToCanvas, Cell) is not { } type)
             return;
         var font = canvas.GetThemeDefaultFont();
         var text = JigsawVaultZoneVisuals.Description(type);
+        var size = font.GetStringSize(text, fontSize: 16) + new Vector2(20, 12);
+        var at = mouse + new Vector2(12, 12);
+        at.X = Math.Clamp(at.X, 0, Math.Max(0, canvas.Size.X - size.X));
+        at.Y = Math.Clamp(at.Y, 0, Math.Max(0, canvas.Size.Y - size.Y));
+        target.DrawRect(new Rect2(at, size), new Color("18131ff5"));
+        target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), text, fontSize: 16, modulate: Colors.White);
+    }
+    private void DrawPreviewHover(CanvasItem target, Vector2 mouse, JigsawRoom room)
+    {
+        var text = room switch
+        {
+            JigsawRoom.Treasure => "宝箱",
+            JigsawRoom.Shop => "商店",
+            JigsawRoom.Combat => "普通战",
+            _ => "事件"
+        };
+        var font = canvas.GetThemeDefaultFont();
         var size = font.GetStringSize(text, fontSize: 16) + new Vector2(20, 12);
         var at = mouse + new Vector2(12, 12);
         at.X = Math.Clamp(at.X, 0, Math.Max(0, canvas.Size.X - size.X));
@@ -1264,7 +1287,7 @@ public partial class JigsawScreen : Control
                 target.AddChild(icon);
             }
             icon.Show();
-            icon.Texture = art.Icon(n.Room, map.Visited.Contains(n.Id) ? map.ResolvedRoom(n.Id) : null);
+            icon.Texture = art.Icon(n.Room, map.Visited.Contains(n.Id) ? map.ResolvedRoom(n.Id) : map.VaultPreviewRoom(n.Id));
             icon.Position = at;
             icon.BaseScale = size / Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight());
             icon.Available = available;

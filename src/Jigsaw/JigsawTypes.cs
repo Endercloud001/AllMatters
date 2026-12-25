@@ -77,6 +77,10 @@ public sealed record JigsawSave(
     public JigsawQuestMarkers? QuestMarkers { get; init; }
     public JigsawSoulGate[]? SoulGates { get; init; }
     public Dictionary<int, JigsawVaultZoneType>? VaultZones { get; init; }
+    // Deterministic previews for previously opaque Vault nodes. Unknown is an
+    // intentional value here and means that the node remains an event.
+    public Dictionary<int, JigsawRoom>? StaffPreviews { get; init; }
+    [JsonIgnore] public Dictionary<int, JigsawRoom>? VaultStaffPreviews => StaffPreviews;
 }
 public sealed record JigsawAutomaticOperation(string Algorithm, int ExpansionBudget, int[] CandidateOrder, ulong RandomState);
 

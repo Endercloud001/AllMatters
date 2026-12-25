@@ -35,6 +35,17 @@ internal static class JigsawVaultZoneNative
             var refresh = visuals?.GetMethod("Refresh", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen)]);
             if (refresh != null)
                 harmony.Patch(refresh, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipVisuals)));
+            foreach (var name in new[] { "RevealedMapIconPatch", "RevealedMapHoverPatch", "RevealedMapSetMapPatch" })
+            {
+                var owner = act.Assembly.GetType("TreasureVault.Events." + name, false);
+                var postfix = owner?.GetMethod("Postfix", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static);
+                if (postfix != null)
+                    harmony.Patch(postfix, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipRevealedMapPatch)));
+            }
+            var effects = act.Assembly.GetType("TreasureVault.Events.VaultMapEffects", true)!;
+            var revealed = effects.GetMethod("RevealedContent", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(MegaCrit.Sts2.Core.Runs.IRunState), typeof(MapPoint)]);
+            if (revealed != null)
+                harmony.Patch(revealed, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(RevealedContentPrefix)));
             installedAct = act;
         }
         catch
@@ -104,6 +115,35 @@ internal static class JigsawVaultZoneNative
         if (__0 is not MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen || GetRunState(screen) is not { } run)
             return true;
         return JigsawNativeSession.TryGet(run)?.Map?.Settlement != JigsawSettlement.Vault;
+    }
+
+    private static bool SkipRevealedMapPatch() => !Owns(JigsawNativeSession.Current?.Native);
+
+    private static bool RevealedContentPrefix(MegaCrit.Sts2.Core.Runs.IRunState runState, MapPoint point, ref MegaCrit.Sts2.Core.Rooms.RoomType? __result)
+    {
+        if (!Owns(runState) || JigsawNativeSession.TryGet((RunState)runState)?.Map is not { } map)
+            return true;
+        var node = map.PendingEntry?.NodeId ?? map.CurrentNode;
+        if (node is not int id)
+            return false;
+        if (!map.StaffPreviews.TryGetValue(id, out var room))
+        {
+            __result = null;
+            return false;
+        }
+        if (room == JigsawRoom.Unknown)
+        {
+            __result = MegaCrit.Sts2.Core.Rooms.RoomType.Event;
+            return false;
+        }
+        __result = room switch
+        {
+            JigsawRoom.Treasure => MegaCrit.Sts2.Core.Rooms.RoomType.Treasure,
+            JigsawRoom.Shop => MegaCrit.Sts2.Core.Rooms.RoomType.Shop,
+            JigsawRoom.Combat => MegaCrit.Sts2.Core.Rooms.RoomType.Monster,
+            _ => MegaCrit.Sts2.Core.Rooms.RoomType.Event
+        };
+        return false;
     }
 
     private static RunState? GetRunState(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen)

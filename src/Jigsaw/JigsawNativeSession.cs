@@ -246,12 +246,30 @@ public sealed class JigsawNativeSession
         Map = map;
         map.Settlement = JigsawSettlement.For(Native);
         map.Settlement?.Install(Native.Act.GetType());
+        if (map.Settlement == JigsawSettlement.Vault && map.VaultStaffPreviews.Count == 0)
+            map.InitializeVaultStaffPreviews(Native.Players.Any(JigsawVaultStaff.HasStaffTicket));
         var party = JigsawGraveyardGates.Bind(Native) ?? (IJigsawSoulParty?)JigsawVaultGates.Bind(Native);
         if (party != null && map.SoulGates.Any(g => g.Kind != party.GateKind) ||
             party == null && map.SoulGates.Any(g => g.Kind == JigsawGateKind.VaultToll))
             throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");
         map.SoulParty = party;
         JigsawGraveyardTime.Install(Native);
+    }
+
+    private void EnsureVaultPreviews()
+    {
+        if (Map?.Settlement != JigsawSettlement.Vault)
+            return;
+        bool staff = Native.Players.Any(JigsawVaultStaff.HasStaffTicket);
+        int revealUntil = 0;
+        foreach (var relic in Native.Players.SelectMany(player => player.Relics))
+        {
+            if (relic.GetType().FullName != "TreasureVault.Core.VaultAdmissionTicket")
+                continue;
+            if (relic.GetType().GetProperty("VaultRevealUntilFloor")?.GetValue(relic) is int value)
+                revealUntil = Math.Max(revealUntil, value);
+        }
+        Map.EnsureVaultPreviews(staff, revealUntil);
     }
 
     private bool EnsureActMap()
@@ -270,6 +288,7 @@ public sealed class JigsawNativeSession
     {
         AttachLobby();
         EnsureActMap();
+        EnsureVaultPreviews();
         if (actMasksPending)
         {
             await JigsawHuntingNative.SynchronizeMasks(this);
@@ -338,6 +357,7 @@ public sealed class JigsawNativeSession
     {
         if (Map == null || act != Native.CurrentActIndex)
             return;
+        EnsureVaultPreviews();
         if (screen == null || !GodotObject.IsInstanceValid(screen))
         {
             if (TestMode.IsOn || NRun.Instance == null)
@@ -1312,6 +1332,7 @@ public sealed class JigsawNativeSession
             if (!CanEnter())
                 throw new OperationCanceledException("进入目标或会话已改变。");
             entryCheckpoint ??= JigsawSaveSource.Copy(RunManager.Instance.ToSave(null));
+            EnsureVaultPreviews();
             var projection = JigsawEntryProjection.Append(Native.Map, NextProjectionRow, Map.ResolvedRoom(node));
             JigsawCheckpoint.Capture(Native, Map);
 
@@ -1639,7 +1660,10 @@ public sealed class JigsawNativeSession
         foreach (var inventory in JigsawNativeShopPersistence.Inventories(room))
         {
             nativeShops[(nodeId, inventory.Player.NetId)] = inventory;
-            Map.RecordShopInventory(nodeId, inventory.Player.NetId, JigsawNativeShopPersistence.Capture(inventory));
+            var captured = JigsawNativeShopPersistence.Capture(inventory);
+            if (Map.Settlement == JigsawSettlement.Vault && JigsawVaultStaff.HasStaffTicket(inventory.Player) && captured.NativeStock is { } stock)
+                captured = captured with { NativeStock = JigsawVaultStaff.RestrictStaffStock(stock) };
+            Map.RecordShopInventory(nodeId, inventory.Player.NetId, captured);
         }
         Map.CommitShopTransaction();
     }
