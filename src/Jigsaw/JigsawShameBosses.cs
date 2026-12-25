@@ -25,7 +25,16 @@ internal static class JigsawShameBosses
             return cross;
         }
         if (!tv)
-            return [native.Act.BossEncounter];
+        {
+            try
+            {
+                return [native.Act.BossEncounter];
+            }
+            catch (InvalidOperationException)
+            {
+                return [];
+            }
+        }
         if (Method("Order").Invoke(null, [native]) is not EncounterModel[] { Length: 2 } pair ||
             pair.Count(e => e.GetType().FullName == "TheShame.Monsters.ShameRingmasterBoss") != 1)
             throw new InvalidDataException("耻辱电视首战必须包含天线怪人与另一位首领。");
