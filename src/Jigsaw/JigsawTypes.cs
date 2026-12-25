@@ -77,6 +77,8 @@ public sealed record JigsawSave(
     public JigsawQuestMarkers? QuestMarkers { get; init; }
     public JigsawSoulGate[]? SoulGates { get; init; }
     public Dictionary<int, JigsawVaultZoneType>? VaultZones { get; init; }
+    /// Null means VIP conversion has not run. An empty array is an applied zero-result conversion.
+    public int[]? VipTreasureNodes { get; init; }
     // Deterministic previews for previously opaque Vault nodes. Unknown is an
     // intentional value here and means that the node remains an event.
     public Dictionary<int, JigsawRoom>? StaffPreviews { get; init; }

@@ -46,6 +46,13 @@ internal static class JigsawVaultZoneNative
             var revealed = effects.GetMethod("RevealedContent", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(MegaCrit.Sts2.Core.Runs.IRunState), typeof(MapPoint)]);
             if (revealed != null)
                 harmony.Patch(revealed, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(RevealedContentPrefix)));
+            var regenerate = effects.GetMethod("RegenerateMap", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, Type.EmptyTypes);
+            if (regenerate != null)
+                harmony.Patch(regenerate, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(RegenerateMapPrefix)));
+            var addVip = effects.GetMethod("AddVipTreasure", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static,
+                [typeof(IRunState), typeof(ActMap), typeof(int)]);
+            if (addVip != null)
+                harmony.Patch(addVip, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(AddVipTreasurePrefix)));
             installedAct = act;
         }
         catch
@@ -145,6 +152,19 @@ internal static class JigsawVaultZoneNative
         };
         return false;
     }
+
+    private static bool RegenerateMapPrefix(ref Task __result)
+    {
+        var session = JigsawNativeSession.Current;
+        if (session == null || !Owns(session.Native))
+            return true;
+        session.EnsureVaultPreviews();
+        __result = Task.CompletedTask;
+        return false;
+    }
+
+    private static bool AddVipTreasurePrefix(IRunState runState, ActMap map, int actIndex)
+        => !Owns(runState);
 
     private static RunState? GetRunState(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen)
     {

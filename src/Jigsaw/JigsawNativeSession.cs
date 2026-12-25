@@ -256,11 +256,13 @@ public sealed class JigsawNativeSession
         JigsawGraveyardTime.Install(Native);
     }
 
-    private void EnsureVaultPreviews()
+    internal void EnsureVaultPreviews()
     {
-        if (Map?.Settlement != JigsawSettlement.Vault)
+        if (Map?.Settlement != JigsawSettlement.Vault || Map.Phase is not (JigsawPhase.Ancient or JigsawPhase.Exploring))
             return;
         bool staff = Native.Players.Any(JigsawVaultStaff.HasStaffTicket);
+        if (!Map.VipTreasureApplied && Native.Players.SelectMany(player => player.Relics).Any(HasVipTicket))
+            Map.ApplyVipTreasure(true);
         int revealUntil = 0;
         foreach (var relic in Native.Players.SelectMany(player => player.Relics))
         {
@@ -270,6 +272,15 @@ public sealed class JigsawNativeSession
                 revealUntil = Math.Max(revealUntil, value);
         }
         Map.EnsureVaultPreviews(staff, revealUntil);
+    }
+
+    private static bool HasVipTicket(object relic)
+    {
+        if (relic.GetType().FullName != "TreasureVault.Core.VaultAdmissionTicket")
+            return false;
+        var value = relic.GetType().GetProperty("VaultTicketFlags")?.GetValue(relic);
+        int bits = value is Enum e ? Convert.ToInt32(e) : value is IConvertible c ? c.ToInt32(null) : 0;
+        return (bits & 1) != 0;
     }
 
     private bool EnsureActMap()
@@ -1122,7 +1133,7 @@ public sealed class JigsawNativeSession
             JigsawEditorAction.IsHost(LocalPlayerId) && !Map.ActivePlayers.All(entryReadyPlayers.Contains) ||
             Native.CurrentRoom is null or MapRoom)
             return JigsawResult.Reject(JigsawFailure.StaleEntry);
-        var declared = Map.Nodes.Single(node => node.Id == pending.NodeId).Room;
+        var declared = Map.EffectiveRoom(pending.NodeId);
         if (!Map.ConfirmEnter(pending.Id).Success)
         {
             ReportLocalEntryFailure();
@@ -1408,7 +1419,7 @@ public sealed class JigsawNativeSession
                     if (ready)
                     {
                         entryDecision?.TrySetResult(true);
-                        Map.RecordResolvedRoom(node, ActualRoom(room, destination.Room));
+                        Map.RecordResolvedRoom(node, ActualRoom(room, Map.EffectiveRoom(node)));
                         HideMap();
                     }
                 }
@@ -1734,7 +1745,7 @@ public sealed class JigsawNativeSession
                 return;
             }
             entryDecision?.TrySetResult(true);
-            var declared = Map.Nodes.Single(node => node.Id == pending.NodeId).Room;
+            var declared = Map.EffectiveRoom(pending.NodeId);
             Map.RecordResolvedRoom(pending.NodeId, ActualRoom(Native.CurrentRoom, declared));
             RetainRoomCheckpoint();
             entryCheckpoint = null;
