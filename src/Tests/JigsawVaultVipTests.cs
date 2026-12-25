@@ -102,7 +102,8 @@ internal static class JigsawVaultVipTests
         var samples = new[] { new[] { zone }, new[] { adjacent }, combat.Take(4).ToArray(), new[] { 0 }, new[] { combat[0], combat[0] } };
         foreach (var values in samples)
         {
-            try { JigsawRun.Restore(run.CreateSave() with { VipTreasureNodes = values }); throw new Exception("Invalid VIP save was accepted."); }
+            try
+            { JigsawRun.Restore(run.CreateSave() with { VipTreasureNodes = values }); throw new Exception("Invalid VIP save was accepted."); }
             catch (ArgumentException) { }
         }
         return Task.CompletedTask;
@@ -111,7 +112,8 @@ internal static class JigsawVaultVipTests
     private static Task NativeWorkshop()
     {
         var path = Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL");
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
+            return Task.CompletedTask;
         var assembly = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(MegaCrit.Sts2.Core.Runs.RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         var act = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
         var native = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.JigsawVaultZoneNative", true)!;
