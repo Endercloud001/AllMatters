@@ -28,6 +28,7 @@ internal static class JigsawNativeProgressTests
     [
         (JigsawRewardMapLifecycleTests.Name, JigsawRewardMapLifecycleTests.Run),
         ("Jigsaw native projection repairs legacy saved Boss grid before map observers", LegacyBossProjection),
+        ("Jigsaw native projection preserves Shame cross map boss points on map change", ShameCrossMapPreservation),
         ("Jigsaw native projection preserves special Boss points outside the normal grid", BossProjection),
         ("Jigsaw native progress shop revisits preserve history without advancing native consumers", ShopProgress),
         ("Jigsaw native progress Lantern Key retains native unknown and next event hooks", LanternContext),
@@ -57,6 +58,92 @@ internal static class JigsawNativeProgressTests
             Check(native.Map.BossMapPoint.coord == oldBoss.coord &&
                 native.Map.GetAllMapPoints().All(point => point.PointType != MegaCrit.Sts2.Core.Map.MapPointType.Boss),
                 "Loading an existing serialized Boss grid migrates the point before native map controls are notified.");
+        }
+        finally { manager.CleanUp(false); }
+    }
+
+    private sealed class ConnectedCrossMap : MegaCrit.Sts2.Core.Map.ActMap
+    {
+        protected override MegaCrit.Sts2.Core.Map.MapPoint?[,] Grid { get; } = new MegaCrit.Sts2.Core.Map.MapPoint?[9, 16];
+        public override MegaCrit.Sts2.Core.Map.MapPoint StartingMapPoint { get; } = new(4, 0);
+        public override MegaCrit.Sts2.Core.Map.MapPoint BossMapPoint { get; } = new(3, 14) { PointType = MegaCrit.Sts2.Core.Map.MapPointType.Boss };
+        public override MegaCrit.Sts2.Core.Map.MapPoint SecondBossMapPoint { get; } = new(3, 15) { PointType = MegaCrit.Sts2.Core.Map.MapPointType.Boss };
+
+        internal ConnectedCrossMap()
+        {
+            var entry = new MegaCrit.Sts2.Core.Map.MapPoint(4, 13) { PointType = MegaCrit.Sts2.Core.Map.MapPointType.RestSite };
+            var extraFirst = new MegaCrit.Sts2.Core.Map.MapPoint(5, 14) { PointType = MegaCrit.Sts2.Core.Map.MapPointType.Boss };
+            var extraSecond = new MegaCrit.Sts2.Core.Map.MapPoint(5, 15) { PointType = MegaCrit.Sts2.Core.Map.MapPointType.Boss };
+            Grid[4, 13] = entry;
+            Grid[5, 14] = extraFirst;
+            Grid[5, 15] = extraSecond;
+            StartingMapPoint.AddChildPoint(entry);
+            entry.AddChildPoint(BossMapPoint);
+            entry.AddChildPoint(extraFirst);
+            BossMapPoint.AddChildPoint(SecondBossMapPoint);
+            BossMapPoint.AddChildPoint(extraSecond);
+            extraFirst.AddChildPoint(SecondBossMapPoint);
+            extraFirst.AddChildPoint(extraSecond);
+        }
+    }
+
+    private static void AssertMapPointDictionaryInvariant(MegaCrit.Sts2.Core.Map.ActMap map, string context)
+    {
+        var coords = new HashSet<MegaCrit.Sts2.Core.Map.MapCoord>
+        {
+            map.StartingMapPoint.coord,
+            map.BossMapPoint.coord
+        };
+        if (map.SecondBossMapPoint != null)
+            coords.Add(map.SecondBossMapPoint.coord);
+        foreach (var point in map.GetAllMapPoints())
+            coords.Add(point.coord);
+
+        IEnumerable<MegaCrit.Sts2.Core.Map.MapPoint> all = map.GetAllMapPoints()
+            .Append(map.StartingMapPoint)
+            .Append(map.BossMapPoint);
+        if (map.SecondBossMapPoint != null)
+            all = all.Append(map.SecondBossMapPoint);
+
+        foreach (var point in all)
+            foreach (var child in point.Children)
+                Check(coords.Contains(child.coord),
+                    $"{context}: Map point child with coord {child.coord} is not in the map point dictionary!");
+    }
+
+    private static async Task ShameCrossMapPreservation()
+    {
+        var native = Native();
+        var manager = RunManager.Instance;
+        manager.SetUpTest(native, new NetSingleplayerGameService());
+        try
+        {
+            manager.GenerateRooms();
+            await manager.GenerateMap();
+            JigsawCheckpoint.Capture(native, Ready(JigsawRoom.Combat));
+            JigsawNativeSession.Restore(native);
+
+            // Simulate entering Act 3 (TheShame) while previous act's Jigsaw session.Map is still non-null.
+            var cross = new ConnectedCrossMap();
+            native.Map = cross;
+            manager.InvokeMapChanged(true);
+            Check(ReferenceEquals(native.Map, cross),
+                "Act transition must not wrap a connected native cross map as a legacy Jigsaw projection.");
+            AssertMapPointDictionaryInvariant(native.Map, "After Act 3 InvokeMapChanged");
+
+            // Simulate Save & Continue of the serialized ShameActMap before any room projection.
+            var saved = new MegaCrit.Sts2.Core.Map.SavedActMap(
+                MegaCrit.Sts2.Core.Saves.Runs.SerializableActMap.FromActMap(cross));
+            native.Map = saved;
+            manager.InvokeMapChanged(true);
+            Check(native.Map.BossMapPoint.coord == new MegaCrit.Sts2.Core.Map.MapCoord(3, 14) &&
+                native.Map.SecondBossMapPoint?.coord == new MegaCrit.Sts2.Core.Map.MapCoord(3, 15),
+                "Save/Continue must keep Shame cross BossMapPoint and SecondBossMapPoint intact.");
+            AssertMapPointDictionaryInvariant(native.Map, "After Save/Continue InvokeMapChanged");
+
+            // Simulate entering a room with parallel=true, then a subsequent map-changed notification.
+            var projected = JigsawEntryProjection.Append(cross, 1, JigsawRoom.Combat, parallel: true);
+            AssertMapPointDictionaryInvariant(projected.Map, "After parallel Append");
         }
         finally { manager.CleanUp(false); }
     }

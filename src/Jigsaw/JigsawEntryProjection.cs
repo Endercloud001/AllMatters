@@ -1,6 +1,7 @@
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Saves.Runs;
 
 namespace AllMatters.Jigsaw;
 
@@ -15,9 +16,9 @@ internal sealed class JigsawEntryProjection : ActMap
 
     private JigsawEntryProjection(ActMap original, int row, MapPoint point, JigsawRoom room, bool parallel = false)
     {
-        StartingMapPoint = original.StartingMapPoint;
-        BossMapPoint = room == JigsawRoom.Boss ? point : original.BossMapPoint;
-        SecondBossMapPoint = room == JigsawRoom.SecondBoss ? point : original.SecondBossMapPoint;
+        var start = original.StartingMapPoint;
+        var boss = room == JigsawRoom.Boss ? point : original.BossMapPoint;
+        var secondBoss = room == JigsawRoom.SecondBoss ? point : original.SecondBossMapPoint;
         grid = new MapPoint?[Math.Max(original.GetColumnCount(), 1), Math.Max(original.GetRowCount(), row + 1)];
         // ShameEncounterOrderPatch only replaces an encounter when Slot sees
         // an extra grid boss. Parallel choices live exclusively in our pool.
@@ -26,12 +27,58 @@ internal sealed class JigsawEntryProjection : ActMap
                 grid[old.coord.col, old.coord.row] = old;
         // Native map UI treats every grid entry as a normal point; bosses have dedicated controls.
         grid[point.coord.col, point.coord.row] = point.PointType == MapPointType.Boss ? null : point;
-        startMapPoints.UnionWith(original.startMapPoints);
+
+        var present = new Dictionary<MapCoord, MapPoint>
+        {
+            [start.coord] = start,
+            [boss.coord] = boss
+        };
+        if (secondBoss != null)
+            present[secondBoss.coord] = secondBoss;
+        for (int col = 0; col < grid.GetLength(0); col++)
+            for (int r = 0; r < grid.GetLength(1); r++)
+                if (grid[col, r] is { } cell)
+                    present[cell.coord] = cell;
+
+        StartingMapPoint = PruneDanglingChildren(start, present);
+        BossMapPoint = PruneDanglingChildren(boss, present);
+        SecondBossMapPoint = secondBoss == null ? null : PruneDanglingChildren(secondBoss, present);
+        for (int col = 0; col < grid.GetLength(0); col++)
+            for (int r = 0; r < grid.GetLength(1); r++)
+                if (grid[col, r] is { } cell)
+                    grid[col, r] = PruneDanglingChildren(cell, present);
+        startMapPoints.UnionWith(original.startMapPoints.Where(p => present.ContainsKey(p.coord)));
+    }
+
+    private static MapPoint PruneDanglingChildren(MapPoint point, Dictionary<MapCoord, MapPoint> present)
+    {
+        if (point.Children.All(child => present.ContainsKey(child.coord)))
+            return point;
+        var copy = MapPoint.FromSerializable(SerializableMapPoint.FromMapPoint(point));
+        foreach (var child in point.Children)
+            if (present.TryGetValue(child.coord, out var target))
+                copy.AddChildPoint(target);
+        return copy;
     }
 
     internal static ActMap RepairLegacyBossPoints(ActMap original)
     {
-        var bosses = original.GetAllMapPoints().Where(point => point.PointType == MapPointType.Boss)
+        // Only repair disconnected legacy Jigsaw projections placed at col == 0;
+        // native cross/pair maps (such as TheShame's ShameActMap) legitimately
+        // keep connected Boss points in the grid alongside BossMapPoint.
+        var referenced = new HashSet<MapCoord>();
+        foreach (var point in original.GetAllMapPoints().Append(original.StartingMapPoint).Append(original.BossMapPoint))
+            foreach (var child in point.Children)
+                referenced.Add(child.coord);
+        if (original.SecondBossMapPoint is { } second)
+            foreach (var child in second.Children)
+                referenced.Add(child.coord);
+
+        var bosses = original.GetAllMapPoints()
+            .Where(point => point.PointType == MapPointType.Boss &&
+                point.coord.col == 0 &&
+                point.Children.Count == 0 &&
+                !referenced.Contains(point.coord))
             .OrderBy(point => point.coord.row).ToArray();
         ActMap repaired = original;
         for (int index = 0; index < bosses.Length; index++)

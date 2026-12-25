@@ -39,3 +39,11 @@
   - `Test.ps1 -Branch public-beta -Filter 'paper'`：**9/9 PASS**（覆盖 `#129` 耻辱纸艺 5 项 + `#122` 墓园纸艺回归 4 项）
   - `Test.ps1 -Branch public-beta -Filter 'Jigsaw hunting'`：**105/105 PASS**（覆盖 `#141`、`#142` 及全量既有追猎回归）
 - **待人工实机验收项（T06/T07/T08/T12/T13/T14）**：真实 Godot PCK 贴图与齿轮/工业区边界/悬停手感、电视 CRT 旋钮与纸艺切换画面坐标对齐、双端联机投票同步与秩序之轮实机演出跳过对照、无名监工左侧石膏像实机遮挡检查，以及非拼图局与非耻辱幕对照。反馈请附工单号、种子、游戏版本、复现步骤与实测差异。
+
+## 修复后验证项（2026-12-26）
+
+- **问题**：拼图模式从第二幕进入第三幕（`SHAME_ACT`）时，`JigsawRepairLegacyNativeMap` 在 `RunManager.InvokeMapChanged` 阶段误将 `ShameActMap` 网格中合法存在的并列/四格 Boss 点当成旧版投影点改写，导致原 `BossMapPoint` `(3, 14)` 丢失、`NMapScreen.SetMap` 抛出 `Map point child with coord MapCoord (3, 14) is not in the map point dictionary!`，中断切幕过渡并永久黑屏（ESC 无法退出）。
+- **验证步骤**：
+  1. 用本轮重新生成的 `public-beta` 三文件白名单包替换 `mods/AllMatters/`，启动游戏并继续或新开拼图局，在第二幕 Boss 战胜利后点击进入第三幕（`SHAME_ACT`，高进阶四格或低进阶电视双首战均可）。
+  2. 预期：正常淡入第三幕并打开拼图编辑界面，不再黑屏卡死，ESC 菜单正常响应。
+  3. 在第三幕编辑阶段与进入首个房间后各保存并退出、再点击“继续游戏”读档一次，预期均能正常恢复且不抛 `NMapScreen.SetMap` 异常。
