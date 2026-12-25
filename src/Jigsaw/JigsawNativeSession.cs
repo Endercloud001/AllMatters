@@ -135,6 +135,7 @@ public sealed class JigsawNativeSession
     {
         JigsawCompatibility.RequireSupportedNewRun(native);
         JigsawThingsCrossroads.PrepareForJigsaw(native, null);
+        JigsawJourneyRailwayNative.EnsureInstalled();
         if (native.Players.Count != 1)
         {
             var net = RunManager.Instance.NetService;
@@ -346,6 +347,7 @@ public sealed class JigsawNativeSession
             throw new InvalidDataException("拼图检查点不完整，不能恢复为空地图。");
         JigsawCompatibility.RequireSupportedCheckpoint(native);
         JigsawThingsCrossroads.PrepareForJigsaw(native, checkpoint);
+        JigsawJourneyRailwayNative.EnsureInstalled();
         data.Map = JigsawHuntingMigration.FromLegacy(data.Map);
         var originals = native.Players.Select(p => p.NetId).ToArray();
         var mapData = data.Map.OriginalPlayers == null ? data.Map with { OriginalPlayers = originals } : data.Map;
