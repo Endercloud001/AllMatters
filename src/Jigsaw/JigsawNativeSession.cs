@@ -281,10 +281,13 @@ public sealed class JigsawNativeSession
         int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
         var order = JigsawShameBosses.Order(Native);
+        int firstCount = JigsawShameBosses.FirstCount(order);
+        var entries = order.Select(e => e.Id.Entry).ToArray();
         SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
-            index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
+            order.Length == 4 || index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
             isShameAct: JigsawShameMachines.IsShameAct(Native.Acts.ElementAtOrDefault(index)?.GetType()),
-            firstEncounters: order.Length == 0 ? null : order.Select(e => e.Id.Entry).ToArray()), order);
+            firstEncounters: entries.Length == 0 ? null : entries[..firstCount],
+            secondEncounters: entries.Length == firstCount ? null : entries[firstCount..]), order);
         actMasksPending = true;
         return true;
     }

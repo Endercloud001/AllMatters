@@ -72,9 +72,9 @@ public sealed partial class JigsawRun
     {
         return CreateForAct(null, seed, budget, doubleBoss, players, originalPlayers);
     }
-    internal static JigsawRun CreateForAct(JigsawSettlement? settlement, int seed, int budget, bool doubleBoss, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null)
+    internal static JigsawRun CreateForAct(JigsawSettlement? settlement, int seed, int budget, bool doubleBoss, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null, IReadOnlyList<string>? secondEncounters = null)
     {
-        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss, settlement != null, isShameAct, firstEncounters), budget, players, originalPlayers)
+        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss, settlement != null, isShameAct, firstEncounters, secondEncounters), budget, players, originalPlayers)
         {
             Settlement = settlement,
             IsShameAct = isShameAct
@@ -534,6 +534,8 @@ public sealed partial class JigsawRun
     {
         if (Phase != JigsawPhase.Exploring)
             return JigsawResult.Reject("Act transition only allowed during exploration.");
+        if (Bosses.Cross && !Bosses.Second.Overlaps(completed))
+            return JigsawResult.Reject("必须先完成次战。");
         Steps = 0;
         FirstProgress = 0;
         visited.Clear();

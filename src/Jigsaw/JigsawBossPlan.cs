@@ -7,6 +7,7 @@ internal sealed class JigsawBossPlan
     internal IReadOnlySet<int> Second { get; }
     internal IReadOnlyDictionary<int, string> Encounters { get; }
     internal bool Parallel => First.Count > 1;
+    internal bool Cross => Parallel && Second.Count != 0;
     internal bool ReturnsToMap(int node) => First.Contains(node) && Second.Count != 0;
     internal bool IsFinal(int node) => (Second.Count == 0 ? First : Second).Contains(node);
 

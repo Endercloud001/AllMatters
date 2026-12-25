@@ -177,7 +177,7 @@ internal static class JigsawShameLowAscensionBossTests
         internal PairMap() => Grid[1, 2] = new(1, 2) { PointType = MapPointType.Boss };
     }
 
-    private static Task Native(string path)
+    internal static Task Native(string path, bool high = false)
     {
         var assembly = AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         var added = new List<Type>();
@@ -204,12 +204,19 @@ internal static class JigsawShameLowAscensionBossTests
                 var state = ModelDb.GetById<ModifierModel>(ModelDb.GetId(region)).ToMutable();
                 region.GetProperty("TvBossRun")!.SetValue(state, mode != "paper");
                 region.GetProperty("TvFixed")!.SetValue(state, mode == "tvboss");
-                var native = RunState.CreateForTest(acts: [act], modifiers: [state], ascensionLevel: mode == "tv" ? 0 : 9, seed: "SHAME126");
+                var native = RunState.CreateForTest(acts: [act], modifiers: [state], ascensionLevel: high ? 10 : mode == "tv" ? 0 : 9, seed: "SHAME126");
                 native.Act.SetBossEncounter(bosses[0]);
+                if (high)
+                    native.Act.SetSecondBossEncounter(bosses[1]);
                 var manager = RunManager.Instance;
                 manager.SetUpTest(native, new NetSingleplayerGameService());
                 try
                 {
+                    if (high)
+                    {
+                        JigsawShameHighAscensionBossTests.Native(native, mode != "paper", bosses, prefix);
+                        continue;
+                    }
                     var order = JigsawShameBosses.Order(native);
                     Check(mode == "paper" ? order.SequenceEqual([bosses[0]]) : order.Length == 2 && order.Contains(bosses[^1]),
                         "The real synchronized mode determines the encounter pool.");
