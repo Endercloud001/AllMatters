@@ -1122,7 +1122,7 @@ public sealed class JigsawNativeSession
             JigsawEditorAction.IsHost(LocalPlayerId) && !Map.ActivePlayers.All(entryReadyPlayers.Contains) ||
             Native.CurrentRoom is null or MapRoom)
             return JigsawResult.Reject(JigsawFailure.StaleEntry);
-        var declared = Map.Nodes.Single(node => node.Id == pending.NodeId).Room;
+        var declared = Map.EffectiveRoom(pending.NodeId);
         if (!Map.ConfirmEnter(pending.Id).Success)
         {
             ReportLocalEntryFailure();
@@ -1408,7 +1408,7 @@ public sealed class JigsawNativeSession
                     if (ready)
                     {
                         entryDecision?.TrySetResult(true);
-                        Map.RecordResolvedRoom(node, ActualRoom(room, destination.Room));
+                        Map.RecordResolvedRoom(node, ActualRoom(room, Map.EffectiveRoom(node)));
                         HideMap();
                     }
                 }
@@ -1734,7 +1734,7 @@ public sealed class JigsawNativeSession
                 return;
             }
             entryDecision?.TrySetResult(true);
-            var declared = Map.Nodes.Single(node => node.Id == pending.NodeId).Room;
+            var declared = Map.EffectiveRoom(pending.NodeId);
             Map.RecordResolvedRoom(pending.NodeId, ActualRoom(Native.CurrentRoom, declared));
             RetainRoomCheckpoint();
             entryCheckpoint = null;

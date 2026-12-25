@@ -1257,6 +1257,7 @@ public partial class JigsawScreen : Control
     }
     private void DrawNode(JigsawCanvas target, JigsawNode n, Vector2 at, bool preview)
     {
+        var effectiveRoom = map.Phase == JigsawPhase.Exploring ? map.EffectiveRoom(n.Id) : n.Room;
         float size = Cell * (n.Radius * 2 + 1);
         var rect = new Rect2(at - new Vector2(size, size) / 2, new(size, size));
         bool available = (map.CurrentNode != null && map.RoomCompletedPlayers.Contains(player) ? map.VotingDestinations : map.AvailableDestinations).Contains(n.Id);
@@ -1264,9 +1265,9 @@ public partial class JigsawScreen : Control
         rect = new Rect2(rect.GetCenter() - rect.Size * pulse / 2, rect.Size * pulse);
 
 
-        if (n.Room is JigsawRoom.Boss or JigsawRoom.SecondBoss)
+        if (effectiveRoom is JigsawRoom.Boss or JigsawRoom.SecondBoss)
         {
-            if (!bossVisuals.TryGetValue(n.Id, out var visual) && art.Boss(n.Room) is { } created)
+            if (!bossVisuals.TryGetValue(n.Id, out var visual) && art.Boss(effectiveRoom) is { } created)
             { bossVisuals[n.Id] = visual = created; visual.Name = $"JigsawBoss{n.Id}"; target.AddChild(visual); }
             if (visual != null)
             {
@@ -1275,7 +1276,7 @@ public partial class JigsawScreen : Control
                 visual.Modulate = new Color(tint.R, tint.G, tint.B, preview ? .55f : 1);
             }
             else
-                target.DrawTextureRect(art.Icon(n.Room), rect, false, new Color("433427"));
+                target.DrawTextureRect(art.Icon(effectiveRoom), rect, false, new Color("433427"));
         }
         else
         {
@@ -1287,11 +1288,12 @@ public partial class JigsawScreen : Control
                 target.AddChild(icon);
             }
             icon.Show();
-            icon.Texture = art.Icon(n.Room, map.Visited.Contains(n.Id) ? map.ResolvedRoom(n.Id) : map.VaultPreviewRoom(n.Id));
+            icon.Texture = art.Icon(effectiveRoom, map.Visited.Contains(n.Id) ? map.ResolvedRoom(n.Id) : map.VaultPreviewRoom(n.Id));
             icon.Position = at;
             icon.BaseScale = size / Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight());
             icon.Available = available;
-            icon.Modulate = new Color(1, 1, 1, preview || map.Holdings.Values.Any(h => h.PieceId == n.PieceId) ? .55f : 1);
+            icon.Modulate = map.IsVipTreasure(n.Id) ? new Color(.784f, .220f, .247f, preview ? .55f : 1) :
+                new Color(1, 1, 1, preview || map.Holdings.Values.Any(h => h.PieceId == n.PieceId) ? .55f : 1);
             var ring = icon.GetChild<Sprite2D>(0);
             ring.Visible = !preview && map.Visited.Contains(n.Id) && n.Room is not (JigsawRoom.Shop or JigsawRoom.Ancient);
             ring.Scale = Vector2.One * (Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight()) * 1.4f / Math.Max(ring.Texture.GetWidth(), ring.Texture.GetHeight()));
