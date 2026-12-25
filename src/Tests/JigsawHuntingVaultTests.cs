@@ -76,9 +76,11 @@ internal static class JigsawHuntingVaultTests
         if (assembly == null)
             return Task.CompletedTask;
         using var models = Inject(assembly, "TreasureVault.Events.ForgeryGallery", "TreasureVault.Events.VaultStoreroom");
-        var forgery = ModelDb.GetById<EventModel>(ModelDb.GetId(assembly.GetType("TreasureVault.Events.ForgeryGallery", true)!));
-        var storeroom = ModelDb.GetById<EventModel>(ModelDb.GetId(assembly.GetType("TreasureVault.Events.VaultStoreroom", true)!));
+        var forgeryCanonical = ModelDb.GetById<EventModel>(ModelDb.GetId(assembly.GetType("TreasureVault.Events.ForgeryGallery", true)!));
+        var storeroomCanonical = ModelDb.GetById<EventModel>(ModelDb.GetId(assembly.GetType("TreasureVault.Events.VaultStoreroom", true)!));
         var run = RunState.CreateForTest([Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1)], [ModelDb.Act<Hive>()], seed: "VAULT_EVENT_FLAGS");
+        var forgery = forgeryCanonical.ToMutable();
+        var storeroom = storeroomCanonical.ToMutable();
         var encounter = ModelDb.AllEncounters.First();
         var fakeForgery = new CombatRoom(encounter.ToMutable(), run) { ParentEventId = forgery.Id, ShouldResumeParentEventAfterCombat = false };
         var fakeStoreroom = new CombatRoom(encounter.ToMutable(), run) { ParentEventId = storeroom.Id, ShouldResumeParentEventAfterCombat = true };
