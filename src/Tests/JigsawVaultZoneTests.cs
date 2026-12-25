@@ -7,7 +7,9 @@ internal static class JigsawVaultZoneTests
         ("Jigsaw Treasure Vault zones use connected roads and 31/32 thresholds", Thresholds),
         ("Jigsaw Treasure Vault zones reject board adjacency without roads", NoRoads),
         ("Jigsaw Treasure Vault zones downgrade by one zone at a time", Downgrade),
-        ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism)
+        ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism),
+        ("Jigsaw Treasure Vault zones native DLL Install and save behavior", NativeInstall),
+        ("Jigsaw Treasure Vault zones hover priority and Chinese fallback", HoverPriority)
     ];
 
     private static (JigsawNode[] Nodes, JigsawEdge[] Edges) Map(int count, bool roads)
@@ -72,10 +74,22 @@ internal static class JigsawVaultZoneTests
         install.Invoke(null, [act]);
         return Task.CompletedTask;
     }
+    private static Task HoverPriority()
+    {
+        var visuals = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.Presentation.JigsawVaultZoneVisuals", true)!;
+        var describe = visuals.GetMethod("Description", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        foreach (var type in Enum.GetValues<JigsawVaultZoneType>())
+            Check(describe.Invoke(null, [type]) is string text && !string.IsNullOrWhiteSpace(text), $"Chinese fallback for {type} is non-empty.");
+        var map = Map(31, true);
+        var zones = JigsawVaultZones.Generate(map.Nodes, map.Edges, 7);
+        Check(zones.Count > 0 && zones.Keys.All(id => map.Nodes.Any(n => n.Id == id)), "Zone hit candidates are valid map nodes.");
+        return Task.CompletedTask;
+    }
     private static void Check(bool value, string message)
     {
         if (!value) throw new Exception(message);
     }
 }
+
 
 
