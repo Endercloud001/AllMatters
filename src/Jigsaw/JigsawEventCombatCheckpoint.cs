@@ -214,7 +214,7 @@ internal static class JigsawRestoreGraveyardRewardParent
             JigsawNativeSession.Current is not { Map.CurrentRoomHunted: true } session ||
             session.Native.CurrentRoom is not EventRoom parent ||
             combat.ParentEventId != parent.CanonicalEvent.Id ||
-            !JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat))
+            !(JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) || JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat)))
             return;
         foreach (var model in __instance.EventSynchronizer.Events)
             if (!model.IsFinished)
@@ -239,5 +239,4 @@ internal static class JigsawCaptureEmbeddedCombat
     internal static Task NativeEnter(RunManager instance, AbstractRoom room, bool fadeToBlack) =>
         throw new NotSupportedException("Harmony must bind the native embedded-room entry.");
 }
-
 

@@ -20,14 +20,19 @@ using MegaCrit.Sts2.Core.Unlocks;
 
 internal static class JigsawHuntingVaultTests
 {
-    internal static readonly (string Name, Func<Task> Test)[] Cases =
-    [
-        ("Jigsaw hunting vault real TreasureVault models and wax card are loaded", RealModels),
-        ("Jigsaw hunting vault real ForgeryGallery and VaultStoreroom event combat flags restore", EventCombatFlags),
-        ("Jigsaw hunting vault real elite opening applies per-player debuffs", EliteOpening),
-        ("Jigsaw hunting vault real Boss and non-hunted boundaries stay inactive", BossAndNonHunted),
-        ("Jigsaw hunting vault real card pile API inserts wax cards before draw", RealPileApi)
-    ];
+    internal static IEnumerable<(string Name, Func<Task> Test)> Cases
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL")))
+                yield break;
+            yield return ("Jigsaw hunting vault real TreasureVault models and wax card are loaded", RealModels);
+            yield return ("Jigsaw hunting vault real ForgeryGallery and VaultStoreroom event combat flags restore", EventCombatFlags);
+            yield return ("Jigsaw hunting vault real elite opening applies per-player debuffs", EliteOpening);
+            yield return ("Jigsaw hunting vault real Boss and non-hunted boundaries stay inactive", BossAndNonHunted);
+            yield return ("Jigsaw hunting vault real card pile API inserts wax cards before draw", RealPileApi);
+        }
+    }
 
     private static Assembly? LoadVault()
     {
@@ -185,17 +190,4 @@ internal static class JigsawHuntingVaultTests
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
 

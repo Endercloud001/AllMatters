@@ -1,3 +1,4 @@
+using MegaCrit.Sts2.Core.Events;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using HarmonyLib;
@@ -28,6 +29,15 @@ internal static class JigsawHuntingVaultOpening
 
     internal static bool IsVaultEvent(EventModel model) =>
         (model.GetType().FullName ?? "") is "TreasureVault.Events.ForgeryGallery" or "TreasureVault.Events.VaultStoreroom";
+
+    internal static void RestoreEventPhase(EventModel model, bool victory)
+    {
+        string page = (model.GetType().FullName ?? "").EndsWith("ForgeryGallery", StringComparison.Ordinal) ? "FORGERY_GALLERY.pages.FAKE" : "VAULT_STOREROOM.pages.AMBUSH";
+        if (victory)
+            AllMatters.Events.NativeEventActions.Finish(model, page + ".description");
+        else
+            AllMatters.Events.NativeEventActions.State(model, page + ".description", [new EventOption(model, null, page + ".options.FIGHT")]);
+    }
 
     internal static EventModel? ResolveEvent(string parentId, bool resumes)
     {
@@ -88,7 +98,7 @@ internal static class JigsawHuntingVaultOpening
                 var card = CreateCard(combatState, cardType, player);
                 if (card == null)
                     return;
-                await CardPileCmd.Add(card, PileType.Draw, CardPilePosition.Bottom, null, skipVisuals: true);
+                await CardPileCmd.Add(card, PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
             }
             await CardPileCmd.Shuffle(context, player);
         }
@@ -106,6 +116,4 @@ internal static class JigsawHuntingVaultOpening
     private static Type? FindType(string fullName) => AppDomain.CurrentDomain.GetAssemblies()
         .Select(a => a.GetType(fullName, false)).FirstOrDefault(t => t != null);
 }
-
-
 
