@@ -9,7 +9,8 @@ internal static class JigsawVaultZoneTests
         ("Jigsaw Treasure Vault zones downgrade by one zone at a time", Downgrade),
         ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism),
         ("Jigsaw Treasure Vault zones native DLL Install and save behavior", NativeInstall),
-        ("Jigsaw Treasure Vault zones hover priority and Chinese fallback", HoverPriority)
+        ("Jigsaw Treasure Vault zones hover priority and Chinese fallback", HoverPriority),
+        ("Jigsaw Treasure Vault zones save validation rejects malformed assignments", SaveValidation)
     ];
 
     private static (JigsawNode[] Nodes, JigsawEdge[] Edges) Map(int count, bool roads)
@@ -53,14 +54,14 @@ internal static class JigsawVaultZoneTests
 
     private static Task BranchesAndDeterminism()
     {
-        var nodes = Enumerable.Range(0, 12).Select(id => new JigsawNode(id, 1, id == 0 ? JigsawRoom.Ancient : JigsawRoom.Combat, new(id, 0))).Append(new JigsawNode(99, 1, JigsawRoom.Boss, new(99, 0))).ToArray();
+        var nodes = Enumerable.Range(0, 14).Select(id => new JigsawNode(id, 1, id == 0 ? JigsawRoom.Ancient : JigsawRoom.Combat, new(id, 0))).Append(new JigsawNode(99, 1, JigsawRoom.Boss, new(99, 0))).ToArray();
         var edges = new List<JigsawEdge>();
         edges.AddRange(new[] { new JigsawEdge(0, 1), new JigsawEdge(1, 2), new JigsawEdge(2, 3), new JigsawEdge(3, 4), new JigsawEdge(4, 5), new JigsawEdge(5, 99) });
-        edges.AddRange(new[] { new JigsawEdge(2, 10), new JigsawEdge(10, 11) });
+        edges.AddRange(new[] { new JigsawEdge(2, 10), new JigsawEdge(10, 11), new JigsawEdge(3, 12), new JigsawEdge(12, 13) });
         var first = JigsawVaultZones.Generate(nodes, edges, 55);
         var second = JigsawVaultZones.Generate(nodes, edges, 55);
         Check(first.SequenceEqual(second), "The same seed produces the same assignment.");
-        Check(first.Keys.Any(id => id is 10 or 11), "A bypass branch is selected before the main route.");
+        Check(first.Keys.Any(id => id is 10 or 11) && first.Keys.Any(id => id is 12 or 13) && !first.Keys.Any(id => id is >= 1 and <= 5), "Two bypass branches are selected before the main route.");
         var types = Enumerable.Range(0, 20).SelectMany(seed => JigsawVaultZones.Generate(Map(32, true).Nodes, Map(32, true).Edges, (ulong)seed).Values).Distinct().Count();
         Check(types == 5, "Seed variation eventually selects all five exhibit types.");
         return Task.CompletedTask;
@@ -83,6 +84,15 @@ internal static class JigsawVaultZoneTests
         var map = Map(31, true);
         var zones = JigsawVaultZones.Generate(map.Nodes, map.Edges, 7);
         Check(zones.Count > 0 && zones.Keys.All(id => map.Nodes.Any(n => n.Id == id)), "Zone hit candidates are valid map nodes.");
+        return Task.CompletedTask;
+    }
+    private static Task SaveValidation()
+    {
+        var map = Map(31, true);
+        var valid = new Dictionary<int, JigsawVaultZoneType> { [1] = JigsawVaultZoneType.GildedGallery, [2] = JigsawVaultZoneType.GildedGallery, [3] = JigsawVaultZoneType.GildedGallery };
+        Check(JigsawVaultZones.Validate(map.Nodes, map.Edges, valid), "A connected three-node zone is valid.");
+        Check(!JigsawVaultZones.Validate(map.Nodes, map.Edges, new Dictionary<int, JigsawVaultZoneType> { [1] = JigsawVaultZoneType.GildedGallery, [3] = JigsawVaultZoneType.GildedGallery, [5] = JigsawVaultZoneType.GildedGallery }), "A disconnected zone is rejected.");
+        Check(!JigsawVaultZones.Validate(map.Nodes, map.Edges, new Dictionary<int, JigsawVaultZoneType> { [0] = JigsawVaultZoneType.GildedGallery, [1] = JigsawVaultZoneType.GildedGallery, [2] = JigsawVaultZoneType.GildedGallery }), "Ancient membership is rejected.");
         return Task.CompletedTask;
     }
     private static void Check(bool value, string message)

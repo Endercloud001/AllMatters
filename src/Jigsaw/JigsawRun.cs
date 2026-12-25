@@ -604,8 +604,6 @@ public sealed partial class JigsawRun
             run.Phase = save.Phase;
             if (run.AutomaticOperation != null && !JigsawAutomatic.Validate(run, new(save.Placements, save.ExternalEdges)).Success)
                 throw new ArgumentException("Finalized automatic checkpoint does not satisfy automatic requirements.", nameof(save));
-            if (save.VaultZones == null && run.Settlement == JigsawSettlement.Vault)
-                run.ConfigureVaultZones();
         }
         if (!JigsawVaultZones.Validate(run.Nodes, run.Edges, run.vaultZones))
             throw new ArgumentException("Saved Treasure Vault exhibit assignment is invalid.", nameof(save));

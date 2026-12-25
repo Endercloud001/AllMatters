@@ -88,8 +88,11 @@ internal static class JigsawVaultZoneNative
         return false;
     }
 
-    private static bool SkipVisuals(object __0) => !(__0 is MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen &&
-        JigsawNativeSession.TryGet(GetRunState(screen))?.Map?.Settlement == JigsawSettlement.Vault);
+    private static bool SkipVisuals(object __0)
+    {
+        if (__0 is not MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen || GetRunState(screen) is not { } run) return true;
+        return JigsawNativeSession.TryGet(run)?.Map?.Settlement != JigsawSettlement.Vault;
+    }
 
     private static RunState? GetRunState(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen)
     {
