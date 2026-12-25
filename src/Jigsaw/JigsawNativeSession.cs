@@ -246,8 +246,7 @@ public sealed class JigsawNativeSession
         Map = map;
         map.Settlement = JigsawSettlement.For(Native);
         map.Settlement?.Install(Native.Act.GetType());
-        if (map.Settlement == JigsawSettlement.Vault && map.VaultStaffPreviews.Count == 0)
-            map.InitializeVaultStaffPreviews(Native.Players.Any(JigsawVaultStaff.HasStaffTicket));
+        EnsureVaultPreviews();
         var party = JigsawGraveyardGates.Bind(Native) ?? (IJigsawSoulParty?)JigsawVaultGates.Bind(Native);
         if (party != null && map.SoulGates.Any(g => g.Kind != party.GateKind) ||
             party == null && map.SoulGates.Any(g => g.Kind == JigsawGateKind.VaultToll))
@@ -260,27 +259,16 @@ public sealed class JigsawNativeSession
     {
         if (Map?.Settlement != JigsawSettlement.Vault || Map.Phase is not (JigsawPhase.Ancient or JigsawPhase.Exploring))
             return;
-        bool staff = Native.Players.Any(JigsawVaultStaff.HasStaffTicket);
-        if (!Map.VipTreasureApplied && Native.Players.SelectMany(player => player.Relics).Any(HasVipTicket))
-            Map.ApplyVipTreasure(true);
+        var flags = JigsawVaultTickets.TeamFlags(Native.Players);
         int revealUntil = 0;
         foreach (var relic in Native.Players.SelectMany(player => player.Relics))
         {
-            if (relic.GetType().FullName != "TreasureVault.Core.VaultAdmissionTicket")
+            if (relic.GetType().FullName != JigsawVaultTickets.AdmissionTicket)
                 continue;
             if (relic.GetType().GetProperty("VaultRevealUntilFloor")?.GetValue(relic) is int value)
                 revealUntil = Math.Max(revealUntil, value);
         }
-        Map.EnsureVaultPreviews(staff, revealUntil);
-    }
-
-    private static bool HasVipTicket(object relic)
-    {
-        if (relic.GetType().FullName != "TreasureVault.Core.VaultAdmissionTicket")
-            return false;
-        var value = relic.GetType().GetProperty("VaultTicketFlags")?.GetValue(relic);
-        int bits = value is Enum e ? Convert.ToInt32(e) : value is IConvertible c ? c.ToInt32(null) : 0;
-        return (bits & 1) != 0;
+        Map.SyncVaultTickets(flags, revealUntil);
     }
 
     private bool EnsureActMap()
@@ -1672,8 +1660,8 @@ public sealed class JigsawNativeSession
         {
             nativeShops[(nodeId, inventory.Player.NetId)] = inventory;
             var captured = JigsawNativeShopPersistence.Capture(inventory);
-            if (Map.Settlement == JigsawSettlement.Vault && JigsawVaultStaff.HasStaffTicket(inventory.Player) && captured.NativeStock is { } stock)
-                captured = captured with { NativeStock = JigsawVaultStaff.RestrictStaffStock(stock) };
+            if (Map.Settlement == JigsawSettlement.Vault && captured.NativeStock is { } stock)
+                captured = captured with { NativeStock = JigsawVaultStaff.FilterStock(stock, JigsawVaultTickets.ReadFlags(inventory.Player)) };
             Map.RecordShopInventory(nodeId, inventory.Player.NetId, captured);
         }
         Map.CommitShopTransaction();

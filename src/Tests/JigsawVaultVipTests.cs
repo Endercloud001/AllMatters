@@ -72,14 +72,16 @@ internal static class JigsawVaultVipTests
         return Task.CompletedTask;
     }
 
-    private static JigsawRun RealRun(bool forValidation = false)
+    internal static JigsawRun RealRun(bool forValidation = false, bool fullLayout = false)
     {
         for (int seed = 1; seed <= 64; seed++)
         {
             var run = JigsawRun.CreateForAct(JigsawSettlement.Vault, seed, 15, false);
             run.SoulParty = new VaultParty();
             Check(run.ChooseEnd(1, EndChoice.Automatic).Success, "Automatic choice accepted.");
-            Check(run.FinishAutomatic(run.AutomaticOperation!, JigsawAutomatic.Solve(run, 0)).Success, "Automatic vault map accepted.");
+            Check(run.FinishAutomatic(run.AutomaticOperation!, JigsawAutomatic.Solve(run, fullLayout ? 10000 : 0)).Success, "Automatic vault map accepted.");
+            if (fullLayout && run.Placements.Count != 14)
+                continue;
             var nodes = run.Nodes;
             var edges = run.Edges;
             var treasures = nodes.Where(n => n.Room == JigsawRoom.Treasure).Select(n => n.Id).ToArray();

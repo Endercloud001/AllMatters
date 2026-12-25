@@ -505,7 +505,7 @@ internal static class JigsawVaultGateTests
         }
     }
 
-    private static IDisposable InjectModels(System.Reflection.Assembly assembly, params string[] names)
+    internal static IDisposable InjectModels(System.Reflection.Assembly assembly, params string[] names)
     {
         var injected = new List<Type>();
         foreach (string name in names)
