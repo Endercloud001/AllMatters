@@ -1174,7 +1174,7 @@ public partial class JigsawScreen : Control
             return;
         if (Hit(mouse) is { } node)
         {
-            if (!map.Visited.Contains(node.Id) && node.Room == JigsawRoom.Unknown && map.VaultPreviewRoom(node.Id) is { } preview && preview != JigsawRoom.Unknown)
+            if (!map.Visited.Contains(node.Id) && node.Room == JigsawRoom.Unknown && map.StaffPreviews.TryGetValue(node.Id, out var preview))
                 DrawPreviewHover(target, mouse, preview);
             return;
         }

@@ -126,7 +126,11 @@ internal static class JigsawVaultZoneNative
         var node = map.PendingEntry?.NodeId ?? map.CurrentNode;
         if (node is not int id)
             return false;
-        var room = map.VaultPreviewRoom(id);
+        if (!map.StaffPreviews.TryGetValue(id, out var room))
+        {
+            __result = null;
+            return false;
+        }
         if (room == JigsawRoom.Unknown)
         {
             __result = MegaCrit.Sts2.Core.Rooms.RoomType.Event;

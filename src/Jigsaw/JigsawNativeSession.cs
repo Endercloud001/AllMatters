@@ -357,6 +357,7 @@ public sealed class JigsawNativeSession
     {
         if (Map == null || act != Native.CurrentActIndex)
             return;
+        EnsureVaultPreviews();
         if (screen == null || !GodotObject.IsInstanceValid(screen))
         {
             if (TestMode.IsOn || NRun.Instance == null)
