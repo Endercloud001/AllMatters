@@ -122,6 +122,9 @@ internal static class JigsawPresentationTests
   var secondBoss=new TextureRect {Position=new(34,0),Size=new(46,48),MouseFilter=Control.MouseFilterEnum.Ignore};boss.AddChild(secondBoss);
   var floor=new Label {Text="11"};floor.AddThemeFontOverride("font",new SystemFont {FontNames=["Arial"]});floor.AddThemeFontSizeOverride("font_size",32);floor.AddThemeConstantOverride("outline_size",3);bar.AddChild(floor);
   var potions=new Control {Position=new(180,8),Size=new(128,48)};bar.AddChild(potions);
+  var shameBadge=new Control {Name="ShameHorseBadge",Position=new(560,0),Size=new(56,80)};bar.AddChild(shameBadge);
+  var hiddenBadge=new Control {Name="HiddenShameBadge",Position=new(620,0),Size=new(56,80),Visible=false};bar.AddChild(hiddenBadge);
+  var farRightButton=new Control {Name="MapButton",Position=new(1100,0),Size=new(80,80)};bar.AddChild(farRightButton);
   var badge=JigsawStepCounter.Attach(bar,boss,()=>map,floor,potions);var view=View(map,new(){Sentence=6});
   var hoverFactory=typeof(NHoverTipSet).GetMethods().Single(m=>m.Name=="CreateAndShow"&&m.GetParameters()[1].ParameterType==typeof(IHoverTip));
   var tipHost=new Harmony("AllMatters.StepTipHost");capturedStepTip=null;
@@ -157,6 +160,16 @@ internal static class JigsawPresentationTests
    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
    Require(badge.GetGlobalRect().Position.X>=potions.GetGlobalRect().End.X+10,"A larger potion row cannot extend beneath the step badge.");
    potions.Size=new(128,48);boss.Position=new(500,8);
+   await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+   Require(badge.GetGlobalRect().Position.X>=shameBadge.GetGlobalRect().End.X+10,"A visible left-side Shame badge clears the step badge.");
+   Require(badge.GetGlobalRect().End.X<farRightButton.GetGlobalRect().Position.X,"Far-right top-bar buttons do not pull the step badge into the right control cluster.");
+   float stableX=badge.GetGlobalRect().Position.X;
+   for(int frame=0;frame<5;frame++)
+   {
+    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+    Require(Math.Abs(badge.GetGlobalRect().Position.X-stableX)<.01f,"Repeated top-bar updates keep the step badge stable instead of drifting through its own children.");
+   }
+   hiddenBadge.Show();hiddenBadge.Hide();
    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
    var stepNumber=badge.GetChild<Label>(1);
    Require(stepNumber.GetThemeFont("font")==floor.GetThemeFont("font")&&stepNumber.GetThemeFontSize("font_size")==floor.GetThemeFontSize("font_size")&&stepNumber.GetThemeConstant("outline_size")==floor.GetThemeConstant("outline_size"),"The step number matches the floor number's resolved font, size and outline.");
