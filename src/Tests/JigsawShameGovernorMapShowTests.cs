@@ -63,8 +63,8 @@ internal static class JigsawShameGovernorMapShowTests
                 var owner = assembly.GetType("TheShame.Core.ShameGovernorMapShow", true)!;
                 var play = owner.GetMethod("Play", BindingFlags.Public | BindingFlags.Static, [typeof(Creature)])!;
                 var showType = play.ReturnType;
-                var running = owner.GetNestedType("Runner", BindingFlags.NonPublic)!
-                    .GetProperty("Running", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)!;
+                var running = owner.GetProperty("Running", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                    ?? throw new MissingMemberException(owner.FullName, "Running");
                 harmony.Patch(play, postfix: new HarmonyMethod(typeof(JigsawShameGovernorMapShowTests), nameof(Observe)));
 
                 var boss = Boss(native);
