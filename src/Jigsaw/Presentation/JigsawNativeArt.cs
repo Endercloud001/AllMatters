@@ -227,7 +227,27 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
             animation.GetAnimationState().AddAnimation("animation");
         }
         else
-            visual.AddChild(new Sprite2D { Texture = ResourceLoader.Load<Texture2D>(encounter.BossNodePath + ".png") });
+        {
+            var main = new Sprite2D
+            {
+                Texture = ResourceLoader.Load<Texture2D>(encounter.BossNodePath + ".png"),
+                SelfModulate = JigsawShamePaperMap.IsShameAct(act) ? MapInkColor : Colors.White
+            };
+            visual.AddChild(main);
+            var outlinePath = encounter.BossNodePath + "_outline.png";
+            if (JigsawShamePaperMap.IsShameAct(act) && ResourceLoader.Exists(outlinePath))
+                main.AddChild(new Sprite2D
+                {
+                    Name = "BossOutline",
+                    Texture = ResourceLoader.Load<Texture2D>(outlinePath),
+                    ShowBehindParent = true,
+                    SelfModulate = MapBgColor
+                });
+        }
         return visual;
     }
+
+    internal Texture2D? AncientOutline() => act?.Ancient?.MapIconOutline;
+    internal Color MapBgColor => act?.MapBgColor ?? Colors.White;
+    internal Color MapInkColor => act?.MapUntraveledColor ?? Colors.White;
 }

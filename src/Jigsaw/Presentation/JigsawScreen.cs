@@ -1135,7 +1135,9 @@ public partial class JigsawScreen : Control
     internal void DrawMap(JigsawCanvas target)
     {
         foreach (var visual in roomVisuals.Values)
+        {
             visual.Hide();
+        }
         float now = Time.GetTicksMsec() / 1000f;
         var flags = drawingTools?.GraveyardFlags;
         JigsawVaultZoneVisuals.Draw(target, map, GridToCanvas, Cell);
@@ -1308,7 +1310,7 @@ public partial class JigsawScreen : Control
             {
                 JigsawNativeArt.FitBoss(visual, at, size * pulse);
                 var tint = shamePaperCutout
-                    ? new Color(.95f, .92f, .86f, 1f)
+                    ? Colors.White
                     : ActivePaperMap != null ? ActivePaperMap.CurrentLook.StandeeTint : Colors.White;
                 visual.Modulate = new Color(tint.R, tint.G, tint.B, preview ? .55f : 1);
             }
@@ -1328,6 +1330,23 @@ public partial class JigsawScreen : Control
                 icon.AddChild(new Sprite2D { Name = "Visited", Texture = JigsawNativeArt.MapDecoration("map_circle_4"), ShowBehindParent = true, Modulate = Colors.Black });
                 roomVisuals[n.Id] = icon;
                 target.AddChild(icon);
+            }
+            var ancientOutline = icon.GetNodeOrNull<Sprite2D>("AncientOutline");
+            if (shamePaperCutout && effectiveRoom == JigsawRoom.Ancient && art.AncientOutline() is { } outline)
+            {
+                ancientOutline ??= new Sprite2D { Name = "AncientOutline", ShowBehindParent = true };
+                if (ancientOutline.GetParent() == null)
+                    icon.AddChild(ancientOutline);
+                ancientOutline.Texture = outline;
+                ancientOutline.SelfModulate = art.MapBgColor;
+                ancientOutline.Visible = true;
+                icon.SelfModulate = art.MapInkColor;
+            }
+            else
+            {
+                if (ancientOutline != null)
+                    ancientOutline.Visible = false;
+                icon.SelfModulate = Colors.White;
             }
             icon.Show();
             var shameMachine = n.ShameMachine;
@@ -1351,7 +1370,7 @@ public partial class JigsawScreen : Control
             icon.Modulate = shameMachine.HasValue ? new Color(JigsawShameMachineVisuals.Tint(shameMachine.Value), preview ? .55f : 1) :
                 map.IsVipTreasure(n.Id) ? new Color(.784f, .220f, .247f, preview ? .55f : 1) :
                 shamePaperCutout && effectiveRoom == JigsawRoom.Ancient
-                    ? new Color(.95f, .92f, .86f, 1f)
+                    ? new Color(1f, 1f, 1f, preview ? .55f : 1f)
                     : new Color(1, 1, 1, preview || map.Holdings.Values.Any(h => h.PieceId == n.PieceId) ? .55f : 1);
             var ring = icon.GetChild<Sprite2D>(0);
             ring.Visible = (!shameMachine.HasValue || gear != null) && !preview && map.Visited.Contains(n.Id) && n.Room is not (JigsawRoom.Shop or JigsawRoom.Ancient);
