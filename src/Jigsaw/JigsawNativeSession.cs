@@ -261,6 +261,8 @@ public sealed class JigsawNativeSession
         if (Map?.Settlement != JigsawSettlement.Vault)
             return;
         bool staff = Native.Players.Any(JigsawVaultStaff.HasStaffTicket);
+        if (!Map.VipTreasureApplied && Native.Players.SelectMany(player => player.Relics).Any(HasVipTicket))
+            Map.ApplyVipTreasure(true);
         int revealUntil = 0;
         foreach (var relic in Native.Players.SelectMany(player => player.Relics))
         {
@@ -270,6 +272,15 @@ public sealed class JigsawNativeSession
                 revealUntil = Math.Max(revealUntil, value);
         }
         Map.EnsureVaultPreviews(staff, revealUntil);
+    }
+
+    private static bool HasVipTicket(object relic)
+    {
+        if (relic.GetType().FullName != "TreasureVault.Core.VaultAdmissionTicket")
+            return false;
+        var value = relic.GetType().GetProperty("VaultTicketFlags")?.GetValue(relic);
+        int bits = value is Enum e ? Convert.ToInt32(e) : value is IConvertible c ? c.ToInt32(null) : 0;
+        return (bits & 1) != 0;
     }
 
     private bool EnsureActMap()

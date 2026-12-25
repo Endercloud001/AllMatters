@@ -16,6 +16,8 @@ public sealed partial class JigsawRun
     /// Applies once. The original node room, edges, zones and toll gates remain untouched.
     public IReadOnlySet<int> ApplyVipTreasure(bool vip)
     {
+        if (!vip)
+            return VipTreasureNodes;
         if (vipTreasureNodes != null)
             return VipTreasureNodes;
         var nodes = Nodes;
@@ -23,13 +25,15 @@ public sealed partial class JigsawRun
         var eligible = nodes.Where(n => n.Room == JigsawRoom.Combat && !vaultZones.ContainsKey(n.Id) &&
             !Edges.Any(e => e.Touches(n.Id) && originalTreasures.Contains(e.First == n.Id ? e.Second : e.First)))
             .Select(n => n.Id).Order().ToArray();
-        int count = vip ? Math.Min(3, eligible.Length) : 0;
+        int count = Math.Min(3, eligible.Length);
         if (count == 0)
         {
             vipTreasureNodes = [];
             return VipTreasureNodes;
         }
         ulong state = generationRandomState ^ 0xD1B54A32D192ED03UL;
+        if (state == 0)
+            state = 0x9E3779B97F4A7C15UL;
         ulong Next()
         {
             state ^= state << 13; state ^= state >> 7; state ^= state << 17;

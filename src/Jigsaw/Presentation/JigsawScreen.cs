@@ -1174,6 +1174,11 @@ public partial class JigsawScreen : Control
             return;
         if (Hit(mouse) is { } node)
         {
+            if (map.IsVipTreasure(node.Id))
+            {
+                DrawPreviewHover(target, mouse, JigsawRoom.Treasure, "VIP 宝箱");
+                return;
+            }
             if (!map.Visited.Contains(node.Id) && node.Room == JigsawRoom.Unknown && map.StaffPreviews.TryGetValue(node.Id, out var preview))
                 DrawPreviewHover(target, mouse, preview);
             return;
@@ -1189,9 +1194,9 @@ public partial class JigsawScreen : Control
         target.DrawRect(new Rect2(at, size), new Color("18131ff5"));
         target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), text, fontSize: 16, modulate: Colors.White);
     }
-    private void DrawPreviewHover(CanvasItem target, Vector2 mouse, JigsawRoom room)
+    private void DrawPreviewHover(CanvasItem target, Vector2 mouse, JigsawRoom room, string? overrideText = null)
     {
-        var text = room switch
+        var text = overrideText ?? room switch
         {
             JigsawRoom.Treasure => "宝箱",
             JigsawRoom.Shop => "商店",
