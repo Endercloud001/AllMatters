@@ -67,7 +67,7 @@ internal static class JigsawVaultZoneTests
     }    private static Task NativeInstall()
     {
         if (Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL") is not { Length: > 0 } path || !File.Exists(path)) return Task.CompletedTask;
-        var assembly = System.Reflection.Assembly.LoadFrom(path);
+        var assembly = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(MegaCrit.Sts2.Core.Runs.RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         var act = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
         var native = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.JigsawVaultZoneNative", true)!;
         var install = native.GetMethod("Install", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
@@ -90,6 +90,7 @@ internal static class JigsawVaultZoneTests
         if (!value) throw new Exception(message);
     }
 }
+
 
 
 
