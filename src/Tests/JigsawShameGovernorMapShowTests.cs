@@ -42,7 +42,10 @@ internal static class JigsawShameGovernorMapShowTests
         Type Core(string name) => assembly.GetType("TheShame.Core.Shame" + name, true)!;
         var state = Core("RegionState");
         var encounters = new[] { "Workshop", "Hospital", "Archive" }
-            .Select(name => assembly.GetType($"TheShame.Monsters.Shame{name}MachineRoom", true)!).ToArray();
+            .Select(name => assembly.GetType($"TheShame.Monsters.Shame{name}MachineRoom", true)!)
+            .Concat(new[] { "MasterGovernor", "CurtainCaller", "LastPageWhale", "ShiftSupervisor", "Ringmaster" }
+                .Select(name => assembly.GetType($"TheShame.Monsters.Shame{name}Boss", true)!))
+            .ToArray();
         var injected = encounters.Append(Core("Act")).Append(state).Where(type => !ModelDb.Contains(type)).ToArray();
         var harmony = new Harmony("AllMatters.Tests.ShameGovernorShow");
         try
@@ -60,6 +63,8 @@ internal static class JigsawShameGovernorMapShowTests
             {
                 var shameAct = ModelDb.GetById<ActModel>(ModelDb.GetId(Core("Act"))).ToMutable();
                 acts[0] = shameAct;
+                native.Act.SetBossEncounter(ModelDb.GetById<EncounterModel>(
+                    ModelDb.GetId(assembly.GetType("TheShame.Monsters.ShameMasterGovernorBoss", true)!)));
                 var owner = assembly.GetType("TheShame.Core.ShameGovernorMapShow", true)!;
                 var play = owner.GetMethod("Play", BindingFlags.Public | BindingFlags.Static, [typeof(Creature)])!;
                 var showType = play.ReturnType;
