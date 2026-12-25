@@ -954,31 +954,6 @@ internal sealed class JigsawGraveyardPaperMap
         }
         target.DrawSetTransform(Vector2.Zero);
 
-        if (look.SideAmount > 0.01f)
-        {
-            var sideColor = new Color(look.SideTint.X, look.SideTint.Y, look.SideTint.Z, Math.Clamp(look.SideAmount * 0.16f, 0f, 0.25f));
-            float halfW = size.X * 0.5f;
-            float sx = look.SideX >= 0f ? halfW : 0f;
-            target.DrawRect(new Rect2(sx, 0f, halfW, size.Y), sideColor);
-        }
-
-        if (look.HazeAmount > 0.01f)
-        {
-            float hazeBand = size.Y * 0.22f;
-            var hazeColor = new Color(look.HazeColor.X, look.HazeColor.Y, look.HazeColor.Z, Math.Clamp(look.HazeAmount * 0.28f, 0f, 0.35f));
-            target.DrawRect(new Rect2(0f, 0f, size.X, hazeBand), hazeColor);
-        }
-
-        if (look.Vignette < 0.99f)
-        {
-            float edge = MathF.Min(size.X, size.Y) * 0.06f;
-            var shade = new Color(0f, 0f, 0f, Math.Clamp((1f - look.Vignette) * 0.35f, 0f, 0.25f));
-            target.DrawRect(new Rect2(0f, 0f, size.X, edge), shade);
-            target.DrawRect(new Rect2(0f, size.Y - edge, size.X, edge), shade);
-            target.DrawRect(new Rect2(0f, edge, edge, size.Y - edge * 2f), shade);
-            target.DrawRect(new Rect2(size.X - edge, edge, edge, size.Y - edge * 2f), shade);
-        }
-
         LastBackgroundDrawn = true;
         return true;
     }

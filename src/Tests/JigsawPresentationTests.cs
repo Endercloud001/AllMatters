@@ -267,6 +267,10 @@ internal static class JigsawPresentationTests
   try
   {
    await HeadlessUiHost.Mount(view);
+   var paper=view.FindChildren("*",nameof(JigsawPaper),true,false).OfType<JigsawPaper>().Single();
+   Require(paper.ClipContents,"The puzzle paper clips its tiled background so the pool and top help controls remain visible.");
+   var lighting=paper.GetChildren().OfType<ColorRect>().Single();
+   Require(lighting.Material is ShaderMaterial {Shader:{Code: var code}} && code.Contains("smoothstep",StringComparison.Ordinal),"Graveyard lighting is rendered by a smooth shader overlay instead of hard-edged rectangles.");
    Vector2 Spacing()=>view.GridToCanvas(new(1,0))-view.GridToCanvas(new(0,0));
    void Wheel()=>tree.Root.PushInput(new InputEventMouseButton {Position=view.MapControl.GetGlobalRect().GetCenter(),GlobalPosition=view.MapControl.GetGlobalRect().GetCenter(),ButtonIndex=MouseButton.WheelDown,Pressed=true},true);
    var before=Spacing(); Wheel();

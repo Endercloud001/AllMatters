@@ -248,7 +248,8 @@ public partial class JigsawScreen : Control
         help.Text = L("帮助");
         help.Pressed += OpenHelp;
         top.AddChild(help);
-        paper = new JigsawPaper { OwnerScreen = this, Art = art, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+        paper = new JigsawPaper { OwnerScreen = this, Art = art, ClipContents = true, SizeFlagsHorizontal = SizeFlags.ExpandFill, SizeFlagsVertical = SizeFlags.ExpandFill, MouseFilter = MouseFilterEnum.Ignore };
+        paper.AddLightingOverlay();
         main.AddChild(paper);
         AddChild(explorationNotice);
         explorationNotice.MouseFilter = MouseFilterEnum.Ignore;
@@ -259,10 +260,10 @@ public partial class JigsawScreen : Control
         explorationNotice.OffsetBottom = -20;
         canvas = new JigsawCanvas { OwnerScreen = this, FocusMode = FocusModeEnum.All, ClipContents = true, MouseFilter = MouseFilterEnum.Stop };
         paper.AddChild(canvas);
-        canvas.AnchorLeft = .12f;
-        canvas.AnchorTop = .18f;
-        canvas.AnchorRight = .86f;
-        canvas.AnchorBottom = .85f;
+        canvas.AnchorLeft = .08f;
+        canvas.AnchorTop = .11f;
+        canvas.AnchorRight = .92f;
+        canvas.AnchorBottom = .88f;
         overlay = new JigsawOverlay { OwnerScreen = this, ZIndex = 1, MouseFilter = MouseFilterEnum.Ignore };
         canvas.AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -808,12 +809,18 @@ public partial class JigsawScreen : Control
             return new Rect2(min, max - min);
         }
     }
-    private float Cell => drawingCapture ? 48 : Math.Max(40 * Math.Max(.75f, Size.Y / 1080f), Math.Min(26 * Math.Max(1, Size.Y / 720), Math.Min(Math.Max(1, canvas.Size.X - 48) / ContentBounds.Size.X, Math.Max(1, canvas.Size.Y - 48) / ContentBounds.Size.Y))) * zoom;
+    private float Cell => drawingCapture ? 48 : Math.Max(30 * Math.Max(.75f, Size.Y / 1080f), Math.Min(52 * Math.Max(1, Size.Y / 720), Math.Min(Math.Max(1, canvas.Size.X - 64) / ContentBounds.Size.X, Math.Max(1, canvas.Size.Y - 64) / ContentBounds.Size.Y))) * zoom;
     private Vector2 MapOrigin => canvas.Size / 2 + (drawingCapture ? Vector2.Zero : pan) - ContentBounds.GetCenter() * Cell;
     private Vector2 GridFloatToCanvas(Vector2 p) => MapOrigin + new Vector2(p.X, -p.Y) * Cell;
     public Vector2 GridToCanvas(GridPoint p) => MapOrigin + new Vector2(p.X, -p.Y) * Cell;
-    internal bool DrawGraveyardPaper(CanvasItem target, Vector2 size) =>
-        graveyardMap != null && graveyardMap.DrawPaperBackground(target, size, canvas.Position + MapOrigin, Cell);
+    internal bool DrawGraveyardPaper(CanvasItem target, Vector2 size)
+    {
+        if (graveyardMap == null)
+            return false;
+        var drawn = graveyardMap.DrawPaperBackground(target, size, canvas.Position + MapOrigin, Cell);
+        paper.ApplyLighting(graveyardMap.CurrentLook, drawn);
+        return drawn;
+    }
     private GridPoint CanvasToGrid(Vector2 p) => GridPoint.Snap((p.X - MapOrigin.X) / Cell, -(p.Y - MapOrigin.Y) / Cell);
     private JigsawNode? Hit(Vector2 p) =>
         drawingTools?.GraveyardFlags.FlagMode != true && HitSoulPrice(p) ? null :
@@ -1280,6 +1287,54 @@ public partial class JigsawPaper : Control
 {
     internal JigsawScreen? OwnerScreen { get; set; }
     internal JigsawNativeArt Art { get; set; } = null!;
+    private ColorRect? lightingOverlay;
+
+    internal void AddLightingOverlay()
+    {
+        lightingOverlay = new ColorRect { Color = Colors.White, MouseFilter = MouseFilterEnum.Ignore };
+        lightingOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
+        lightingOverlay.Material = new ShaderMaterial
+        {
+            Shader = new Shader
+            {
+                Code = """
+shader_type canvas_item;
+uniform vec3 side_tint = vec3(1.0);
+uniform vec3 haze_color = vec3(0.36, 0.42, 0.50);
+uniform float side_amount = 0.0;
+uniform float side_x = 1.0;
+uniform float haze_amount = 0.0;
+uniform float vignette = 1.0;
+
+void fragment() {
+    float side_edge = side_x >= 0.0 ? UV.x : 1.0 - UV.x;
+    float side = smoothstep(0.18, 0.92, side_edge) * clamp(side_amount * 0.16, 0.0, 0.25);
+    float haze = (1.0 - smoothstep(0.0, 0.48, UV.y)) * clamp(haze_amount * 0.28, 0.0, 0.35);
+    float edge_distance = min(min(UV.x, 1.0 - UV.x), min(UV.y, 1.0 - UV.y));
+    float vignette_amount = (1.0 - smoothstep(0.0, 0.42, edge_distance)) * clamp((1.0 - vignette) * 0.35, 0.0, 0.25);
+    float alpha = clamp(side + haze + vignette_amount, 0.0, 0.55);
+    vec3 effect = side_tint * side + haze_color * haze;
+    COLOR = vec4(effect, alpha);
+}
+"""
+            }
+        };
+        AddChild(lightingOverlay);
+        MoveChild(lightingOverlay, 0);
+    }
+
+    internal void ApplyLighting(JigsawGraveyardPaperMap.PaperLook look, bool visible)
+    {
+        if (lightingOverlay?.Material is not ShaderMaterial material)
+            return;
+        lightingOverlay.Visible = visible;
+        material.SetShaderParameter("side_tint", look.SideTint);
+        material.SetShaderParameter("haze_color", look.HazeColor);
+        material.SetShaderParameter("side_amount", look.SideAmount);
+        material.SetShaderParameter("side_x", look.SideX);
+        material.SetShaderParameter("haze_amount", look.HazeAmount);
+        material.SetShaderParameter("vignette", look.Vignette);
+    }
     public override void _Draw()
     {
         if (OwnerScreen?.DrawGraveyardPaper(this, Size) == true)
