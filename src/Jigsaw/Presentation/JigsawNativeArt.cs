@@ -68,12 +68,12 @@ internal sealed class JigsawNativeArt(ActModel? act)
         ContentMarginTop = margin,
         ContentMarginBottom = margin
     };
-    internal static void DrawPath(CanvasItem target, Vector2 start, Vector2 end, float cell, Color color)
+    internal static void DrawPath(CanvasItem target, Vector2 start, Vector2 end, float cell, Color color, Texture2D? dot = null)
     {
         var delta = end - start;
         if (delta.Length() < 1)
             return;
-        var texture = MapDecoration("map_dot");
+        var texture = dot ?? MapDecoration("map_dot");
         int count = Math.Max(2, (int)Math.Ceiling(delta.Length() / (cell * .26f)));
         var size = new Vector2(cell * .14f, cell * .25f);
         for (int i = 1; i < count; i++)
@@ -99,12 +99,42 @@ internal sealed class JigsawNativeArt(ActModel? act)
         visual.Scale = Vector2.One * scale;
         visual.Position = center - bounds.GetCenter() * scale;
     }
+    private readonly Dictionary<Texture2D, Rect2> paperRegions = [];
+
+    private void DrawSection(CanvasItem target, Texture2D texture, Rect2 destination)
+    {
+        if (act?.GetType().FullName != "TreasureVault.Core.Acts.TreasureVault")
+        {
+            target.DrawTextureRect(texture, destination, false);
+            return;
+        }
+        if (!paperRegions.TryGetValue(texture, out var source))
+        {
+            var size = texture.GetSize();
+            source = new Rect2(size.X * .15f, 0, size.X * .7f, size.Y);
+            try
+            {
+                using var image = texture.GetImage();
+                if (image != null && !image.IsEmpty() && (!image.IsCompressed() || image.Decompress() == Error.Ok))
+                {
+                    var used = image.GetUsedRect();
+                    float scale = size.X / image.GetWidth();
+                    if (used.Size.X > 0)
+                        source = new Rect2(used.Position.X * scale, 0, used.Size.X * scale, size.Y);
+                }
+            }
+            catch (Exception) { /* GPU readback unavailable. Keep the fallback inset. */ }
+            paperRegions[texture] = source;
+        }
+        target.DrawTextureRectRegion(texture, destination, source);
+    }
+
     internal void DrawPaper(CanvasItem target, Vector2 size)
     {
         float cap = size.Y * .38f;
-        target.DrawTextureRect(paperTop, new Rect2(0, 0, size.X, cap), false);
-        target.DrawTextureRect(paperMiddle, new Rect2(0, cap, size.X, size.Y * .24f), false);
-        target.DrawTextureRect(paperBottom, new Rect2(0, size.Y - cap, size.X, cap), false);
+        DrawSection(target, paperTop, new Rect2(0, 0, size.X, cap));
+        DrawSection(target, paperMiddle, new Rect2(0, cap, size.X, size.Y * .24f));
+        DrawSection(target, paperBottom, new Rect2(0, size.Y - cap, size.X, cap));
     }
     internal static string? GraveyardEmblemBase(string? bossNodePath) =>
         JigsawGraveyardPaperMap.GraveyardEmblemBase(bossNodePath);

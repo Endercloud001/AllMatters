@@ -24,6 +24,14 @@ public partial class JigsawScreen
         catch { cache = null; }
         return cache;
     }
+    private static bool tagLoaded, dotLoaded, lockedDotLoaded, vipLoaded;
+    private static Texture2D? tollTag, tollDot, lockedDot, vipTicket;
+    private static Texture2D? LoadTollTag() => LoadCached(ref tagLoaded, ref tollTag, "res://images/map/toll_tag.png");
+    private static Texture2D? LoadTollDot(bool affordable) => affordable
+        ? LoadCached(ref dotLoaded, ref tollDot, "res://images/map/toll_path_dot.png")
+        : LoadCached(ref lockedDotLoaded, ref lockedDot, "res://images/map/toll_path_dot_locked.png");
+    private bool CanPassToll(JigsawSoulGate gate) => gate.Used || map.CanPayGate(gate);
+
     private static Texture2D? LoadSoulGateTexture(bool open) => open
         ? LoadCached(ref soulGateOpenLoaded, ref soulGateOpen, "res://Graveyard/images/map/paper/soul_gate_open.png")
         : LoadCached(ref soulGateClosedLoaded, ref soulGateClosed, "res://Graveyard/images/map/paper/soul_gate_closed.png");
@@ -43,6 +51,7 @@ public partial class JigsawScreen
 
     private void ClearSoulGateTags()
     {
+        ClearVaultTip();
         foreach (var tag in soulGateTags.Values)
         {
             NHoverTipSet.Remove(tag);
@@ -54,13 +63,13 @@ public partial class JigsawScreen
 
     internal void SyncSoulGateTags()
     {
-        if (!IsInsideTree() || !IsVisibleInTree() || !IsGraveyardAct)
+        if (!IsInsideTree() || !IsVisibleInTree())
         {
             ClearSoulGateTags();
             return;
         }
-        var soulGates = map.SoulGates.Where(g => g.Kind == JigsawGateKind.Soul).ToArray();
-        if (soulGates.Length == 0)
+        var soulGates = map.SoulGates.Where(g => g.Kind == JigsawGateKind.VaultToll || IsGraveyardAct && g.Kind == JigsawGateKind.Soul).ToArray();
+        if (soulGates.Length == 0 && map.Settlement != JigsawSettlement.Vault)
         {
             ClearSoulGateTags();
             return;
@@ -69,10 +78,36 @@ public partial class JigsawScreen
             drawingTools?.IsSharing != true && drawingTools?.GraveyardFlags.FlagMode != true &&
             drawingTools?.IsOverToolbar(GetViewport().GetMousePosition()) != true &&
             !mapGesture.IsPanning && !IsBlockedByForegroundUi();
-        var current = soulGates.Select(g => $"{g.First}_{g.Second}").ToHashSet();
+        var current = new HashSet<string>();
+        var mouse = canvas.GetLocalMousePosition();
+        bool vaultHover = interactable && !tutorialPaused && HoverTipsReady && new Rect2(Vector2.Zero, canvas.Size).HasPoint(mouse);
+        bool onToll = false;
         foreach (var gate in soulGates)
         {
             string key = $"{gate.First}_{gate.Second}";
+            if (gate.Kind == JigsawGateKind.VaultToll)
+            {
+                key = "VaultTollGate_" + key;
+                current.Add(key);
+                if (!soulGateTags.TryGetValue(key, out var marker))
+                {
+                    marker = new Control { Name = key, MouseFilter = MouseFilterEnum.Ignore };
+                    canvas.AddChild(marker);
+                    soulGateTags[key] = marker;
+                }
+                var bounds = SoulPriceBounds(gate);
+                marker.Position = bounds.Position;
+                marker.Size = bounds.Size;
+                marker.Visible = interactable;
+                if (vaultHover && !onToll && bounds.HasPoint(mouse))
+                {
+                    bool affordable = CanPassToll(gate);
+                    ShowVaultTip(marker, $"{key}_{gate.Used}_{affordable}", () => TollTip(gate, affordable));
+                    onToll = true;
+                }
+                continue;
+            }
+            current.Add(key);
             var texture = LoadSoulGateTexture(gate.Used);
             if (texture == null || !map.Nodes.Any(n => n.Id == gate.First) || !map.Nodes.Any(n => n.Id == gate.Second))
                 continue;
@@ -110,6 +145,9 @@ public partial class JigsawScreen
             if (!tag.Visible)
                 NHoverTipSet.Remove(tag);
         }
+        if (!onToll && !(vaultHover && map.Phase == JigsawPhase.Exploring &&
+            map.Settlement == JigsawSettlement.Vault && TryShowVaultMapTip(mouse)))
+            ClearVaultTip();
         foreach (var (key, tag) in soulGateTags.ToArray())
             if (!current.Contains(key))
             { NHoverTipSet.Remove(tag); tag.QueueFree(); soulGateTags.Remove(key); }
@@ -156,9 +194,17 @@ public partial class JigsawScreen
             bool active = hover && box.HasPoint(mouse);
             bool mismatched = !gate.Used && (map.SoulParty == null || map.SoulParty.GateKind != gate.Kind);
             var (lines, hintText) = DescribeGate(gate, map.SoulParty, true);
-            bool affordable = gate.Used || (map.SoulParty?.CanPay() ?? false);
+            bool affordable = gate.Kind == JigsawGateKind.VaultToll ? CanPassToll(gate) : gate.Used || (map.SoulParty?.CanPay() ?? false);
             if (IsGraveyardAct && gate.Kind == JigsawGateKind.Soul && LoadSoulGateTexture(gate.Used) is { } texture)
             { var textureBox = SoulGateTextureBounds(box, texture, cell); var tint = affordable ? Colors.White : new Color(.55f, .55f, .58f, .9f); target.DrawTextureRect(texture, textureBox, false, tint); continue; }
+            if (gate.Kind == JigsawGateKind.VaultToll && LoadTollTag() is { } tag)
+            {
+                target.DrawTextureRect(tag, box, false, new Color(1, 1, 1, gate.Used ? .72f : 1));
+                var priceColor = affordable ? new Color("ffe08a") : new Color("ff5a4e");
+                float baseline = (box.Size.Y + font.GetAscent(pixels) - font.GetDescent(pixels)) / 2;
+                target.DrawString(font, box.Position + new Vector2(0, baseline), lines[0], HorizontalAlignment.Center, box.Size.X, pixels, priceColor);
+                continue;
+            }
             var ink = gate.Used ? new Color("9edbc5") : mismatched || gate.Kind == JigsawGateKind.VaultToll && !affordable ? new Color("ff5a4e") : new Color("ffdb91");
             target.DrawRect(box, new Color("251e29"));
             target.DrawRect(box, active ? Colors.White : ink, false, Math.Max(1, cell * .035f));
@@ -167,7 +213,7 @@ public partial class JigsawScreen
                 Line(lines[0], .5f);
             else
             { Line(lines[0], .33f); Line(lines[1], .68f); }
-            if (active)
+            if (active && (gate.Kind != JigsawGateKind.VaultToll || vaultTipOwner == null))
             { hint = box; description = hintText; }
         }
         SoulPricesDrawn?.Invoke(target);

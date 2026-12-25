@@ -6,12 +6,28 @@ internal static class JigsawVaultVipTests
 {
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
+        yield return ("Jigsaw held pieces use their own room before placement", HeldPreview);
         yield return ("Vault VIP conversion counts, determinism and false-before-true", ConversionMatrix);
         yield return ("Vault VIP conversion persists and projects as treasure", PersistenceAndProjection);
         yield return ("Vault VIP conversion preserves zones and toll gates", PreserveMapState);
         yield return ("Vault VIP invalid saves are rejected", InvalidSaves);
         if (Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL") is { Length: > 0 } path && File.Exists(path))
             yield return ("Vault VIP native patches and encounter weight", () => NativeWorkshop(path));
+    }
+
+    private static Task HeldPreview()
+    {
+        var run = new JigsawRun([new JigsawPiece(1, JigsawShape.I, [new JigsawPieceNode(7, default, JigsawRoom.Shop)], [])]);
+        Check(run.Take(1, 1).Success && run.Nodes.All(n => n.Id != 7), "Held piece must be absent from placed nodes.");
+        var node = new JigsawNode(7, 1, JigsawRoom.Shop, default);
+        Check(run.EffectiveRoom(7) == JigsawRoom.Shop && run.VaultPreviewRoom(7) == JigsawRoom.Shop,
+            "Unplaced rooms must resolve safely from the pool.");
+        foreach (bool preview in new[] { true, false })
+        {
+            var icon = JigsawScreen.IconRooms(run, node, preview);
+            Check(icon.Room == node.Room && icon.Resolved == null, "Editing must skip exploration icon resolution.");
+        }
+        return Task.CompletedTask;
     }
 
     private static JigsawRun Make(int count)

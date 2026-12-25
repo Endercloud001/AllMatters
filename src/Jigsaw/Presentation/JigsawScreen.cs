@@ -687,7 +687,10 @@ public partial class JigsawScreen : Control
     public override void _Process(double delta)
     {
         if (!IsVisibleInTree() || tutorialPaused)
+        {
+            ClearVaultTip();
             return;
+        }
         AdvanceTime(delta);
         drawingTools?.Update(map.Phase == JigsawPhase.Exploring);
         explorationNotice.OffsetBottom = drawingTools == null ? -20 : -90;
@@ -1114,13 +1117,16 @@ public partial class JigsawScreen : Control
                 DrawNode(target, node, GridToCanvas(node.Center), true);
             return;
         }
+        var gates = map.SoulGates;
         foreach (var e in map.Edges)
         {
             var a = map.Nodes.First(n => n.Id == e.First);
             var b = map.Nodes.First(n => n.Id == e.Second);
             var start = GridToCanvas(a.Center);
             var end = GridToCanvas(b.Center);
-            JigsawNativeArt.DrawPath(target, start, end, Cell, new Color("554637"));
+            var toll = gates.FirstOrDefault(g => g.Kind == JigsawGateKind.VaultToll && g.Connects(e.First, e.Second));
+            var dot = toll == null ? null : LoadTollDot(CanPassToll(toll));
+            JigsawNativeArt.DrawPath(target, start, end, Cell, dot == null ? new Color("554637") : Colors.White, dot);
         }
         flags?.DrawRoutes(target, map.Nodes, GridToCanvas, Cell, now);
         foreach (var n in map.Nodes)
@@ -1161,55 +1167,6 @@ public partial class JigsawScreen : Control
             DrawHolding(target, map.Nodes.Where(n => n.PieceId == holding.Value.PieceId).ToArray(), holding.Key);
         drawingTools?.GraveyardFlags.DrawFlags(target, map.Nodes, map.Completed, GridToCanvas, Cell, Time.GetTicksMsec() / 1000f, graveyardMap?.Signs);
         DrawSoulPrices(target);
-        DrawVaultZoneHover(target);
-    }
-    private void DrawVaultZoneHover(CanvasItem target)
-    {
-        if (map.Phase != JigsawPhase.Exploring || drawingCapture || Reading || drawingTools?.IsDrawing == true || drawingTools?.IsSharing == true || drawingTools?.IsOverToolbar(GetViewport().GetMousePosition()) == true || mapGesture.IsPanning || IsBlockedByForegroundUi())
-            return;
-        var mouse = canvas.GetLocalMousePosition();
-        if (!new Rect2(Vector2.Zero, canvas.Size).HasPoint(mouse))
-            return;
-        if (HitSoulPrice(mouse))
-            return;
-        if (Hit(mouse) is { } node)
-        {
-            if (map.IsVipTreasure(node.Id))
-            {
-                DrawPreviewHover(target, mouse, JigsawRoom.Treasure, "VIP 宝箱");
-                return;
-            }
-            if (!map.Visited.Contains(node.Id) && node.Room == JigsawRoom.Unknown && map.StaffPreviews.TryGetValue(node.Id, out var preview))
-                DrawPreviewHover(target, mouse, preview);
-            return;
-        }
-        if (JigsawVaultZoneVisuals.Hit(map, mouse, GridToCanvas, Cell) is not { } type)
-            return;
-        var font = canvas.GetThemeDefaultFont();
-        var text = JigsawVaultZoneVisuals.Description(type);
-        var size = font.GetStringSize(text, fontSize: 16) + new Vector2(20, 12);
-        var at = mouse + new Vector2(12, 12);
-        at.X = Math.Clamp(at.X, 0, Math.Max(0, canvas.Size.X - size.X));
-        at.Y = Math.Clamp(at.Y, 0, Math.Max(0, canvas.Size.Y - size.Y));
-        target.DrawRect(new Rect2(at, size), new Color("18131ff5"));
-        target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), text, fontSize: 16, modulate: Colors.White);
-    }
-    private void DrawPreviewHover(CanvasItem target, Vector2 mouse, JigsawRoom room, string? overrideText = null)
-    {
-        var text = overrideText ?? room switch
-        {
-            JigsawRoom.Treasure => "宝箱",
-            JigsawRoom.Shop => "商店",
-            JigsawRoom.Combat => "普通战",
-            _ => "事件"
-        };
-        var font = canvas.GetThemeDefaultFont();
-        var size = font.GetStringSize(text, fontSize: 16) + new Vector2(20, 12);
-        var at = mouse + new Vector2(12, 12);
-        at.X = Math.Clamp(at.X, 0, Math.Max(0, canvas.Size.X - size.X));
-        at.Y = Math.Clamp(at.Y, 0, Math.Max(0, canvas.Size.Y - size.Y));
-        target.DrawRect(new Rect2(at, size), new Color("18131ff5"));
-        target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), text, fontSize: 16, modulate: Colors.White);
     }
     internal void PingNode(int node, Color color)
     {
@@ -1260,9 +1217,16 @@ public partial class JigsawScreen : Control
         if (map.Phase == JigsawPhase.Editing && map.SelectedEndpoints.GetValueOrDefault(player, -1) == n.Id)
             target.DrawRect(rect.Grow(9), new Color("f4d79a"), false, 2);
     }
+    internal static (JigsawRoom Room, JigsawRoom? Resolved) IconRooms(JigsawRun map, JigsawNode node, bool preview)
+    {
+        if (preview || map.Phase != JigsawPhase.Exploring)
+            return (node.Room, null);
+        return (map.EffectiveRoom(node.Id), map.Visited.Contains(node.Id) ? map.ResolvedRoom(node.Id) : map.VaultPreviewRoom(node.Id));
+    }
+
     private void DrawNode(JigsawCanvas target, JigsawNode n, Vector2 at, bool preview)
     {
-        var effectiveRoom = map.Phase == JigsawPhase.Exploring ? map.EffectiveRoom(n.Id) : n.Room;
+        var (effectiveRoom, resolved) = IconRooms(map, n, preview);
         float size = Cell * (n.Radius * 2 + 1);
         var rect = new Rect2(at - new Vector2(size, size) / 2, new(size, size));
         bool available = (map.CurrentNode != null && map.RoomCompletedPlayers.Contains(player) ? map.VotingDestinations : map.AvailableDestinations).Contains(n.Id);
@@ -1293,7 +1257,7 @@ public partial class JigsawScreen : Control
                 target.AddChild(icon);
             }
             icon.Show();
-            icon.Texture = art.Icon(effectiveRoom, map.Visited.Contains(n.Id) ? map.ResolvedRoom(n.Id) : map.VaultPreviewRoom(n.Id));
+            icon.Texture = art.Icon(effectiveRoom, resolved);
             icon.Position = at;
             icon.BaseScale = size / Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight());
             icon.Available = available;

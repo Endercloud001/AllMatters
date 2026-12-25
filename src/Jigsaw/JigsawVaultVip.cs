@@ -9,7 +9,9 @@ public sealed partial class JigsawRun
     public bool IsVipTreasure(int nodeId) => vipTreasureNodes?.Contains(nodeId) == true;
     public JigsawRoom EffectiveRoom(int nodeId)
     {
-        var node = Nodes.Single(n => n.Id == nodeId);
+        var node = Nodes.FirstOrDefault(n => n.Id == nodeId);
+        if (node == null)
+            return Pool.SelectMany(piece => piece.Nodes).FirstOrDefault(n => n.Id == nodeId)?.Room ?? JigsawRoom.Unknown;
         return IsVipTreasure(nodeId) ? JigsawRoom.Treasure : node.Room;
     }
 

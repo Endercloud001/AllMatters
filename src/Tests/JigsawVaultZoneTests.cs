@@ -1,3 +1,4 @@
+using AllMatters.Jigsaw.Presentation;
 using AllMatters.Jigsaw;
 
 internal static class JigsawVaultZoneTests
@@ -6,6 +7,7 @@ internal static class JigsawVaultZoneTests
     {
         foreach (var test in new (string Name, Func<Task> Test)[]
         {
+            ("Jigsaw Treasure Vault zones join cell outlines and map localization keys", OutlineAndKeys),
             ("Jigsaw Treasure Vault zones use connected roads and 31/32 thresholds", Thresholds),
             ("Jigsaw Treasure Vault zones reject board adjacency without roads", NoRoads),
             ("Jigsaw Treasure Vault zones downgrade by one zone at a time", Downgrade),
@@ -22,6 +24,22 @@ internal static class JigsawVaultZoneTests
         var nodes = Enumerable.Range(0, count + 1).Select(id => new JigsawNode(id, 1, id == 0 ? JigsawRoom.Ancient : JigsawRoom.Combat, new(id, 0))).ToArray();
         var edges = roads ? Enumerable.Range(1, count).Select(id => new JigsawEdge(id - 1, id)).ToArray() : [];
         return (nodes, edges);
+    }
+
+    private static Task OutlineAndKeys()
+    {
+        var cells = JigsawVaultZoneVisuals.Cells(new() { [1] = new(0, 0), [2] = new(2, 0) }, [new(1, 2)]);
+        var outline = JigsawVaultZoneVisuals.Outline(cells).ToHashSet();
+        Check(cells.Count == 3 && outline.Count == 8, "Two nodes and their road form one three-cell rectangle.");
+        for (int x = 0; x <= 2; x++)
+            foreach (int y in new[] { -1, 1 })
+                Check(outline.Contains((new(x, 0), new(0, y))), "Both long sides must be continuous.");
+        Check(outline.Contains((new(0, 0), new(-1, 0))) && outline.Contains((new(2, 0), new(1, 0))),
+            "Both end caps remain and neither shared edge is drawn.");
+        Check(Enum.GetValues<JigsawVaultZoneType>().Select(JigsawVaultZoneVisuals.Key).SequenceEqual(
+            new[] { "GILDED_GALLERY", "FLOODED_HOLD", "COLD_STORE", "DARK_ARCHIVE", "ALARM_CORRIDOR" }),
+            "Zone names must match TreasureVault localization keys.");
+        return Task.CompletedTask;
     }
 
     private static Task Thresholds()
