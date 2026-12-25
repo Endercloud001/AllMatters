@@ -59,7 +59,7 @@ internal static class JigsawThingsCrossroadsTests
             () => LegacySave(EnsureThingsLoaded()));
         yield return ("Jigsaw Things crossroads non-Jigsaw control keeps ledger plan purchase and save IO",
             () => NonJigsawControl(EnsureThingsLoaded()));
-        yield return ("Jigsaw Things crossroads preserves IsBlitz merchant bargain rebate and music boundaries",
+        yield return ("Jigsaw Things crossroads keeps IsBlitz bargain rebate prices and unpatched audio handlers",
             () => PreservesOtherFeatures(EnsureThingsLoaded()));
     }
 
@@ -441,22 +441,52 @@ internal static class JigsawThingsCrossroadsTests
 
             var entry = new MerchantCardRemovalEntry(player);
             Check(scope.ModifyMerchantPrice("STS2_Things.Modifiers.ThingsMerchantBargainPricePolicy", player, entry, 100m) == 100m,
-                "Merchant bargain pricing policy remains enabled and callable in Jigsaw.");
-            Check(scope.ModifyMerchantPrice("STS2_Things.Modifiers.ThingsMerchantRebatePricePolicy", player, entry, 100m) == 100m,
-                "Merchant rebate pricing policy remains enabled and callable in Jigsaw.");
+                "Merchant bargain pricing keeps the base price without a negotiated override in Jigsaw.");
+            scope.SetBargainPrice(entry, 60);
+            try
+            {
+                Check(scope.ModifyMerchantPrice("STS2_Things.Modifiers.ThingsMerchantBargainPricePolicy", player, entry, 100m) == 60m,
+                    "Merchant bargain pricing applies a real negotiated price in Jigsaw.");
+            }
+            finally
+            {
+                scope.ClearBargainPrice(entry);
+            }
+            var rebateEntry = new MerchantCardRemovalEntry(player);
+            Check(scope.ModifyMerchantPrice("STS2_Things.Modifiers.ThingsMerchantRebatePricePolicy", player, rebateEntry, 100m) == 100m,
+                "Merchant rebate pricing keeps the base price without an active discount in Jigsaw.");
+            var room = new MerchantRoom();
+            native.PushRoom(room);
+            scope.ActivateRebateDiscount(native, room, player);
+            Check(scope.ModifyMerchantPrice("STS2_Things.Modifiers.ThingsMerchantRebatePricePolicy", player, rebateEntry, 100m) == 50m,
+                "Merchant rebate pricing halves a real active discount in Jigsaw.");
+            Check(scope.ModMusicEnabled(), "Mod custom BGM policy stays enabled under Jigsaw.");
 
-            var patchedTypes = Harmony.GetAllPatchedMethods()
-                .Select(method => (method, info: Harmony.GetPatchInfo(method)))
-                .Where(pair => pair.info != null && pair.info.Owners.Contains(ModEntry.ModId + ".ThingsCrossroads"))
-                .Select(pair => pair.method.DeclaringType?.FullName ?? string.Empty)
-                .Distinct()
+            var productionPatchedTypes = scope.AllMattersPatchedTypeNames();
+            var patchedThingsTypes = productionPatchedTypes
+                .Where(name => name.StartsWith("STS2_Things.", StringComparison.Ordinal))
                 .ToArray();
-            Check(patchedTypes.Length > 0 &&
-                patchedTypes.All(name =>
+            Check(patchedThingsTypes.Length > 0 &&
+                patchedThingsTypes.All(name =>
                     name.StartsWith("STS2_Things.Map.Crossroads", StringComparison.Ordinal) ||
                     name.StartsWith("STS2_Things.Map.Crossroad", StringComparison.Ordinal)),
                 "Crossroads guard patches stay on crossroads types and never touch merchant or music types: " +
-                string.Join(",", patchedTypes));
+                string.Join(",", patchedThingsTypes));
+            foreach (string typeName in new[]
+            {
+                "STS2_Things.Modifiers.ThingsMerchantBargainPricePolicy",
+                "STS2_Things.Modifiers.ThingsMerchantRebatePricePolicy",
+                "STS2_Things.Features.MerchantBargain.MerchantBargainManager",
+                "STS2_Things.Potions.ThingsMerchantsRebate",
+                "STS2_Things.Audio.ModMusicPolicy",
+                "STS2_Things.Audio.DepthsActMusicController",
+                "STS2_Things.Audio.JourneyActMusicController",
+            })
+            {
+                Check(scope.TypeExists(typeName), $"{typeName} exists in the loaded STS2_Things assembly.");
+                Check(!productionPatchedTypes.Contains(typeName),
+                    $"AllMatters never patches {typeName} for Jigsaw crossroads isolation.");
+            }
         }
         finally
         {
@@ -697,15 +727,6 @@ internal static class JigsawThingsCrossroadsTests
         internal void ResetOverrides() =>
             AccessTools.Method(Crossroads, "ResetTestOverrides")!.Invoke(null, null);
 
-        internal bool TryResolveHistoryIndex(RunState run, MapLocation location, out int index)
-        {
-            object?[] arguments = [run, location, 0];
-            bool resolved = (bool)AccessTools.Method(Crossroads, "TryResolveHistoryIndex",
-                [typeof(IRunState), typeof(MapLocation), typeof(int).MakeByRefType()])!.Invoke(null, arguments)!;
-            index = (int)arguments[2]!;
-            return resolved;
-        }
-
         internal bool TryComputeFloorNumber(RunState run, MapLocation location, out int floor)
         {
             object?[] arguments = [run, location, 0];
@@ -766,6 +787,67 @@ internal static class JigsawThingsCrossroadsTests
             var instance = RuntimeHelpers.GetUninitializedObject(type);
             var method = type.GetMethod("ModifyMerchantPrice", [typeof(Player), typeof(MerchantEntry), typeof(decimal)])!;
             return (decimal)method.Invoke(instance, [player, entry, cost])!;
+        }
+
+        internal (object Table, Type OverrideType) BargainPriceTable()
+        {
+            var manager = Assembly.GetType("STS2_Things.Features.MerchantBargain.MerchantBargainManager", true)!;
+            var field = manager.GetField("PriceOverrides", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new MissingFieldException(manager.FullName, "PriceOverrides");
+            var table = field.GetValue(null)
+                ?? throw new MissingFieldException(manager.FullName, "PriceOverrides");
+            var overrideType = manager.GetNestedType("PriceOverride", BindingFlags.NonPublic)
+                ?? throw new MissingMemberException(manager.FullName, "PriceOverride");
+            return (table, overrideType);
+        }
+
+        internal void SetBargainPrice(MerchantEntry entry, int price)
+        {
+            var (table, overrideType) = BargainPriceTable();
+            var value = RuntimeHelpers.GetUninitializedObject(overrideType);
+            overrideType.GetField("<Price>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(value, price);
+            overrideType.GetField("<NegotiatedUnderRebate>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(value, false);
+            var add = table.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                .First(method => method.Name == "AddOrUpdate" && method.GetParameters().Length == 2);
+            add.Invoke(table, [entry, value]);
+        }
+
+        internal void ClearBargainPrice(MerchantEntry entry)
+        {
+            var (table, _) = BargainPriceTable();
+            var remove = table.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public)
+                .First(method => method.Name == "Remove" && method.GetParameters().Length == 1);
+            remove.Invoke(table, [entry]);
+        }
+
+        internal void ActivateRebateDiscount(RunState run, MerchantRoom room, Player player)
+        {
+            var type = Assembly.GetType("STS2_Things.Modifiers.ThingsMerchantRebatePricePolicy", true)!;
+            var method = type.GetMethod("ActivateDiscount", BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                ?? throw new MissingMemberException(type.FullName, "ActivateDiscount");
+            method.Invoke(null, [run, room, player]);
+        }
+
+        internal bool ModMusicEnabled()
+        {
+            var type = Assembly.GetType("STS2_Things.Audio.ModMusicPolicy", true)!;
+            var getter = type.GetProperty("Enabled", BindingFlags.Static | BindingFlags.Public)?.GetGetMethod()
+                ?? throw new MissingMemberException(type.FullName, "Enabled");
+            return (bool)getter.Invoke(null, null)!;
+        }
+
+        internal bool TypeExists(string typeName) => Assembly.GetType(typeName, false) != null;
+
+        internal string[] AllMattersPatchedTypeNames()
+        {
+            var productionOwners = new[] { ModEntry.ModId, ModEntry.ModId + ".ThingsCrossroads" };
+            return Harmony.GetAllPatchedMethods()
+                .Select(method => (method, info: Harmony.GetPatchInfo(method)))
+                .Where(pair => pair.info != null && pair.info.Owners.Any(owner => productionOwners.Contains(owner)))
+                .Select(pair => pair.method.DeclaringType?.FullName ?? string.Empty)
+                .Distinct()
+                .ToArray();
         }
 
         public void Dispose()

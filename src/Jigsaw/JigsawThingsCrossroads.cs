@@ -296,7 +296,6 @@ public static class JigsawThingsCrossroads
             var underlying when underlying == typeof(byte) || underlying == typeof(sbyte) => OpCodes.Stind_I1,
             var underlying when underlying == typeof(short) || underlying == typeof(ushort) || underlying == typeof(char) => OpCodes.Stind_I2,
             var underlying when underlying == typeof(int) || underlying == typeof(uint) => OpCodes.Stind_I4,
-            var underlying when underlying == typeof(long) || underlying == typeof(ulong) => OpCodes.Stind_I8,
             _ => throw new NotSupportedException($"Unsupported crossroads reject enum type {reasonType.FullName}.")
         };
         var original = il.DefineLabel();
