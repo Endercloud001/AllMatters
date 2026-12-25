@@ -19,6 +19,7 @@ internal static class JigsawGraveyardFlagsTests
         ("Jigsaw graveyard flags plan undirected shortest paths across cycles, folds, and no-edge adjacency without shortcuts", RoutePlanning),
         ("Jigsaw graveyard flags flip down when nodes complete and re-route remaining live flags", CompletedNodeFlipsFlag),
         ("Jigsaw graveyard flags enforce input priority, exit tools, panning, drawing, and zoom alignment in scene", SceneInputAndZoomAlignment),
+        ("Jigsaw graveyard flag button keeps HBox minimum size and restores drawing width", FlagButtonHBoxLayout),
         .. OptionalRealGraveyardCases()
     ];
 
@@ -230,6 +231,31 @@ internal static class JigsawGraveyardFlagsTests
 
     private static Task SceneInputAndZoomAlignment() => RunSceneInputTest(CreateDynamicGraveyardAct(), useRealTexture: false);
 
+    private static async Task FlagButtonHBoxLayout()
+    {
+        await JigsawDrawingToolsTests.WithAttachedTools(async host =>
+        {
+            var actField = AccessTools.Field(typeof(JigsawScreen), "nativeAct");
+            var original = actField.GetValue(host.Screen);
+            var button = host.Adapter.FlagButton;
+            try
+            {
+                host.Adapter.Update(true);
+                var baseRight = host.Tools.OffsetRight;
+                actField.SetValue(host.Screen, CreateDynamicGraveyardAct());
+                host.Adapter.Update(true);
+                await host.Tree.ToSignal(host.Tree, SceneTree.SignalName.ProcessFrame);
+                Check(button.GetParent() is HBoxContainer, "Flag button is mounted inside the native HBoxContainer.");
+                Check(button.CustomMinimumSize.X >= 60f && button.CustomMinimumSize.Y >= 60f && button.Size.X >= 60f && button.Size.Y >= 60f, "Flag button keeps a 60x60 minimum and rendered size.");
+                Check(string.IsNullOrEmpty(button.TooltipText), "Flag button leaves native tooltip text empty.");
+                Check(host.Tools.OffsetRight >= baseRight + 59f, "Graveyard flag layout expands DrawingTools width.");
+                actField.SetValue(host.Screen, ModelDb.Act<Overgrowth>());
+                host.Adapter.Update(true);
+                Check(Math.Abs(host.Tools.OffsetRight - baseRight) < 0.1f, "Non-Graveyard layout restores DrawingTools width.");
+            }
+            finally { actField.SetValue(host.Screen, original); }
+        });
+    }
     private static Task RealGraveyardScene(string path)
     {
         var assembly = AssemblyLoadContext.GetLoadContext(typeof(ActModel).Assembly)!
@@ -612,3 +638,5 @@ internal static class JigsawGraveyardFlagsTests
         return (ActModel)RuntimeHelpers.GetUninitializedObject(type);
     }
 }
+
+

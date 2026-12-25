@@ -30,7 +30,7 @@ public partial class JigsawScreen
     private static Texture2D? LoadSoulJar() => LoadCached(ref soulJarLoaded, ref soulJar,
         "res://Graveyard/images/atlases/relic_atlas.sprites/soul_jar.tres");
 
-    private static Rect2 SoulGateTextureBounds(Rect2 centerBounds, Texture2D texture, float cell)
+    internal static Rect2 SoulGateTextureBounds(Rect2 centerBounds, Texture2D texture, float cell)
     {
         float height = cell * 1.35f;
         float width = height * texture.GetWidth() / Math.Max(1f, texture.GetHeight());
@@ -177,4 +177,5 @@ public partial class JigsawScreen
         target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), description, fontSize: 16, modulate: Colors.White);
     }
 }
+
 
