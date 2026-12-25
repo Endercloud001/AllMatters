@@ -39,16 +39,75 @@ internal static class JigsawJourneyBossTests
     private static JigsawRun Accepted(bool high = false)
     {
         var map = Create(high);
-        var witness = JigsawAutomatic.Witness(map) ?? throw new Exception("Journey witness was not generated.");
-        foreach (var placement in witness.Placements)
-            Place(map, placement);
-        foreach (var edge in witness.Edges)
-            Ok(map.AddEdge(1, edge.First, edge.Second));
+        FinishLayout(map);
         Ok(map.ChooseEnd(1, EndChoice.Manual));
         Ok(map.Inspect());
         Ok(map.CompleteAncient(1));
         Ok(map.Continue(1));
         return map;
+    }
+
+    private static JigsawRun Placed(bool high = false)
+    {
+        var map = Create(high);
+        FinishLayout(map);
+        return map;
+    }
+
+    private static void FinishLayout(JigsawRun map)
+    {
+        var witness = JigsawAutomatic.Witness(map) ?? throw new Exception("Journey witness was not generated.");
+        foreach (var placement in witness.Placements)
+            Place(map, placement);
+        foreach (var edge in witness.Edges)
+            Ok(map.AddEdge(1, edge.First, edge.Second));
+    }
+
+    private static int[] Route(JigsawRun map, int target)
+    {
+        var blocked = map.Bosses.All.Where(id => id != target).ToHashSet();
+        var parent = new Dictionary<int, int> { [0] = -1 };
+        var queue = new Queue<int>();
+        queue.Enqueue(0);
+        while (queue.TryDequeue(out int current))
+            foreach (var edge in map.Edges.Where(edge => edge.Touches(current)))
+            {
+                int next = edge.First == current ? edge.Second : edge.First;
+                if (!blocked.Contains(next) && parent.TryAdd(next, current))
+                    queue.Enqueue(next);
+            }
+        if (!parent.ContainsKey(target))
+            throw new Exception($"No independent route to Boss {target}.");
+        var path = new List<int>();
+        for (int node = target; node != 0; node = parent[node]) path.Add(node);
+        path.Add(0);
+        path.Reverse();
+        return path.ToArray();
+    }
+
+    private static JigsawEnterAttempt EnterBoss(JigsawRun map, int boss, bool lastStep = false)
+    {
+        if (map.AvailableDestinations.Contains(boss))
+        {
+            Ok(map.VoteDestination(1, boss));
+            Ok(map.FinalizeDestination(boss));
+            var direct = map.PendingEntry ?? throw new Exception($"No pending direct Boss entry {boss}.");
+            Ok(map.ConfirmEnter(direct.Id));
+            return direct;
+        }
+        var path = Route(map, boss);
+        if (lastStep)
+            Ok(map.SetRemainingSteps(path.Length - 1));
+        foreach (int node in path.Skip(1).Take(path.Length - 2))
+        {
+            var ordinary = map.BeginEnter(node) ?? throw new Exception($"Cannot enter ordinary node {node}.");
+            Ok(map.ConfirmEnter(ordinary.Id));
+            Ok(map.RecordRoomCompletion(1));
+            Ok(map.CompleteRoom(ordinary.Id));
+        }
+        var attempt = map.BeginEnter(boss) ?? throw new Exception($"Cannot enter Boss {boss}.");
+        Ok(map.ConfirmEnter(attempt.Id));
+        return attempt;
     }
 
     private static Task Pool()
@@ -74,12 +133,25 @@ internal static class JigsawJourneyBossTests
 
     private static Task HighAscensionSequence()
     {
-        var map = Accepted(high: true);
-        int first = map.Bosses.First.Single();
-        int second = map.Bosses.Second.Single();
-        Check(map.Bosses.ReturnsToMap(first) && map.Bosses.ReturnsToMap(second), "Either A10 Boss may be the first fight.");
-        var save = map.CreateSave();
-        Check(save.IsJourneyAct && save.JourneyHighAscension, "Journey stage flags must be persisted.");
+        foreach (bool sunMoonFirst in new[] { false, true })
+        {
+            var map = Accepted(high: true);
+            int first = sunMoonFirst ? map.Bosses.Second.Single() : map.Bosses.First.Single();
+            int second = sunMoonFirst ? map.Bosses.First.Single() : map.Bosses.Second.Single();
+            var firstEntry = EnterBoss(map, first);
+            Check(map.VotingDestinations.Count == 0, "A10 first Boss must hide destinations during combat.");
+            Ok(map.RecordRoomCompletion(1));
+            Ok(map.CompleteRoom(firstEntry.Id));
+            Check(map.ShouldReturnToMapAfterBoss(first) && map.VotingDestinations.SequenceEqual([second]) && map.AvailableDestinations.SequenceEqual([second]), "A10 first win must expose only the other Boss.");
+            Check(!map.TransitionToNextAct().Success, "A10 cannot change acts after one Boss.");
+            var restored = JigsawRun.Restore(JsonSerializer.Deserialize<JigsawSave>(JsonSerializer.Serialize(map.CreateSave()))!);
+            Check(restored.BossReachedOnTime == map.BossReachedOnTime && restored.AvailableDestinations.SequenceEqual([second]), "A10 restore must preserve Boss timing and next destination.");
+            var secondEntry = EnterBoss(restored, second);
+            Check(restored.IsEndgame, "Second Boss must be endgame before completion.");
+            Ok(restored.RecordRoomCompletion(1));
+            Ok(restored.CompleteRoom(secondEntry.Id));
+            Check(!restored.ShouldReturnToMapAfterBoss(second) && restored.AvailableDestinations.Count == 0, "Second Boss must finish the act.");
+        }
         return Task.CompletedTask;
     }
 
@@ -94,18 +166,37 @@ internal static class JigsawJourneyBossTests
 
     private static Task LowAscensionSequence()
     {
-        var map = Accepted();
-        Check(!map.Bosses.ReturnsToMap(map.Bosses.First.Single()) && !map.Bosses.ReturnsToMap(map.Bosses.Second.Single()),
-            "A0-A9 must finish after either first Boss.");
+        foreach (bool sunMoonFirst in new[] { false, true })
+        {
+            var map = Accepted();
+            int boss = sunMoonFirst ? map.Bosses.Second.Single() : map.Bosses.First.Single();
+            var entry = EnterBoss(map, boss, lastStep: sunMoonFirst);
+            Ok(map.RecordRoomCompletion(1));
+            Check(map.BossReachedOnTime && !map.ShouldReturnToMapAfterBoss(boss) && map.IsEndgame && map.AvailableDestinations.Count == 0,
+                "A0-A9 must finish after either first Boss with on-time arrival.");
+            Ok(map.CompleteRoom(entry.Id));
+        }
         return Task.CompletedTask;
     }
 
     private static Task IndependentRouteShape()
     {
-        var map = Create();
+        var map = Placed();
         Check(map.Bosses.First.Count == 1 && map.Bosses.Second.Count == 1 && map.Bosses.First.Single() != map.Bosses.Second.Single(),
             "Journey routes must terminate at separate Boss nodes.");
-        Check(!map.Bosses.HasIndependentRoutes(map.Edges), "An unconnected layout cannot borrow a Boss route.");
+        int first = map.Bosses.First.Single();
+        var save = map.CreateSave();
+        var remaining = save.ExternalEdges.Where(edge => !edge.Connects(0, 5)).ToArray();
+        Check(!map.Bosses.HasIndependentRoutes([.. remaining, new JigsawEdge(first, 5)]), "A Boss bridge cannot count as an independent route.");
+        var broken = save with { ExternalEdges = remaining };
+        var brokenMap = JigsawRun.Restore(broken with { Phase = JigsawPhase.Inspecting });
+        Check(!brokenMap.Bosses.HasIndependentRoutes(brokenMap.Edges) && brokenMap.Inspect().Failure == JigsawFailure.BossUnreachable,
+            "A layout that reaches a Boss only through the other Boss must be rejected.");
+        var overBudget = map.CreateSave() with { Budget = 1, AutomaticWitness = null };
+        var overBudgetMap = JigsawRun.Restore(overBudget with { Phase = JigsawPhase.Inspecting });
+        Check(overBudgetMap.Inspect().Failure == JigsawFailure.BossOverBudget, "Inspect must reject an over-budget Boss route.");
+        try { JigsawRun.Restore(overBudget with { Phase = JigsawPhase.Ancient }); throw new Exception("Over-budget restore was accepted."); }
+        catch (ArgumentException) { }
         return Task.CompletedTask;
     }
 
@@ -113,7 +204,7 @@ internal static class JigsawJourneyBossTests
     {
         const string path = @"E:\SteamLibrary\steamapps\workshop\content\2868840\3747607944\STS2_Things.dll";
         if (!File.Exists(path))
-            return Task.CompletedTask;
+            throw new FileNotFoundException("真实 STS2_Things.dll 缺失。", path);
         var shell = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly =>
             assembly.GetType("STS2_Things.Acts.ThingsJourney", false) != null) ?? Assembly.LoadFrom(path);
         var loaded = shell.GetType("STS2_Things.Acts.ThingsJourney", false);

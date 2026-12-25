@@ -88,7 +88,7 @@ public sealed partial class JigsawRun
         void Consider(int from, int to, JigsawEdge edge)
         {
             if (to == 0 || target != null && target != to || !completedNodes.Contains(from) ||
-                followUp != Bosses.Second.Contains(to) ||
+                !Bosses.Journey && followUp != Bosses.Second.Contains(to) ||
                 visited.Contains(to) && resolvedRooms.GetValueOrDefault(to, nodes[to].Room) != JigsawRoom.Shop)
                 return;
             if (routes.TryGetValue(to, out var existing))

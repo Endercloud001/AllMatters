@@ -445,7 +445,7 @@ public sealed partial class JigsawRun
         ? Bosses.First.Concat(Bosses.Second).Contains(node) && (!JourneyHighAscension || Bosses.First.Concat(Bosses.Second).Any(completed.Contains))
         : Bosses.IsFinal(node));
     internal bool ShouldReturnToMapAfterBoss(int node) =>
-        Bosses.Journey ? JourneyHighAscension && Bosses.First.Concat(Bosses.Second).Contains(node) && !Bosses.First.Concat(Bosses.Second).Any(completed.Contains)
+        Bosses.Journey ? JourneyHighAscension && Bosses.IsBoss(node) && !Bosses.All.Any(id => id != node && completed.Contains(id))
         : Bosses.ReturnsToMap(node);
     public JigsawEnterAttempt? BeginEnter(int node)
     {
