@@ -138,8 +138,6 @@ public partial class JigsawScreen
 
     private void DrawSoulPrices(CanvasItem target)
     {
-        if (!IsGraveyardAct)
-        { ClearSoulGateTags(); return; }
         var mouse = canvas.GetLocalMousePosition();
         bool hover = !drawingCapture && !Reading && drawingTools?.IsDrawing != true && drawingTools?.IsSharing != true && drawingTools?.GraveyardFlags.FlagMode != true && drawingTools?.IsOverToolbar(GetViewport().GetMousePosition()) != true && !mapGesture.IsPanning && !IsBlockedByForegroundUi() && canvas.GetRect().HasPoint(canvas.Position + mouse);
         var font = canvas.GetThemeDefaultFont();
@@ -154,7 +152,7 @@ public partial class JigsawScreen
             bool mismatched = !gate.Used && (map.SoulParty == null || map.SoulParty.GateKind != gate.Kind);
             var (lines, hintText) = DescribeGate(gate, map.SoulParty, true);
             bool affordable = gate.Used || (map.SoulParty?.CanPay() ?? false);
-            if (gate.Kind == JigsawGateKind.Soul && LoadSoulGateTexture(gate.Used) is { } texture)
+            if (IsGraveyardAct && gate.Kind == JigsawGateKind.Soul && LoadSoulGateTexture(gate.Used) is { } texture)
             { var textureBox = SoulGateTextureBounds(box, texture, cell); var tint = affordable ? Colors.White : new Color(.55f, .55f, .58f, .9f); target.DrawTextureRect(texture, textureBox, false, tint); continue; }
             var ink = gate.Used ? new Color("9edbc5") : mismatched || gate.Kind == JigsawGateKind.VaultToll && !affordable ? new Color("ff5a4e") : new Color("ffdb91");
             target.DrawRect(box, new Color("251e29"));
@@ -177,5 +175,7 @@ public partial class JigsawScreen
         target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), description, fontSize: 16, modulate: Colors.White);
     }
 }
+
+
 
 
