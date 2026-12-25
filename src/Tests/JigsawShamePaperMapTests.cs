@@ -24,6 +24,7 @@ internal static class JigsawShamePaperMapTests
         yield return ("Jigsaw Shame paper map builds region standees, signs, folds on zoom, reveals in four pan directions, and restores", FoldUnfoldAndRegionPools);
         yield return ("Jigsaw Shame paper map degrades safely on missing assets and missing perspective type", MissingResourceDegradation);
         yield return ("Jigsaw Shame paper map scene draw follows settings/TV toggle, preserves regions and flat/share coordinates, and isolates non-Shame acts", SceneDrawAndCoordinateConsistency);
+        yield return ("Jigsaw Shame paper cutouts use direct street placement and unified prop scale", PaperCutoutAndPropScale);
         if (System.Environment.GetEnvironmentVariable("ALLMATTERS_SHAME_DLL") is { Length: > 0 } path && File.Exists(path))
             yield return ("Jigsaw Shame paper map binds real TheShame.dll settings, TV suppression, and isolates perspective and draw patches", () => RealShameIntegration(path));
     }
@@ -204,6 +205,26 @@ internal static class JigsawShamePaperMapTests
         paperMap.AdvanceAnimations(1.0f);
         Check(paperMap.AllNodesFit && paperMap.Standees.All(s => s.Up == 1f), "Zooming back out restores all Shame standees upright.");
 
+        return Task.CompletedTask;
+    }
+
+    private static Task PaperCutoutAndPropScale()
+    {
+        var paperMap = JigsawShamePaperMap.CreateForTest(() => true, () => false, _ => MakePixelTexture());
+        var table = JigsawShamePaperMap.CreatePropsTable();
+        foreach (var name in new[] { "barrels", "crates", "cannonballs", "cannon", "pipes", "coal", "papers", "bed" })
+        {
+            var kind = table.Kinds[name];
+            Check(Math.Abs(paperMap.HeightUnitsForTest(kind, true) - paperMap.HeightUnitsForTest(kind, false)) < 0.0001f,
+                $"Small Shame prop {name} keeps identical inner and outer height.");
+        }
+        var large = table.Kinds["tower_block"];
+        Check(paperMap.HeightUnitsForTest(large, false) < paperMap.HeightUnitsForTest(large, true),
+            "Large Shame props are softly compressed inside the map.");
+        Check(!JigsawShamePaperMap.SpecialNodeUsesPlaza, "Boss and Ancient cutouts sit directly on streets without a plaza plate.");
+        Check(JigsawShamePaperMap.SpecialNodeTint(JigsawRoom.Boss).R < 0.8f &&
+              JigsawShamePaperMap.SpecialNodeTint(JigsawRoom.Ancient).R > 0.8f,
+            "Shame special-node contract keeps dark Boss ink and warm Ancient paper colors.");
         return Task.CompletedTask;
     }
 

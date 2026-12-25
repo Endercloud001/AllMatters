@@ -63,12 +63,12 @@ internal static class JigsawShamePaperMap
         InnerEdgeClearance: 0.92f,
         InnerHeadroomCheck: 0.65f,
         InnerMinSpacing: 1.9f,
-        InnerHeightScale: 0.65f,
+        InnerHeightScale: 0.88f,
         InnerMaxHeight: 1.75f,
         OuterStep: 3.5f,
         OuterMinSpacing: 2.3f,
         OuterHeightScale: 0.88f,
-        OuterMinHeight: 0.95f,
+        OuterMinHeight: 0.0f,
         OuterMaxHeight: 3.8f,
         BossPlazaScale: 0.95f,
         AncientPlazaScale: 0.80f);
@@ -198,6 +198,8 @@ internal static class JigsawShamePaperMap
         _ => new Color(0.90f, 0.86f, 0.80f, 1f)
     };
 
+    internal static bool SpecialNodeUsesPlaza => false;
+
     internal static void DrawSpecialNodePaper(
         CanvasItem target, Vector2 center, float radius, JigsawRoom room,
         Texture2D? plaza, Texture2D? shadow, Texture2D? iconOutline = null,
@@ -211,16 +213,8 @@ internal static class JigsawShamePaperMap
                 new Color(1f, 1f, 1f, 0.55f));
             target.DrawSetTransform(Vector2.Zero);
         }
-        if (plaza != null)
-        {
-            float rotation = Mathf.PosMod(center.X * 13f + center.Y, Mathf.Tau);
-            target.DrawSetTransform(center, rotation);
-            target.DrawTextureRect(plaza, new Rect2(-radius, -radius, radius * 2f, radius * 2f), false,
-                SpecialNodeTint(room));
-            target.DrawSetTransform(Vector2.Zero);
-            target.DrawArc(center, radius * 0.96f, 0f, Mathf.Tau, 48,
-                new Color(0.19f, 0.16f, 0.20f, 0.92f), MathF.Max(2f, radius * 0.045f), true);
-        }
+        // TheShame's paper map places the cutout directly over the streets. Its
+        // `plaza` texture is used for ordinary nodes only, never Boss or Ancient.
         if (iconOutline != null)
             target.DrawTextureRect(iconOutline, new Rect2(center - Vector2.One * radius, Vector2.One * radius * 2f),
                 false, iconTint ?? Colors.White);

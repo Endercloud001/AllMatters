@@ -353,6 +353,8 @@ internal sealed class JigsawGraveyardPaperMap
         float InnerMinSpacing = 0f,
         float InnerHeightScale = 0.58f,
         float InnerMaxHeight = 1.9f,
+        float InnerLargePropThreshold = 1.15f,
+        float InnerLargePropCompression = 0.55f,
         float OuterStep = 2.45f,
         float OuterMinSpacing = 0f,
         float OuterHeightScale = 0.58f,
@@ -878,7 +880,7 @@ internal sealed class JigsawGraveyardPaperMap
             {
                 Kind = kind,
                 GridPos = pos,
-                HeightUnits = Math.Clamp(kind.Height / unitDiv * theme.OuterHeightScale, theme.OuterMinHeight, theme.OuterMaxHeight),
+                HeightUnits = ComputePropHeight(kind, outer: true, unitDiv),
                 FlipH = !kind.NoFlip && (h & 1) == 1,
                 IsOuter = true,
                 Wobble = ((h >> 12) % 1000) / 1000f
@@ -936,7 +938,7 @@ internal sealed class JigsawGraveyardPaperMap
                     {
                         Kind = kind,
                         GridPos = pos,
-                        HeightUnits = Math.Clamp(kind.Height / unitDiv * theme.InnerHeightScale, 0.35f, theme.InnerMaxHeight),
+                        HeightUnits = ComputePropHeight(kind, outer: false, unitDiv),
                         FlipH = !kind.NoFlip && (h & 2) == 2,
                         IsOuter = false,
                         Wobble = ((h >> 10) % 1000) / 1000f
@@ -951,6 +953,22 @@ internal sealed class JigsawGraveyardPaperMap
             int y = b.GridPos.Y.CompareTo(a.GridPos.Y);
             return y != 0 ? y : a.GridPos.X.CompareTo(b.GridPos.X);
         });
+    }
+
+    internal float HeightUnitsForTest(PropKind kind, bool outer, float unitDiv = ReferenceCellPixels)
+        => ComputePropHeight(kind, outer, unitDiv);
+
+    private float ComputePropHeight(PropKind kind, bool outer, float unitDiv)
+    {
+        float height = kind.Height / MathF.Max(1f, unitDiv) * (outer ? theme.OuterHeightScale : theme.InnerHeightScale);
+        if (!outer && height > theme.InnerLargePropThreshold)
+        {
+            float excess = height - theme.InnerLargePropThreshold;
+            height = theme.InnerLargePropThreshold + excess * Math.Clamp(theme.InnerLargePropCompression, 0f, 1f);
+        }
+        return Math.Clamp(height,
+            outer ? theme.OuterMinHeight : 0.35f,
+            outer ? theme.OuterMaxHeight : theme.InnerMaxHeight);
     }
 
     private PropKind[] CombineAvailable(PaperPropsTable source, params string[] groupNames)
