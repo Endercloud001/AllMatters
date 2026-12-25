@@ -621,4 +621,3 @@ public sealed partial class JigsawRun
         return run;
     }
 }
-

@@ -1410,8 +1410,3 @@ public partial class JigsawRoomPulse : Sprite2D
         Scale = Vector2.One * BaseScale * pulse;
     }
 }
-
-
-
-
-

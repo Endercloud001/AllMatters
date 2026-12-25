@@ -54,10 +54,10 @@ internal static class JigsawVaultZoneTests
 
     private static Task BranchesAndDeterminism()
     {
-        var nodes = Enumerable.Range(0, 14).Select(id => new JigsawNode(id, 1, id == 0 ? JigsawRoom.Ancient : JigsawRoom.Combat, new(id, 0))).Append(new JigsawNode(99, 1, JigsawRoom.Boss, new(99, 0))).ToArray();
+        var nodes = Enumerable.Range(0, 16).Select(id => new JigsawNode(id, 1, id == 0 ? JigsawRoom.Ancient : JigsawRoom.Combat, new(id, 0))).Append(new JigsawNode(99, 1, JigsawRoom.Boss, new(99, 0))).ToArray();
         var edges = new List<JigsawEdge>();
         edges.AddRange(new[] { new JigsawEdge(0, 1), new JigsawEdge(1, 2), new JigsawEdge(2, 3), new JigsawEdge(3, 4), new JigsawEdge(4, 5), new JigsawEdge(5, 99) });
-        edges.AddRange(new[] { new JigsawEdge(2, 10), new JigsawEdge(10, 11), new JigsawEdge(3, 12), new JigsawEdge(12, 13) });
+        edges.AddRange(new[] { new JigsawEdge(2, 10), new JigsawEdge(10, 11), new JigsawEdge(11, 12), new JigsawEdge(3, 13), new JigsawEdge(13, 14), new JigsawEdge(14, 15) });
         var first = JigsawVaultZones.Generate(nodes, edges, 55);
         var second = JigsawVaultZones.Generate(nodes, edges, 55);
         Check(first.SequenceEqual(second), "The same seed produces the same assignment.");
@@ -100,7 +100,3 @@ internal static class JigsawVaultZoneTests
         if (!value) throw new Exception(message);
     }
 }
-
-
-
-

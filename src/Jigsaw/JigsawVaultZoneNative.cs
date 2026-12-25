@@ -100,5 +100,3 @@ internal static class JigsawVaultZoneNative
         return field?.GetValue(screen) as RunState;
     }
 }
-
-

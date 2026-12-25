@@ -55,6 +55,3 @@ internal static void Draw(JigsawCanvas target, JigsawRun map, Func<GridPoint, Ve
             }
         }
     }}
-
-
-
