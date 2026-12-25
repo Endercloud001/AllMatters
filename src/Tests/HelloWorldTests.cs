@@ -128,6 +128,7 @@ internal static class HelloWorldTests
             .Concat(JigsawHuntingTestSubjectLayoutTests.Cases)
                 .Concat(JigsawHuntingHiveEliteTests.Cases)
                 .Concat(JigsawHuntingHiveEventTests.Cases).Concat(JigsawHuntingVaultTests.Cases)
+                .Concat(JigsawHuntingShameStallTests.Cases)
                 .Concat(JigsawHuntingHolesCheckpointTests.Cases)
                 .Concat(JigsawHuntingActThreeTests.Cases)
                 .Concat(JigsawHuntingBossTests.Cases)
