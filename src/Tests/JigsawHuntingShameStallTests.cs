@@ -81,7 +81,10 @@ internal static class JigsawHuntingShameStallTests
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Monster).ToMutable());
         foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
         run.PushRoom(new CombatRoom(battle.Combat));
-        var map = ShameRoot(true, players.Select(p => p.NetId), JigsawRoom.Combat);
+        // The native test run owns the host player. The second combat owner is
+        // attached to the combat state after setup, matching Vault's recovery
+        // fixture and keeping the root save's roster equal to native.Players.
+        var map = ShameRoot(true, [players[0].NetId], JigsawRoom.Combat);
         JigsawCheckpoint.Capture(run, map);
         JigsawNativeSession.Restore(run);
         var deckCounts = players.ToDictionary(p => p, p => PileType.Deck.GetPile(p).Cards.Count);
