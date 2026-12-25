@@ -77,6 +77,10 @@ internal static class JigsawVaultZoneTests
         var native = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.JigsawVaultZoneNative", true)!;
         var install = native.GetMethod("Install", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         install.Invoke(null, [act]);
+        var mapZones = assembly.GetType("TreasureVault.Events.MapZones", true)!;
+        var current = mapZones.GetMethod("Current", [typeof(MegaCrit.Sts2.Core.Runs.IRunState)])!;
+        var patchInfo = HarmonyLib.Harmony.GetPatchInfo(current);
+        Check(patchInfo?.Prefixes.Any(prefix => prefix.owner.Contains("VaultZones", StringComparison.Ordinal)) == true, "MapZones.Current has the AllMatters VaultZones prefix.");
         return Task.CompletedTask;
     }
     private static Task HoverPriority()
