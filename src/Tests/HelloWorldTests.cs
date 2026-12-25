@@ -89,6 +89,7 @@ internal static class HelloWorldTests
                 .Concat(JigsawShameMachineRoomTests.Cases())
                 .Concat(JigsawShameRegionsTests.Cases())
                 .Concat(JigsawShameTvTests.Cases())
+                .Concat(JigsawShameGovernorMapShowTests.Cases())
                 .Concat(JigsawHuntingRestRelicTests.Cases)
                 .Concat(JigsawMapDrawingSaveTests.Cases)
                 .Concat(JigsawDrawingToolsTests.Cases)
