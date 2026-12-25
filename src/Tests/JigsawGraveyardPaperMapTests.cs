@@ -63,6 +63,7 @@ internal static class JigsawGraveyardPaperMapTests
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
         yield return ("Jigsaw graveyard paper map parses props, moods, and refreshes ForMap lighting", PropsAndMoodRefresh);
+        yield return ("Jigsaw graveyard paper map keeps small prop scale continuous and compresses large landmarks", PropScaleParity);
         yield return ("Jigsaw graveyard paper map tolerates missing props.json and degrades per missing texture", MissingResourceDegradation);
         yield return ("Jigsaw graveyard paper map folds outer props on zoom, reveals in four pan directions, and restores on zoom-out or share", FoldUnfoldAndFourWayPan);
         yield return ("Jigsaw graveyard paper map draws via scene entry, isolates non-target acts, tolerates missing assets, and keeps coordinates aligned", SceneDrawVanillaAndMissingAssets);
@@ -128,6 +129,32 @@ internal static class JigsawGraveyardPaperMapTests
         mood = "afternoon";
         Check(paperMap.RefreshMood() && paperMap.CurrentMood == "afternoon" && paperMap.CurrentLook.Lit == 0f, "Transition to afternoon updates lighting immediately.");
 
+        return Task.CompletedTask;
+    }
+
+    private static Task PropScaleParity()
+    {
+        var table = JigsawGraveyardPaperMap.PaperPropsTable.Parse(SamplePropsJson)!;
+        var paperMap = JigsawGraveyardPaperMap.CreateForTest(table, _ => null, () => "night");
+
+        // These values mirror the Graveyard props.json unit-based graves, lamps,
+        // and a pixel-height weed entry. Tiny entries exercise the shared floor.
+        foreach (var name in new[] { "headstone_round", "lamp_post", "weed_grass" })
+        {
+            var kind = table.Kinds[name];
+            float outer = paperMap.HeightUnitsForTest(kind, outer: true);
+            float inner = paperMap.HeightUnitsForTest(kind, outer: false);
+            Check(Math.Abs(outer - inner) < 0.0001f,
+                $"Small Graveyard prop {name} keeps identical inner and outer height.");
+        }
+
+        var landmark = table.Kinds["cypress"];
+        float landmarkOuter = paperMap.HeightUnitsForTest(landmark, outer: true);
+        float landmarkInner = paperMap.HeightUnitsForTest(landmark, outer: false);
+        Check(landmarkInner < landmarkOuter,
+            "Large Graveyard cypress landmarks are softly compressed inside the map.");
+        Check(landmarkInner > 1.15f,
+            "Large Graveyard landmark compression preserves visible headroom above the threshold.");
         return Task.CompletedTask;
     }
 
