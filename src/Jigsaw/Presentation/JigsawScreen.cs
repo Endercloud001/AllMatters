@@ -1291,7 +1291,7 @@ public partial class JigsawPaper : Control
 
     internal void AddLightingOverlay()
     {
-        lightingOverlay = new ColorRect { Color = Colors.White, MouseFilter = MouseFilterEnum.Ignore };
+        lightingOverlay = new ColorRect { Color = Colors.White, Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         lightingOverlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         lightingOverlay.Material = new ShaderMaterial
         {
@@ -1314,7 +1314,8 @@ void fragment() {
     float vignette_amount = (1.0 - smoothstep(0.0, 0.42, edge_distance)) * clamp((1.0 - vignette) * 0.35, 0.0, 0.25);
     float alpha = clamp(side + haze + vignette_amount, 0.0, 0.55);
     vec3 effect = side_tint * side + haze_color * haze;
-    COLOR = vec4(effect, alpha);
+    vec3 rgb = alpha > 0.0001 ? effect / alpha : vec3(0.0);
+    COLOR = vec4(rgb, alpha);
 }
 """
             }
@@ -1339,6 +1340,8 @@ void fragment() {
     {
         if (OwnerScreen?.DrawGraveyardPaper(this, Size) == true)
             return;
+        if (lightingOverlay != null)
+            lightingOverlay.Visible = false;
         Art.DrawPaper(this, Size);
     }
 }
