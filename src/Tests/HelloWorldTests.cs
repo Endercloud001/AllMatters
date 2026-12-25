@@ -131,6 +131,7 @@ internal static class HelloWorldTests
                 .Concat(JigsawHuntingHiveEliteTests.Cases)
                 .Concat(JigsawHuntingHiveEventTests.Cases).Concat(JigsawHuntingVaultTests.Cases)
                 .Concat(JigsawHuntingShameStallTests.Cases).Concat(JigsawHuntingShameEliteTests.Cases)
+                .Concat(JigsawHuntingJourneyTests.Cases())
                 .Concat(JigsawHuntingHolesCheckpointTests.Cases)
                 .Concat(JigsawHuntingActThreeTests.Cases)
                 .Concat(JigsawHuntingBossTests.Cases)
@@ -550,4 +551,3 @@ internal static class HelloWorldTests
         Console.Out.Flush();
     }
 }
-
