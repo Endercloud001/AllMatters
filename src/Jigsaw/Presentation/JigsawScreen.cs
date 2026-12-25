@@ -260,10 +260,13 @@ public partial class JigsawScreen : Control
         explorationNotice.OffsetBottom = -20;
         canvas = new JigsawCanvas { OwnerScreen = this, FocusMode = FocusModeEnum.All, ClipContents = true, MouseFilter = MouseFilterEnum.Stop };
         paper.AddChild(canvas);
-        canvas.AnchorLeft = .08f;
-        canvas.AnchorTop = .11f;
-        canvas.AnchorRight = .92f;
-        canvas.AnchorBottom = .88f;
+        // Keep the clipping surface flush with the paper. The paper already
+        // owns the editor chrome, so a second inset here cuts off graveyard
+        // scenery at an invisible frame.
+        canvas.AnchorLeft = .01f;
+        canvas.AnchorTop = .01f;
+        canvas.AnchorRight = .99f;
+        canvas.AnchorBottom = .99f;
         overlay = new JigsawOverlay { OwnerScreen = this, ZIndex = 1, MouseFilter = MouseFilterEnum.Ignore };
         canvas.AddChild(overlay);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
@@ -731,9 +734,10 @@ public partial class JigsawScreen : Control
         poolTitle.OffsetTop = poolTitle.OffsetBottom = -6 * scale;
         adaptiveTheme.DefaultFontSize = (int)(22 * scale);
         root.OffsetTop = Size.Y * .12f;
-        root.OffsetLeft = 20 * scale;
-        root.OffsetRight = -20 * scale;
-        root.OffsetBottom = -20 * scale;
+        bool exploring = map.Phase == JigsawPhase.Exploring;
+        root.OffsetLeft = (exploring ? 4 : 20) * scale;
+        root.OffsetRight = -(exploring ? 4 : 20) * scale;
+        root.OffsetBottom = -(exploring ? 4 : 20) * scale;
         float poolWidth = Size.Y <= 800 ? 240 : 300 * scale, buttonWidth = Size.Y <= 800 ? 225 : 300 * scale;
         poolFrame.CustomMinimumSize = new(poolWidth, 0);
         foreach (var (_, card) in poolButtons)

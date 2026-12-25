@@ -432,6 +432,10 @@ internal static class JigsawPresentationTests
   Require(!view.PoolControl.Visible,"The exploration map must not retain the editor piece pool.");
   Require(!view.FindChildren("*","Button",true,false).OfType<Button>().Any(b=>b.Text=="继续前行"&&b.IsVisibleInTree()),"Exploration has no redundant Continue button.");
   Require(!view.FindChildren("*","Label",true,false).OfType<Label>().Any(l=>l.Text.Contains("你的愿望实现了")&&l.IsVisibleInTree()),"Exploration hides the completed Ancient dialogue.");
+  Require(view.MapControl.AnchorLeft<=.02f&&view.MapControl.AnchorTop<=.02f&&view.MapControl.AnchorRight>=.98f&&view.MapControl.AnchorBottom>=.98f,"Map canvas leaves only a narrow paper-edge clip inset.");
+  var root=(HBoxContainer)AccessTools.Field(typeof(JigsawScreen),"root").GetValue(view)!;
+  float scale=Math.Max(.75f,view.Size.Y/1080f);
+  Require(Math.Abs(root.OffsetLeft)<=4*scale+.1f&&Math.Abs(root.OffsetRight)<=4*scale+.1f&&Math.Abs(root.OffsetBottom)<=4*scale+.1f,"Exploration layout removes the thick outer root frame.");
   } finally {view.Free();}
  }
  private static Task RetryInput()=>EntryActionInput(false);

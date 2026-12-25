@@ -215,6 +215,14 @@ internal static class JigsawGraveyardPaperMapTests
         var map = CreateExploringMap();
         paperMap.BuildLayout(map.Nodes, map.Edges, includeStandees: true);
         Check(paperMap.Standees.Count > 0 && paperMap.Signs.Count > 0, "Layout builds both standees and room signs.");
+        float nodeMinX = map.Nodes.Min(n => n.Center.X - n.Radius);
+        float nodeMaxX = map.Nodes.Max(n => n.Center.X + n.Radius);
+        float nodeMinY = map.Nodes.Min(n => n.Center.Y - n.Radius);
+        float nodeMaxY = map.Nodes.Max(n => n.Center.Y + n.Radius);
+        var outer = paperMap.Standees.Where(s => s.IsOuter).ToArray();
+        Check(outer.Length >= 4 && outer.Any(s => s.GridPos.X <= nodeMinX - 10f || s.GridPos.X >= nodeMaxX + 10f ||
+                                                   s.GridPos.Y <= nodeMinY - 7f || s.GridPos.Y >= nodeMaxY + 7f),
+            "Outer Graveyard decorations cover the broad overscan beyond the former single perimeter ring.");
         Check(paperMap.Signs.All(s => s.Room is not (JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss)),
             "Ancient and Boss nodes do not receive room signs.");
 

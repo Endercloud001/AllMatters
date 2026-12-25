@@ -698,21 +698,32 @@ internal sealed class JigsawGraveyardPaperMap
 
         float unitDiv = Math.Max(1f, table.Unit);
 
-        // 1. Outer perimeter ring (clearly outside the node core so zooming in causes outer props to lie flat).
+        // 1. Several broad perimeter rings. Keeping the layers deterministic
+        // fills the camera overscan without leaving a hard rectangle of grass.
         if (outerPool.Length > 0)
         {
-            float padX = 2.6f;
-            float padY = 2.4f;
-            float step = 2.2f;
-            for (float x = minX - padX; x <= maxX + padX; x += step)
+            // Inner-to-outer ranges intentionally reach well beyond the old
+            // single 2.6 by 2.4 ring, while spacing each layer to avoid clumps.
+            var layers = new (float PadX, float PadY, int Salt)[]
             {
-                TryAddRing(x, maxY + padY, outerPool, 101);
-                TryAddRing(x, minY - padY, outerPool, 211);
-            }
-            for (float y = minY - padY + step; y <= maxY + padY - step; y += step)
+                (2.6f, 2.4f, 101),
+                (5.4f, 4.4f, 503),
+                (8.4f, 6.4f, 907),
+                (11.5f, 8.5f, 1301)
+            };
+            foreach (var (padX, padY, salt) in layers)
             {
-                TryAddRing(minX - padX, y, outerPool, 307);
-                TryAddRing(maxX + padX, y, outerPool, 409);
+                const float step = 2.45f;
+                for (float x = minX - padX; x <= maxX + padX; x += step)
+                {
+                    TryAddRing(x, maxY + padY, outerPool, salt + 0);
+                    TryAddRing(x, minY - padY, outerPool, salt + 110);
+                }
+                for (float y = minY - padY + step; y <= maxY + padY - step; y += step)
+                {
+                    TryAddRing(minX - padX, y, outerPool, salt + 220);
+                    TryAddRing(maxX + padX, y, outerPool, salt + 330);
+                }
             }
         }
 
