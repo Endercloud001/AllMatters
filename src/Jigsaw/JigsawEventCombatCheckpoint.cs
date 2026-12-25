@@ -240,3 +240,4 @@ internal static class JigsawCaptureEmbeddedCombat
         throw new NotSupportedException("Harmony must bind the native embedded-room entry.");
 }
 
+

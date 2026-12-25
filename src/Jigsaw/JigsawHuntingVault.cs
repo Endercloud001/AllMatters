@@ -26,6 +26,9 @@ internal static class JigsawHuntingVaultOpening
         ((parent.GetType().FullName ?? "").EndsWith("ForgeryGallery", StringComparison.Ordinal)
             ? !combat.ShouldResumeParentEventAfterCombat : combat.ShouldResumeParentEventAfterCombat);
 
+    internal static bool IsVaultEvent(EventModel model) =>
+        (model.GetType().FullName ?? "") is "TreasureVault.Events.ForgeryGallery" or "TreasureVault.Events.VaultStoreroom";
+
     internal static EventModel? ResolveEvent(string parentId, bool resumes)
     {
         var type = FindType(resumes ? "TreasureVault.Events.VaultStoreroom" : "TreasureVault.Events.ForgeryGallery");
@@ -38,30 +41,35 @@ internal static class JigsawHuntingVaultOpening
 
     private static void Postfix(IRunState runState, ICombatState? combatState, ref Task __result)
     {
-        if (runState is not RunState native || combatState == null || !IsVaultHunt(native) ||
-            native.CurrentRoom is not CombatRoom room || !ReferenceEquals(room.CombatState, combatState) || Applied.TryGetValue(combatState, out _))
+        if (runState is not RunState native || combatState == null || native.CurrentRoom is not CombatRoom room ||
+            !IsCurrent(native, room, combatState) || Applied.TryGetValue(combatState, out _))
             return;
         __result = Apply(__result, native, room, combatState);
     }
 
-    private static bool IsVaultHunt(RunState native) => native.Act?.GetType().FullName == VaultAct &&
-        native.Players.FirstOrDefault() is { } owner && JigsawHuntingNative.RootIsHunted(owner);
-
-    private static bool IsElite(RunState native, CombatRoom room)
+    private static bool IsCurrent(RunState native, CombatRoom room, ICombatState combatState)
     {
-        if (room.ParentEventId != null) return false;
-        var map = JigsawNativeSession.TryGet(native)?.Map;
-        int? node = map?.CurrentNode ?? map?.PendingEntry?.NodeId;
-        return node != null && map!.Nodes.Single(n => n.Id == node).Room == JigsawRoom.Elite;
+        if (!ReferenceEquals(RunManager.Instance.DebugOnlyGetState(), native) || !ReferenceEquals(native.CurrentRoom, room) ||
+            !ReferenceEquals(room.CombatState, combatState) || native.Players.FirstOrDefault() is not { } owner ||
+            native.Act?.GetType().FullName != VaultAct || !JigsawHuntingNative.RootIsHunted(owner))
+            return false;
+        if (room.ParentEventId == null)
+            return native.CurrentRoomCount == 1 && room.RoomType is RoomType.Monster or RoomType.Elite;
+        return native.CurrentRoomCount == 2 && native.BaseRoom is EventRoom parent &&
+            room.ParentEventId == parent.CanonicalEvent.Id &&
+            IsEventCombat(parent.CanonicalEvent, room);
     }
+
+    private static bool IsElite(CombatRoom room) => room.ParentEventId == null && room.RoomType == RoomType.Elite;
 
     private static async Task Apply(Task original, RunState native, CombatRoom room, ICombatState combatState)
     {
         await original;
-        if (!IsVaultHunt(native) || !ReferenceEquals(native.CurrentRoom, room) || !ReferenceEquals(room.CombatState, combatState) || Applied.TryGetValue(combatState, out _)) return;
+        if (!IsCurrent(native, room, combatState) || Applied.TryGetValue(combatState, out _))
+            return;
         Applied.Add(combatState, new object());
         var context = new ThrowingPlayerChoiceContext();
-        if (IsElite(native, room))
+        if (IsElite(room))
         {
             foreach (var player in combatState.Players)
             {
@@ -71,13 +79,15 @@ internal static class JigsawHuntingVaultOpening
             return;
         }
         var cardType = FindType(WaxCard);
-        if (cardType == null) return;
+        if (cardType == null)
+            return;
         foreach (var player in combatState.Players)
         {
             for (int i = 0; i < 3; i++)
             {
                 var card = CreateCard(combatState, cardType, player);
-                if (card == null) return;
+                if (card == null)
+                    return;
                 await CardPileCmd.Add(card, PileType.Draw, CardPilePosition.Bottom, null, skipVisuals: true);
             }
             await CardPileCmd.Shuffle(context, player);
@@ -88,10 +98,14 @@ internal static class JigsawHuntingVaultOpening
     {
         var method = typeof(ModelDb).GetMethods(BindingFlags.Public | BindingFlags.Static)
             .SingleOrDefault(m => m.Name == "Card" && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1);
-        if (method?.MakeGenericMethod(cardType).Invoke(null, null) is not CardModel canonical) return null;
+        if (method?.MakeGenericMethod(cardType).Invoke(null, null) is not CardModel canonical)
+            return null;
         return combat.CreateCard(canonical, owner);
     }
 
-    private static Type? FindType(string fullName) => AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType(fullName, false)).FirstOrDefault(t => t != null);
+    private static Type? FindType(string fullName) => AppDomain.CurrentDomain.GetAssemblies()
+        .Select(a => a.GetType(fullName, false)).FirstOrDefault(t => t != null);
 }
+
+
 
