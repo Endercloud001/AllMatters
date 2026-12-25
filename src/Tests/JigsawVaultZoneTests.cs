@@ -12,7 +12,8 @@ internal static class JigsawVaultZoneTests
             ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism),
             ("Jigsaw Treasure Vault zones hover priority and Chinese fallback", HoverPriority),
             ("Jigsaw Treasure Vault zones save validation rejects malformed assignments", SaveValidation)
-        }) yield return test;
+        })
+            yield return test;
         if (Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL") is { Length: > 0 } path && File.Exists(path))
             yield return ("Jigsaw Treasure Vault zones native DLL Install and MapZones patch", () => NativeInstall(path));
     }
@@ -91,7 +92,8 @@ internal static class JigsawVaultZoneTests
         Check(run.FinishAutomatic(run.AutomaticOperation!, JigsawAutomatic.Solve(run, 0)).Success, "Automatic map accepted.");
         var zones = new Dictionary<int, JigsawVaultZoneType>();
         var nodes = run.Nodes.Where(n => n.Room is JigsawRoom.Combat or JigsawRoom.Elite).Take(3).ToArray();
-        foreach (var node in nodes) zones[node.Id] = JigsawVaultZoneType.FloodedHold;
+        foreach (var node in nodes)
+            zones[node.Id] = JigsawVaultZoneType.FloodedHold;
         typeof(JigsawRun).GetField("vaultZones", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(run, zones);
         var hit = visuals.GetMethod("Hit", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         var point = (Func<GridPoint, Godot.Vector2>)(p => new Godot.Vector2(p.X, -p.Y));
@@ -121,6 +123,7 @@ internal static class JigsawVaultZoneTests
     }
     private static void Check(bool value, string message)
     {
-        if (!value) throw new Exception(message);
+        if (!value)
+            throw new Exception(message);
     }
 }
