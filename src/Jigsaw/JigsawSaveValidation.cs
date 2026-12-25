@@ -68,7 +68,10 @@ internal static class JigsawSaveValidation
                     Require(rails.Branches.SelectMany(path => path).All(placedIds.Contains), "Journey railway references an unplaced node.");
                     var edgeSet = placedEdges.Select(e => (Math.Min(e.First, e.Second), Math.Max(e.First, e.Second))).ToHashSet();
                     Require(rails.RailEdges.All(e => edgeSet.Contains((Math.Min(e.First, e.Second), Math.Max(e.First, e.Second)))), "Journey railway contains an absent edge.");
-                    Require(rails.Stations.Length == 2 && rails.Stations.All(id => !forbidden.Contains(id)) && rails.Stations.All(id => rails.Branches.Any(path => path[0] == id)), "Invalid Journey railway stations.");
+                    var expectedStations = rails.Branches.SelectMany(path => path)
+                        .Where(id => id != target && id != 0 && !forbidden.Contains(id))
+                        .Distinct().Order().ToArray();
+                    Require(rails.Stations.SequenceEqual(expectedStations), "Invalid Journey railway stations.");
                     Require(rails.Junctions.All(id => !forbidden.Contains(id) &&
                         (rails.Branches.Count(path => path.Contains(id)) == 2 || rails.RailEdges.Count(e => e.Touches(id)) > 2)), "Invalid Journey railway junction.");
                 }

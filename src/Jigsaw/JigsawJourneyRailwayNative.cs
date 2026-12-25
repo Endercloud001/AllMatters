@@ -47,15 +47,22 @@ internal static class JigsawJourneyRailwayNative
         var coord = state.CurrentMapCoord;
         if (!coord.HasValue)
             return;
-        __result = CreateProxyPlan(coord.Value, map);
+        int? node = logical.PendingEntry?.NodeId ?? logical.CurrentNode;
+        bool station = node is int id && logical.IsJourneyStation(id);
+        __result = CreateProxyPlan(coord.Value, map, station);
     }
 
-    private static bool RewardsPrefix() => JigsawNativeSession.Current?.Map?.IsJourneyAct != true;
+    private static bool RewardsPrefix(ref bool __result)
+    {
+        if (JigsawNativeSession.Current?.Map?.IsJourneyAct == true)
+        { __result = true; return false; }
+        return true;
+    }
 
     private static bool TryMap(RunState state, out ActMap map) { map = state.Map!; return map != null; }
     private static bool IsJourneyDualBossMap(RunState state) => JigsawNativeSession.TryGet(state)?.Map?.IsJourneyAct == true;
 
-    private static object? CreateProxyPlan(MapCoord current, ActMap map)
+    private static object? CreateProxyPlan(MapCoord current, ActMap map, bool station)
     {
         var type = AccessTools.TypeByName("STS2_Things.Map.Journey.JourneyRailwayPlan");
         if (type == null)
@@ -64,19 +71,30 @@ internal static class JigsawJourneyRailwayNative
         {
             var setType = typeof(HashSet<>).MakeGenericType(typeof(ValueTuple<MapCoord, MapCoord>));
             var set = Activator.CreateInstance(setType)!;
+            var branchType = AccessTools.TypeByName("STS2_Things.Map.Journey.JourneyRailBranch");
+            if (branchType == null)
+                return null;
+            var branchCtor = branchType.GetConstructor([typeof(IReadOnlyList<MapCoord>), typeof(int), typeof(bool)]);
+            if (branchCtor == null)
+                return null;
+            var branch = branchCtor.Invoke([new[] { current }, 1, true]);
+            var branches = station ? Array.CreateInstance(branchType, 1) : Array.CreateInstance(branchType, 0);
+            if (station)
+                branches.SetValue(branch, 0);
             var ctor = type.GetConstructors().FirstOrDefault(c =>
-                c.GetParameters() is [{ ParameterType: var a }, { ParameterType: var b }, ..] &&
-                a.IsAssignableFrom(typeof(MapCoord[])) && b.IsAssignableFrom(setType) && c.GetParameters().Length == 6);
+                c.GetParameters().Length == 7 &&
+                c.GetParameters()[0].ParameterType.IsAssignableFrom(branches.GetType()) &&
+                c.GetParameters()[1].ParameterType.IsAssignableFrom(setType));
             if (ctor == null)
                 return null;
             var railBoss = map.SecondBossMapPoint?.coord ?? current;
             var corridor = map.BossMapPoint?.coord ?? current;
-            return ctor.Invoke([new[] { current }, set, railBoss, corridor, 1, 0]);
+            return ctor.Invoke([branches, set, railBoss, corridor, 1, 0, false]);
         }
         catch { return null; }
     }
 
-    internal static bool IsJourneyDualBossMap(JigsawRun? map) => map?.IsJourneyAct == true && map.JourneyRailways is not null;
+    internal static bool IsJourneyDualBossMap(JigsawRun? map) => map?.IsJourneyAct == true;
 
     internal static bool IsRailStation(JigsawRun? map, int? pendingEntry = null)
     {

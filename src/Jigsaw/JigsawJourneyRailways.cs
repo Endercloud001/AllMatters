@@ -18,15 +18,23 @@ internal static class JigsawJourneyRailways
         if (!bosses.Journey || bosses.Second.Count != 1)
             return new([], [], [], []);
         int target = bosses.Second.Single();
-        var forbidden = bosses.First.Append(0).ToHashSet();
+        var corridor = bosses.First.ToHashSet();
+        var forbidden = corridor.Append(0).ToHashSet();
         var graph = nodes.Select(n => n.Id).Where(id => !forbidden.Contains(id)).ToHashSet();
         var links = edges.Where(e => graph.Contains(e.First) && graph.Contains(e.Second)).ToArray();
-        var candidates = graph.Where(id => id != target).Select(id => (Id: id, Distance: Distance(id, target, links), Degree: links.Count(e => e.Touches(id))))
-            .Where(x => x.Distance >= 0).ToArray();
+        var candidates = FindCandidates(graph, links, target);
+        // Ancient may be a cut vertex. Prefer the component reachable without it,
+        // but use it as transit when that component cannot provide two starts.
+        if (candidates.Length < 2)
+        {
+            graph = nodes.Select(n => n.Id).Where(id => !corridor.Contains(id)).ToHashSet();
+            links = edges.Where(e => graph.Contains(e.First) && graph.Contains(e.Second)).ToArray();
+            candidates = FindCandidates(graph.Where(id => id != 0).ToHashSet(), links, target);
+        }
         if (candidates.Length == 0)
             return new([], [], [], []);
         var leaves = candidates.Where(x => x.Degree == 1).ToArray();
-        var pool = (leaves.Length >= 2 ? leaves : candidates)
+        var pool = (leaves.Length >= 2 ? leaves : leaves.Concat(candidates.Where(c => leaves.All(l => l.Id != c.Id)).OrderByDescending(c => c.Distance).Take(2 - leaves.Length)))
             .OrderByDescending(x => x.Distance).ThenBy(x => x.Id).ToArray();
         var best = (Score: long.MinValue, A: Array.Empty<int>(), B: Array.Empty<int>());
         foreach (var a in pool)
@@ -55,8 +63,14 @@ internal static class JigsawJourneyRailways
             .GroupBy(e => e.First).Where(g => g.Count() > 2).Select(g => g.Key))
             .Union(rail.Where(e => e.First != target && e.Second != target)
             .GroupBy(e => e.Second).Where(g => g.Count() > 2).Select(g => g.Key)).Order().ToArray();
-        return new([best.A, best.B], rail, [best.A[0], best.B[0]], junctions);
+        var stations = best.A.Concat(best.B).Where(id => id != target && id != 0).Distinct().Order().ToArray();
+        return new([best.A, best.B], rail, stations, junctions.Where(id => id != 0).ToArray());
     }
+
+    private static (int Id, int Distance, int Degree)[] FindCandidates(HashSet<int> graph, IReadOnlyList<JigsawEdge> links, int target)
+        => graph.Where(id => id != target)
+            .Select(id => (Id: id, Distance: Distance(id, target, links), Degree: links.Count(e => e.Touches(id))))
+            .Where(x => x.Distance >= 0).ToArray();
 
     private static int Distance(int start, int target, IReadOnlyList<JigsawEdge> edges)
         => Path(start, target, edges).Length is var length && length == 0 ? -1 : length - 1;
