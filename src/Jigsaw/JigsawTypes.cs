@@ -90,6 +90,8 @@ public sealed record JigsawSave(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Dictionary<int, JigsawShameMachine>? ShameRegions { get; init; }
     public Dictionary<int, JigsawVaultZoneType>? VaultZones { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public JigsawJourneyRailwayState? JourneyRailways { get; init; }
     /// Null means VIP conversion has not run. An empty array is an applied zero-result conversion.
     public int[]? VipTreasureNodes { get; init; }
     // Deterministic previews for previously opaque Vault nodes. Unknown is an

@@ -25,7 +25,9 @@ public static class ModEntry
         ModTypeDiscoveryHub.RegisterModAssembly(ModId, typeof(ModEntry).Assembly);
         RitsuLibFramework.EnsureGodotScriptsRegistered(typeof(ModEntry).Assembly,
             RitsuLibFramework.CreateLogger(ModId));
-        new Harmony(ModId).PatchAll(typeof(ModEntry).Assembly);
+        var harmony = new Harmony(ModId);
+        harmony.PatchAll(typeof(ModEntry).Assembly);
+        Jigsaw.JigsawJourneyRailwayNative.Install(harmony);
         GD.Print($"[{ModId}] Hello World adjustment and returning events loaded.");
     }
 }

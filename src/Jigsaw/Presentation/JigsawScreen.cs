@@ -1166,6 +1166,7 @@ public partial class JigsawScreen : Control
                 if (!gm.DrawPath(target, start, end, Cell))
                     JigsawNativeArt.DrawPath(target, start, end, Cell, new Color("554637"));
             }
+            JigsawJourneyRailwayDraw.Draw(target, map, GridToCanvas, Cell);
             flags?.DrawRoutes(target, map.Nodes, GridToCanvas, Cell, now);
             if (decorations)
                 gm.DrawDecorations(target, GridFloatToCanvas, Cell);
@@ -1189,6 +1190,7 @@ public partial class JigsawScreen : Control
             var dot = toll == null ? null : LoadTollDot(CanPassToll(toll));
             JigsawNativeArt.DrawPath(target, start, end, Cell, dot == null ? new Color("554637") : Colors.White, dot);
         }
+        JigsawJourneyRailwayDraw.Draw(target, map, GridToCanvas, Cell);
         flags?.DrawRoutes(target, map.Nodes, GridToCanvas, Cell, now);
         foreach (var n in map.Nodes)
             DrawNode(target, n, GridToCanvas(n.Center), false);

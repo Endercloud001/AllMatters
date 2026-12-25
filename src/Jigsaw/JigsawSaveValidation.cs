@@ -49,6 +49,7 @@ internal static class JigsawSaveValidation
         Require(all.All(n => quota.ContainsKey(n.OriginalRoom)) && quota.All(q => all.Count(n => n.OriginalRoom == q.Key) == q.Value), "Original room quota is invalid.");
         Require(JigsawShameMachines.ValidPool(save.Pool, save.IsShameAct), "Invalid Shame machine rooms.");
         Require(save.IsJourneyAct || !save.JourneyHighAscension, "Journey high ascension flag requires a Journey act.");
+        var placedIds = save.Pool.Where(p => save.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.Nodes).Select(n => n.Id).Append(0).ToHashSet();
         var bosses = new JigsawBossPlan(all, save.IsJourneyAct, save.JourneyHighAscension);
         if (save.IsJourneyAct)
         {
@@ -59,6 +60,18 @@ internal static class JigsawSaveValidation
                 var placedPieces = save.Pool.Where(piece => save.Placements.Any(placement => placement.PieceId == piece.Id));
                 var placedEdges = placedPieces.SelectMany(piece => piece.InternalEdges).Concat(save.ExternalEdges).ToArray();
                 Require(bosses.HasIndependentRoutes(placedEdges) && bosses.IndependentRoutesWithin(placedEdges, save.Budget), "Journey Boss routes must be independently reachable within budget.");
+                if (save.JourneyRailways is { } rails)
+                {
+                    int target = bosses.Second.Single();
+                    var forbidden = bosses.First.Append(0).ToHashSet();
+                    Require(rails.Branches.Length == 2 && rails.Branches.All(path => path.Length >= 2 && path[^1] == target && !path.Any(forbidden.Contains)), "Invalid Journey railway branches.");
+                    Require(rails.Branches.SelectMany(path => path).All(placedIds.Contains), "Journey railway references an unplaced node.");
+                    var edgeSet = placedEdges.Select(e => (Math.Min(e.First, e.Second), Math.Max(e.First, e.Second))).ToHashSet();
+                    Require(rails.RailEdges.All(e => edgeSet.Contains((Math.Min(e.First, e.Second), Math.Max(e.First, e.Second)))), "Journey railway contains an absent edge.");
+                    Require(rails.Stations.Length == 2 && rails.Stations.All(id => !forbidden.Contains(id)) && rails.Stations.All(id => rails.Branches.Any(path => path[0] == id)), "Invalid Journey railway stations.");
+                    Require(rails.Junctions.All(id => !forbidden.Contains(id) &&
+                        (rails.Branches.Count(path => path.Contains(id)) == 2 || rails.RailEdges.Count(e => e.Touches(id)) > 2)), "Invalid Journey railway junction.");
+                }
             }
         }
         Require(save.IsJourneyAct || bosses.First.Count == 1 && bosses.Second.Count <= 1 ||
@@ -158,7 +171,6 @@ internal static class JigsawSaveValidation
                 Require(secondBoss == null ? bossEdges.Length == 1 : bossPiece.Nodes.Contains(secondBoss) && bossEdges.Length == 2 && bossEdges.Any(e => e.Touches(secondBoss.Id)) && bossPiece.InternalEdges.Count(e => e.Touches(secondBoss.Id)) == 1, "Boss pool must retain a terminal chain.");
         }
         Require(save.Placements.All(p => save.Pool.Any(piece => piece.Id == p.PieceId) && p.Rotation >= 0 && p.Rotation < 4) && save.Placements.Select(p => p.PieceId).Distinct().Count() == save.Placements.Length, "Invalid placement.");
-        var placedIds = save.Pool.Where(p => save.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.Nodes).Select(n => n.Id).Append(0).ToHashSet();
         Require(save.Steps >= 0 && save.FirstProgress >= 0 && save.FirstProgress <= save.Steps && save.NextEntry >= save.Steps, "Invalid exploration progress.");
         Require(save.Visited.Contains(0) && save.Completed.Contains(0) && save.Visited.All(placedIds.Contains) && save.Completed.All(save.Visited.Contains), "Invalid explored node IDs.");
         Require(save.Visited.Distinct().Count() == save.Visited.Length && save.Completed.Distinct().Count() == save.Completed.Length && save.FirstProgress == save.Visited.Length - 1, "Invalid first-entry progress.");

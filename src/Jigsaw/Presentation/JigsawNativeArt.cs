@@ -248,6 +248,11 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
     }
 
     internal Texture2D? AncientOutline() => act?.Ancient?.MapIconOutline;
+    internal Texture2D JourneyBackground() => Load("packed/map/map_bgs/journey/map_middle_journey.png") ?? paperMiddle;
+    internal Texture2D JourneyRest() => Load("atlases/ui_atlas.sprites/map/icons/map_rest.png") ?? Icon(JigsawRoom.Rest);
+    internal Texture2D JourneyQuestion() => Load("atlases/ui_atlas.sprites/map/icons/map_unknown.png") ?? Icon(JigsawRoom.Unknown);
+    internal Texture2D JourneyCorridorPath() => Load("atlases/ui_atlas.sprites/map/icons/map_dot.png") ?? MapDecoration("map_dot");
+    internal Node2D? JourneyBoss(JigsawRoom room, int node = 0) => Boss(room, node);
     internal Color MapBgColor => act?.MapBgColor ?? Colors.White;
     internal Color MapInkColor => act?.MapUntraveledColor ?? Colors.White;
 }
