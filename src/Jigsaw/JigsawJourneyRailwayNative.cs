@@ -1,8 +1,10 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Nodes.Screens;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace AllMatters.Jigsaw;
@@ -14,43 +16,103 @@ internal static class JigsawJourneyRailwayNative
         MethodInfo Dual, MethodInfo Resolve, MethodInfo Proceed);
 
     private static readonly object Sync = new();
-    private static Bindings? bindings;
+    // Bindings belong to the collectible assembly that owns the journey plan. Weak keys let an old
+    // Things implementation unload instead of keeping its patches alive for a later assembly.
+    private static readonly ConditionalWeakTable<Assembly, Bindings> bindings = new();
 
     internal static bool EnsureInstalled()
     {
+        var host = AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly);
+        return TryInstall(AppDomain.CurrentDomain.GetAssemblies()
+            .Where(a => !a.IsCollectible || AssemblyLoadContext.GetLoadContext(a) == host));
+    }
+
+    internal static bool TryInstall(IEnumerable<Assembly> assemblies)
+    {
+        var plans = assemblies.Select(a => a.GetType(Journey + "JourneyRailwayPlan")).OfType<Type>().ToArray();
+        if (plans.Length == 0)
+            return false;
         lock (Sync)
         {
-            if (bindings != null)
-                return true;
-            var host = AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly);
-            var plan = AppDomain.CurrentDomain.GetAssemblies()
-                .Where(a => !a.IsCollectible || AssemblyLoadContext.GetLoadContext(a) == host)
-                .Select(a => a.GetType(Journey + "JourneyRailwayPlan")).FirstOrDefault(t => t != null);
-            if (plan == null)
-                return false;
-            var branch = plan.Assembly.GetType(Journey + "JourneyRailBranch");
-            var rewards = plan.Assembly.GetType(Journey + "JourneyRewardsProceedPatch");
-            if (branch == null || rewards == null)
-                return false;
-            var branchCtor = branch.GetConstructor([typeof(IReadOnlyList<MapCoord>), typeof(int), typeof(bool)]);
-            var planCtor = plan.GetConstructor([typeof(IReadOnlyList<>).MakeGenericType(branch),
-                typeof(IReadOnlySet<(MapCoord, MapCoord)>), typeof(MapCoord), typeof(MapCoord), typeof(int), typeof(int), typeof(bool)]);
-            Type[] signature = [typeof(IRunState), typeof(ActMap)];
-            var dual = plan.GetMethod("IsJourneyDualBossMap", signature);
-            var resolve = plan.GetMethod("Resolve", signature);
-            var proceed = rewards.GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static, null, [typeof(NRewardsScreen)], null);
-            if (branchCtor == null || planCtor == null || dual == null || resolve == null || proceed == null)
-                return false;
+            bool installed = false;
+            foreach (var plan in plans)
+            {
+                if (bindings.TryGetValue(plan.Assembly, out _))
+                {
+                    installed = true;
+                    continue;
+                }
+                if (Install(plan) is { } api)
+                {
+                    bindings.Add(plan.Assembly, api);
+                    installed = true;
+                }
+            }
+            return installed;
+        }
+    }
 
-            var api = new Bindings(branch, branchCtor, planCtor, dual, resolve, proceed);
-            var harmony = new Harmony("AllMatters.JourneyRailway");
-            var owner = typeof(JigsawJourneyRailwayNative);
+    private static Bindings? Install(Type plan)
+    {
+        var branch = plan.Assembly.GetType(Journey + "JourneyRailBranch");
+        var rewards = plan.Assembly.GetType(Journey + "JourneyRewardsProceedPatch");
+        if (branch == null || rewards == null)
+            return null;
+        var branchCtor = branch.GetConstructor([typeof(IReadOnlyList<MapCoord>), typeof(int), typeof(bool)]);
+        var planCtor = plan.GetConstructor([typeof(IReadOnlyList<>).MakeGenericType(branch),
+            typeof(IReadOnlySet<(MapCoord, MapCoord)>), typeof(MapCoord), typeof(MapCoord), typeof(int), typeof(int), typeof(bool)]);
+        Type[] signature = [typeof(IRunState), typeof(ActMap)];
+        var dual = plan.GetMethod("IsJourneyDualBossMap", signature);
+        var resolve = plan.GetMethod("Resolve", signature);
+        var proceed = rewards.GetMethod("Prefix", BindingFlags.NonPublic | BindingFlags.Static, null, [typeof(NRewardsScreen)], null);
+        if (branchCtor == null || planCtor == null || dual == null || resolve == null || proceed == null)
+            return null;
+
+        var api = new Bindings(branch, branchCtor, planCtor, dual, resolve, proceed);
+        var harmony = new Harmony($"AllMatters.JourneyRailway.{plan.Assembly.ManifestModule.ModuleVersionId:N}.{Guid.NewGuid():N}");
+        var owner = typeof(JigsawJourneyRailwayNative);
+        try
+        {
             harmony.Patch(api.Proceed, prefix: new HarmonyMethod(owner, nameof(RewardsPrefix)));
             harmony.Patch(api.Resolve, prefix: new HarmonyMethod(AccessTools.Method(owner, nameof(ResolvePrefix)).MakeGenericMethod(plan)));
             harmony.Patch(api.Dual, prefix: new HarmonyMethod(owner, nameof(DualPrefix)));
-            bindings = api;
-            return true;
+            var route = plan.Assembly.GetType("STS2_Things.Audio.JourneyActMusicController")?
+                .GetMethod("ResolveRoute", BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.ExactBinding,
+                    null, [typeof(IRunState), typeof(AbstractRoom)], null);
+            if (route?.ReturnType is { IsEnum: true, Name: "RouteKind" } kind &&
+                Enum.IsDefined(kind, "Train") && Enum.IsDefined(kind, "Corridor"))
+                harmony.Patch(route, prefix: new HarmonyMethod(AccessTools.Method(owner, nameof(RoutePrefix)).MakeGenericMethod(kind)));
+            if (AssemblyLoadContext.GetLoadContext(plan.Assembly) is { IsCollectible: true } context)
+            {
+                var assembly = plan.Assembly;
+                context.Unloading += _ =>
+                {
+                    // Harmony keeps patch metadata keyed by the patched methods; release it so the
+                    // collectible context and its assembly can be collected.
+                    try
+                    { harmony.UnpatchAll(harmony.Id); }
+                    catch (Exception) { }
+                    lock (Sync)
+                        bindings.Remove(assembly);
+                };
+            }
+            return api;
         }
+        catch
+        {
+            harmony.UnpatchAll(harmony.Id);
+            throw;
+        }
+    }
+
+    // Things checks the previous room's content IDs before Resolve, then treats RailBossCoord
+    // as a station even on projections without a second boss point. Neither identifies a puzzle node.
+    private static bool RoutePrefix<T>(IRunState __0, ref T __result) where T : struct, Enum
+    {
+        if (Active(__0) is not { } map || (map.PendingEntry?.NodeId ?? map.CurrentNode) is not int id)
+            return true;
+        __result = Enum.Parse<T>(map.IsJourneyStation(id) || map.Bosses.Second.Contains(id) ? "Train" : "Corridor");
+        return false;
     }
 
     private static JigsawRun? Active(IRunState? state) =>
@@ -67,7 +129,8 @@ internal static class JigsawJourneyRailwayNative
     // Skip native reconstruction and its ActMap cache. The same projection can represent a different destination.
     private static bool ResolvePrefix<T>(IRunState? __0, ActMap? __1, ref T? __result) where T : class
     {
-        if (__0 is not RunState state || Active(state) is not { } map || bindings is not { } api)
+        if (__0 is not RunState state || Active(state) is not { } map ||
+            !bindings.TryGetValue(typeof(T).Assembly, out var api))
             return true;
         __result = null;
         if (__1 == null || state.CurrentMapCoord is not { } coord)

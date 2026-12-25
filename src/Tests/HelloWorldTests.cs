@@ -82,6 +82,7 @@ internal static class HelloWorldTests
                 .Concat(EventFeedbackTests.Cases).Concat(AmbrosiaTests.Cases)
                 .Concat(JungleMazeAdventureTests.Cases).Concat(WhisperingHollowTests.Cases).Concat(HolesTests.Cases).Concat(TeaTrialTests.Cases)
                 .Concat(NativeLockedOptionTests.Cases).Concat(NativeVegetationTests.Cases).Concat(JigsawDomainTests.Cases).Concat(JigsawJourneyBossTests.Cases()).Concat(JigsawShameLowAscensionBossTests.Cases()).Concat(JigsawShameHighAscensionBossTests.Cases()).Concat(JigsawVaultZoneTests.Cases()).Concat(JigsawVaultVipTests.Cases()).Concat(JigsawVaultStaffTests.Cases()).Concat(JigsawVaultDualTicketTests.Cases()).Concat(JigsawNativeTests.Cases).Concat(JigsawPresentationTests.Cases).Concat(JigsawJourneyRailwayTests.Cases)
+                .Concat(JigsawJourneyRoomsTests.Cases)
                 .Concat(JigsawHuntingTests.Cases).Concat(JigsawHuntingNativeTests.Cases).Concat(JigsawHuntingTreasureTests.Cases).Concat(JigsawCompatibilityTests.Cases).Concat(JigsawFlightCompatibilityTests.Cases).Concat(JigsawCombatCheckpointTests.Cases).Concat(JigsawHuntingUnderdocksTests.Cases).Concat(JigsawHuntingCombatTests.Cases).Concat(JigsawRecoveryNetworkTests.Cases)
 #if !STS2_PUBLIC
                 .Concat(NativeMuseumOfTortureTests.Cases)
