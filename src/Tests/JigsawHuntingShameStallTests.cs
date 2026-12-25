@@ -57,7 +57,8 @@ internal static class JigsawHuntingShameStallTests
         try
         {
             NativeEventTests.Check(ModelDb.Contains(stallType), "TheShame ShameStall is available when the Workshop DLL is loaded.");
-            var parent = ModelDb.GetById<EventModel>(ModelDb.GetId(eventType)).ToMutable();
+            var parent = ModelDb.GetById<EventModel>(ModelDb.GetId(eventType));
+            var parentState = parent.ToMutable();
             var run = RunState.CreateForTest([Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1)], [ModelDb.Act<Hive>()], seed: "SHAME_STALL_EVENT");
             ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(actType)).ToMutable();
             var encounter = ModelDb.GetById<EncounterModel>(ModelDb.GetId(encounterType)).ToMutable();
@@ -78,8 +79,8 @@ internal static class JigsawHuntingShameStallTests
                 NativeEventTests.Check(!JigsawHuntingShame.IsEventCombat(parent, nonResuming), "A non-resuming Shame event combat is excluded.");
                 NativeEventTests.Check(JigsawHuntingShame.ResolveEventCombat(parent.Id, encounter.Id, true)?.Id == parent.Id,
                     "The Shame event combat checkpoint resolves its parent from serialized IDs.");
-                JigsawHuntingShame.RestoreEventPhase(parent, victory: false);
-                NativeEventTests.Check(!parent.IsFinished, "The Shame event combat checkpoint restores its WAIT page without finishing the parent event.");
+                JigsawHuntingShame.RestoreEventPhase(parentState, victory: false);
+                NativeEventTests.Check(!parentState.IsFinished, "The Shame event combat checkpoint restores its WAIT page without finishing the parent event.");
                 await Hook.BeforeCombatStart(run, battle.Combat);
                 await Hook.BeforeCombatStart(run, battle.Combat);
                 int stalls = PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
