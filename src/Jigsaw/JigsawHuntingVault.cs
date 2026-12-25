@@ -39,8 +39,9 @@ internal static class JigsawHuntingVaultOpening
             // VaultStoreroom resumes its crate sequence after the ambush. Its native
             // Resume implementation restores _opened/_ambushed and regenerates options.
             EnsureEventsKey("VAULT_STOREROOM.pages.AFTER_AMBUSH.description");
-            EnsureOptionKeys("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.OPEN_SAFE");
-            EnsureOptionKeys("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.LEAVE");
+            EnsureOptionKeys("VAULT_STOREROOM.pages.ALL.options.OPEN_SAFE");
+            EnsureOptionKeys("VAULT_STOREROOM.pages.ALL.options.OPEN_LAST");
+            EnsureOptionKeys("VAULT_STOREROOM.pages.ALL.options.LEAVE");
             _ = model.Resume(null!);
             return;
         }
