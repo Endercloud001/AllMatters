@@ -14,7 +14,7 @@ public enum JigsawPhase { Editing, Inspecting, Generating, Ancient, Exploring }
 public enum EndChoice { Manual, Automatic }
 public enum JigsawFailure
 {
-    None, RuntimeError, UnknownPlayer, PieceUnavailable, NoHeldPiece, CannotEditPaths, InternalPathFixed, ReservedPath, CannotSelectPaths, UnknownNode, EditIncomplete, InspectionUnauthorized, BossUnreachable, BossOverBudget, DisconnectedLayout, BossNotTerminal, BossBlocksOrdinaryRooms, NotEditable, NotAncient, AncientIncomplete, StaleEntry, StaleCompletion, InsufficientClearance, MissingEndpoint, MisalignedPath, InvalidInternalPath, InvalidExternalEndpoint, InvalidExternalGap, OccupiedPort, IntersectingPaths, PathThroughNode, TooManyPairPaths
+    None, RuntimeError, UnknownPlayer, PieceUnavailable, NoHeldPiece, CannotEditPaths, InternalPathFixed, ReservedPath, CannotSelectPaths, UnknownNode, EditIncomplete, InspectionUnauthorized, BossUnreachable, BossOverBudget, DisconnectedLayout, BossNotTerminal, BossBlocksOrdinaryRooms, NotEditable, NotAncient, AncientIncomplete, StaleEntry, StaleCompletion, InsufficientClearance, MissingEndpoint, MisalignedPath, InvalidInternalPath, InvalidExternalEndpoint, InvalidExternalGap, OccupiedPort, IntersectingPaths, PathThroughNode, TooManyPairPaths, ShameMachineRequirements
 }
 public readonly record struct JigsawResult(bool Success, string Reason = "", JigsawFailure Failure = JigsawFailure.None)
 {
@@ -25,6 +25,9 @@ public readonly record struct JigsawResult(bool Success, string Reason = "", Jig
 [method: System.Text.Json.Serialization.JsonConstructor]
 public sealed record JigsawPieceNode(int Id, GridPoint Offset, JigsawRoom Room, JigsawRoom OriginalRoom)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public JigsawShameMachine? ShameMachine { get; init; }
+
     public JigsawPieceNode(int id, GridPoint offset, JigsawRoom room) : this(id, offset, room, room) { }
 }
 public sealed record JigsawEdge(int First, int Second, bool Internal = false)
@@ -36,6 +39,8 @@ public sealed record JigsawPiece(int Id, JigsawShape Shape, IReadOnlyList<Jigsaw
 public sealed record JigsawPlacement(int PieceId, GridPoint Anchor, int Rotation);
 public sealed record JigsawNode(int Id, int? PieceId, JigsawRoom Room, GridPoint Center)
 {
+    public JigsawShameMachine? ShameMachine { get; init; }
+
     public int Radius => Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss ? 1 : 0;
 }
 public sealed record JigsawHolding(int PieceId, int Rotation);
@@ -65,6 +70,9 @@ public sealed record JigsawSave(
     [property: JsonRequired] long NextEntry,
     [property: JsonRequired] ulong[] AncientCompleted)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool IsShameAct { get; init; }
+
     public int StepRelicBonus { get; init; }
     public ulong[]? OriginalPlayers { get; init; }
     public JigsawLayout? AutomaticWitness { get; init; }

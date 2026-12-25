@@ -29,6 +29,7 @@ internal static class JigsawSaveValidation
         Require(save.Pool.Select(p => p.Id).Distinct().Count() == 14 && all.Select(n => n.Id).Distinct().Count() == 56 && all.All(n => n.Id != 0), "Piece and node IDs must be unique.");
         var quota = new Dictionary<JigsawRoom, int> { [JigsawRoom.Combat] = 20, [JigsawRoom.Unknown] = 16, [JigsawRoom.Elite] = 6, [JigsawRoom.Shop] = 4, [JigsawRoom.Rest] = 6, [JigsawRoom.Treasure] = 4 };
         Require(all.All(n => quota.ContainsKey(n.OriginalRoom)) && quota.All(q => all.Count(n => n.OriginalRoom == q.Key) == q.Value), "Original room quota is invalid.");
+        Require(JigsawShameMachines.ValidPool(save.Pool, save.IsShameAct), "Invalid Shame machine rooms.");
         Require(all.Count(n => n.Room == JigsawRoom.Boss) == 1 && all.Count(n => n.Room == JigsawRoom.SecondBoss) <= 1, "Invalid Boss count.");
         foreach (var piece in save.Pool)
         {

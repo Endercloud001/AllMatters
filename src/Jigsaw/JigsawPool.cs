@@ -2,7 +2,7 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawPool
 {
-    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false)
+    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false, bool isShameAct = false)
     {
         GridPoint[][] shapes =
         [
@@ -29,8 +29,13 @@ internal static class JigsawPool
                         edges[p].Add((a, b));
         }
         bool swap = directRest && !doubleBoss;
-        bool Fill(int index)
+        bool Fill(int index, int machineCandidates)
         {
+            // Pieces 1–5 reserve node zero for Rest and supply the machines in the fixed witness.
+            if (isShameAct && machineCandidates < JigsawShameMachines.Kinds.Count &&
+                machineCandidates + Enumerable.Range(1, 5).Sum(piece =>
+                Math.Clamp(piece * 4 + 4 - index, 0, 3)) < JigsawShameMachines.Kinds.Count)
+                return false;
             if (index == 56)
                 return true;
             int p = index / 4, n = index % 4;
@@ -57,13 +62,13 @@ internal static class JigsawPool
                     continue;
                 rooms[index] = room;
                 counts[k]--;
-                if (Fill(index + 1))
+                if (Fill(index + 1, machineCandidates + (JigsawShameMachines.InWitnessPiece(p) && room == JigsawRoom.Combat ? 1 : 0)))
                     return true;
                 counts[k]++;
             }
             return false;
         }
-        if (!Fill(0))
+        if (!Fill(0, 0))
             throw new InvalidOperationException("Room allocation failed.");
         if (swap)
             (rooms[1], rooms[2]) = (rooms[2], rooms[1]);
@@ -75,6 +80,6 @@ internal static class JigsawPool
                 new((v.X - shapes[p / 2][0].X) * spacing, (v.Y - shapes[p / 2][0].Y) * spacing), p == 0 && n == 3 ? doubleBoss ? JigsawRoom.SecondBoss : JigsawRoom.Boss : p == 0 && n == 2 && doubleBoss ? JigsawRoom.Boss : rooms[p * 4 + n], rooms[p * 4 + n])).ToArray();
             result.Add(new(p, (JigsawShape)(p / 2), Array.AsReadOnly(nodes), Array.AsReadOnly(edges[p].Select(e => new JigsawEdge(nodes[e.A].Id, nodes[e.B].Id, true)).ToArray())));
         }
-        return result.AsReadOnly();
+        return isShameAct ? JigsawShameMachines.Mark(result) : result.AsReadOnly();
     }
 }
