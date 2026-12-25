@@ -30,7 +30,15 @@ internal static class JigsawSaveValidation
         var quota = new Dictionary<JigsawRoom, int> { [JigsawRoom.Combat] = 20, [JigsawRoom.Unknown] = 16, [JigsawRoom.Elite] = 6, [JigsawRoom.Shop] = 4, [JigsawRoom.Rest] = 6, [JigsawRoom.Treasure] = 4 };
         Require(all.All(n => quota.ContainsKey(n.OriginalRoom)) && quota.All(q => all.Count(n => n.OriginalRoom == q.Key) == q.Value), "Original room quota is invalid.");
         Require(JigsawShameMachines.ValidPool(save.Pool, save.IsShameAct), "Invalid Shame machine rooms.");
-        Require(all.Count(n => n.Room == JigsawRoom.Boss) == 1 && all.Count(n => n.Room == JigsawRoom.SecondBoss) <= 1, "Invalid Boss count.");
+        var bosses = new JigsawBossPlan(all);
+        Require(bosses.First.Count == 1 && bosses.Second.Count <= 1 ||
+            bosses.First.Count == 2 && bosses.Second.Count == 0, "Invalid Boss count.");
+        if (bosses.Parallel || bosses.Encounters.Count > 0)
+        {
+            Require(bosses.Second.Count == 0 && bosses.First.SetEquals(bosses.Encounters.Keys) && bosses.Encounters.Values.All(id => !string.IsNullOrWhiteSpace(id)) &&
+                bosses.Encounters.Values.Distinct().Count() == bosses.First.Count, "Invalid Boss encounter bindings.");
+            Require(save.Visited.Count(bosses.First.Contains) <= 1 && save.SoulGates is not { Length: > 0 }, "Invalid parallel Boss progress.");
+        }
         foreach (var piece in save.Pool)
         {
             var ids = piece.Nodes.Select(n => n.Id).ToHashSet();
@@ -59,14 +67,26 @@ internal static class JigsawSaveValidation
             {
                 var a = piece.Nodes.Single(n => n.Id == e.First).Offset;
                 var b = piece.Nodes.Single(n => n.Id == e.Second).Offset;
-                return (a.X == b.X || a.Y == b.Y) && Math.Abs((long)a.X - b.X) + Math.Abs((long)a.Y - b.Y) == spacing;
-            }), "Internal paths must follow adjacent skeleton cells at uniform piece spacing.");
+                int gap = bosses.Parallel && bosses.First.Contains(e.First) != bosses.First.Contains(e.Second) ? 3 : spacing;
+                return (a.X == b.X || a.Y == b.Y) && Math.Abs((long)a.X - b.X) + Math.Abs((long)a.Y - b.Y) == gap;
+            }), "Internal paths must follow adjacent skeleton cells at the required room spacing.");
         }
-        var firstBoss = all.Single(n => n.Room == JigsawRoom.Boss);
-        var bossPiece = save.Pool.Single(p => p.Nodes.Any(n => n.Id == firstBoss.Id));
-        var secondBoss = all.SingleOrDefault(n => n.Room == JigsawRoom.SecondBoss);
-        var bossEdges = bossPiece.InternalEdges.Where(e => e.Touches(firstBoss.Id)).ToArray();
-        Require(secondBoss == null ? bossEdges.Length == 1 : bossPiece.Nodes.Contains(secondBoss) && bossEdges.Length == 2 && bossEdges.Any(e => e.Touches(secondBoss.Id)) && bossPiece.InternalEdges.Count(e => e.Touches(secondBoss.Id)) == 1, "Boss pool must retain a terminal chain.");
+        if (bosses.Parallel)
+        {
+            var pair = save.Pool.FirstOrDefault(p => p.Id == 0);
+            Require(pair != null && pair.Shape == JigsawShape.I && bosses.First.SetEquals([3, 4]) &&
+                pair.Nodes.Select(n => n.Id).SequenceEqual([1, 2, 3, 4]) &&
+                pair.InternalEdges.Any(e => e.Connects(2, 3)) && pair.InternalEdges.Any(e => e.Connects(3, 4)),
+                "Parallel first bosses must occupy the two end slots.");
+        }
+        else
+        {
+            var firstBoss = all.Single(n => n.Room == JigsawRoom.Boss);
+            var bossPiece = save.Pool.Single(p => p.Nodes.Any(n => n.Id == firstBoss.Id));
+            var secondBoss = all.SingleOrDefault(n => n.Room == JigsawRoom.SecondBoss);
+            var bossEdges = bossPiece.InternalEdges.Where(e => e.Touches(firstBoss.Id)).ToArray();
+            Require(secondBoss == null ? bossEdges.Length == 1 : bossPiece.Nodes.Contains(secondBoss) && bossEdges.Length == 2 && bossEdges.Any(e => e.Touches(secondBoss.Id)) && bossPiece.InternalEdges.Count(e => e.Touches(secondBoss.Id)) == 1, "Boss pool must retain a terminal chain.");
+        }
         Require(save.Placements.All(p => save.Pool.Any(piece => piece.Id == p.PieceId) && p.Rotation >= 0 && p.Rotation < 4) && save.Placements.Select(p => p.PieceId).Distinct().Count() == save.Placements.Length, "Invalid placement.");
         var placedIds = save.Pool.Where(p => save.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.Nodes).Select(n => n.Id).Append(0).ToHashSet();
         Require(save.Steps >= 0 && save.FirstProgress >= 0 && save.FirstProgress <= save.Steps && save.NextEntry >= save.Steps, "Invalid exploration progress.");

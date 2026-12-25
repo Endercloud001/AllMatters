@@ -50,6 +50,7 @@ public sealed partial class JigsawRun
             vaultStaffPreviews.TryAdd(pair.Key, pair.Value);
     }
 
+    internal JigsawBossPlan Bosses { get; }
     public IReadOnlyList<JigsawPiece> Pool { get; }
     public IReadOnlyList<JigsawPlacement> Placements => placements.Values.ToArray();
     public IReadOnlyDictionary<ulong, JigsawHolding> Holdings => new System.Collections.ObjectModel.ReadOnlyDictionary<ulong, JigsawHolding>(holdings);
@@ -71,9 +72,9 @@ public sealed partial class JigsawRun
     {
         return CreateForAct(null, seed, budget, doubleBoss, players, originalPlayers);
     }
-    internal static JigsawRun CreateForAct(JigsawSettlement? settlement, int seed, int budget, bool doubleBoss, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null, bool isShameAct = false)
+    internal static JigsawRun CreateForAct(JigsawSettlement? settlement, int seed, int budget, bool doubleBoss, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null)
     {
-        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss, settlement != null, isShameAct), budget, players, originalPlayers)
+        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss, settlement != null, isShameAct, firstEncounters), budget, players, originalPlayers)
         {
             Settlement = settlement,
             IsShameAct = isShameAct
@@ -92,6 +93,7 @@ public sealed partial class JigsawRun
         Pool = Array.AsReadOnly(pool.Select(p => p with { Nodes = Array.AsReadOnly(p.Nodes.ToArray()), InternalEdges = Array.AsReadOnly(p.InternalEdges.ToArray()) }).ToArray());
         if (Pool.Select(p => p.Id).Distinct().Count() != Pool.Count || Pool.SelectMany(p => p.Nodes).Select(n => n.Id).Distinct().Count() != Pool.Sum(p => p.Nodes.Count) || Pool.SelectMany(p => p.Nodes).Any(n => n.Id == 0))
             throw new ArgumentException("Piece and node IDs must be unique; zero belongs to Ancient.");
+        Bosses = new(Pool.SelectMany(p => p.Nodes));
         Budget = budget;
         RemainingSteps = budget;
         this.players = (players ?? [1UL]).ToHashSet();
@@ -144,7 +146,7 @@ public sealed partial class JigsawRun
             return Cancel(player);
         var layout = new Dictionary<int, JigsawPlacement>(placements) { [h.PieceId] = proposed };
         var links = external.Where(e => PieceOf(e.First) != h.PieceId && PieceOf(e.Second) != h.PieceId).ToList();
-        var check = JigsawGeometry.Validate(BuildNodes(layout), BuildEdges(layout, links));
+        var check = JigsawGeometry.Validate(BuildNodes(layout), BuildEdges(layout, links), Bosses);
         if (!check.Success)
             return check;
         placements[h.PieceId] = proposed;
@@ -187,7 +189,7 @@ public sealed partial class JigsawRun
             return JigsawResult.Ok;
         if (Edges.Any(e => e.Connects(first, second)))
             return JigsawResult.Reject(JigsawFailure.InternalPathFixed);
-        var check = JigsawGeometry.Validate(Nodes, Edges.Append(edge).ToArray());
+        var check = JigsawGeometry.Validate(Nodes, Edges.Append(edge).ToArray(), Bosses);
         if (check.Success)
             external.Add(edge);
         return check;
@@ -315,18 +317,17 @@ public sealed partial class JigsawRun
         var reachable = Reachable(0, Edges);
         foreach (int piece in placements.Keys.Where(p => Pool.Single(v => v.Id == p).Nodes.All(n => !reachable.Contains(n.Id))).ToArray())
             RemovePiece(piece);
-        var check = JigsawGeometry.Validate(Nodes, Edges);
-        var bosses = Nodes.Where(n => n.Room == JigsawRoom.Boss).ToArray();
-        var boss = bosses.FirstOrDefault();
-        int distance = boss == null ? int.MaxValue : Distance(0, boss.Id, Edges);
-        if (check.Success && (bosses.Length != 1 || distance == int.MaxValue))
+        var check = JigsawGeometry.Validate(Nodes, Edges, Bosses);
+        var route = Bosses.ShortestRoute(Edges);
+        if (check.Success && route.Length == 0)
             check = JigsawResult.Reject(JigsawFailure.BossUnreachable);
-        else if (check.Success && distance > Budget)
+        else if (check.Success && route.Length > Budget)
             check = JigsawResult.Reject(JigsawFailure.BossOverBudget);
-        if (check.Success && Nodes.Any(n => !Reachable(0, Edges).Contains(n.Id)))
+        if (check.Success && Nodes.Any(n => !reachable.Contains(n.Id)))
             check = JigsawResult.Reject(JigsawFailure.DisconnectedLayout);
-        if (check.Success && boss != null)
+        if (check.Success && !Bosses.Parallel)
         {
+            var boss = Nodes.Single(n => n.Room == JigsawRoom.Boss);
             var second = Nodes.Where(n => n.Room == JigsawRoom.SecondBoss).ToArray();
             var bossEdges = Edges.Where(e => e.Touches(boss.Id)).ToArray();
             bool terminal = second.Length == 0 ? bossEdges.Length == 1 : second.Length == 1 && bossEdges.Length == 2 && Edges.Count(e => e.Touches(second[0].Id)) == 1 && bossEdges.Any(e => e.Touches(second[0].Id));
@@ -426,18 +427,7 @@ public sealed partial class JigsawRun
             return DestinationsAfter(completed).Keys.ToArray();
         }
     }
-    public bool IsEndgame
-    {
-        get
-        {
-            if (CurrentNode == null)
-                return false;
-            var currentRoom = EffectiveRoom(CurrentNode.Value);
-            var hasSecondBoss = Nodes.Any(n => n.Room == JigsawRoom.SecondBoss);
-            // Endgame is at Boss (if no second boss) or at SecondBoss (if dual boss layout)
-            return hasSecondBoss ? currentRoom == JigsawRoom.SecondBoss : currentRoom == JigsawRoom.Boss;
-        }
-    }
+    public bool IsEndgame => CurrentNode is int node && Bosses.IsFinal(node);
     public JigsawEnterAttempt? BeginEnter(int node)
     {
         if (Phase != JigsawPhase.Exploring || HasDeferredAncient || CurrentNode != null || PendingEntry != null ||
@@ -627,7 +617,7 @@ public sealed partial class JigsawRun
                 }
             }
         }
-        var valid = JigsawGeometry.Validate(run.Nodes, run.Edges);
+        var valid = JigsawGeometry.Validate(run.Nodes, run.Edges, run.Bosses);
         if (!valid.Success)
             throw new ArgumentException(valid.Reason, nameof(save));
         if (save.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring)
@@ -637,6 +627,17 @@ public sealed partial class JigsawRun
             if (!inspected.Success || run.placements.Count != save.Placements.Length)
                 throw new ArgumentException("Finalized checkpoint map is invalid: " + inspected.Reason, nameof(save));
             run.Phase = save.Phase;
+            if (run.Bosses.Parallel)
+            {
+                if (run.PendingEntry is { } pending &&
+                    (!run.DestinationsAfter(run.completed, pending.NodeId).TryGetValue(pending.NodeId, out var source) ||
+                     source != pending.SourceEdge))
+                    throw new ArgumentException("Invalid saved parallel boss approach.", nameof(save));
+                foreach (int boss in run.Bosses.First.Where(run.visited.Contains))
+                    if (!run.Edges.Any(edge => edge.Touches(boss) && run.completed.Contains(Other(edge, boss)) &&
+                        !run.Bosses.First.Contains(Other(edge, boss)) && !run.Bosses.Second.Contains(Other(edge, boss))))
+                        throw new ArgumentException("Visited boss lacks a completed approach.", nameof(save));
+            }
             if (savedVaultZones != null)
             {
                 run.vaultZones.Clear();

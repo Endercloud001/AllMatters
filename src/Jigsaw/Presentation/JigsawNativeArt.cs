@@ -5,7 +5,7 @@ using MegaCrit.Sts2.Core.Bindings.MegaSpine;
 namespace AllMatters.Jigsaw.Presentation;
 
 // References game-owned resources; no extracted game art is shipped in the mod.
-internal sealed class JigsawNativeArt(ActModel? act)
+internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
 {
     private readonly Texture2D paperTop = act?.MapTopBg ?? Load("packed/map/map_bgs/overgrowth/map_top_overgrowth.png");
     private readonly Texture2D paperMiddle = act?.MapMidBg ?? Load("packed/map/map_bgs/overgrowth/map_middle_overgrowth.png");
@@ -192,11 +192,16 @@ internal sealed class JigsawNativeArt(ActModel? act)
         }
         return null;
     }
-    internal Node2D? Boss(JigsawRoom room)
+    internal static EncounterModel BossEncounter(ActModel act, JigsawRun? map, JigsawRoom room, int node) =>
+        map?.BoundBosses.GetValueOrDefault(node) ??
+        (room == JigsawRoom.SecondBoss ? act.SecondBossEncounter : act.BossEncounter) ??
+        throw new InvalidOperationException("The active native act has no selected boss.");
+
+    internal Node2D? Boss(JigsawRoom room, int node = 0)
     {
         if (act == null)
             return null;
-        var encounter = (room == JigsawRoom.SecondBoss ? act.SecondBossEncounter : act.BossEncounter) ?? throw new InvalidOperationException("The active native act has no selected boss.");
+        var encounter = BossEncounter(act, map, room, node);
         if (TryCreateGraveyardBossEmblem(encounter) is { } graveyardEmblem)
             return graveyardEmblem;
         var visual = new Node2D();

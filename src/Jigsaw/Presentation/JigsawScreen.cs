@@ -187,7 +187,7 @@ public partial class JigsawScreen : Control
         var view = new JigsawScreen { map = map, player = player, changed = changed, inspected = inspected, continued = continued, enter = enter, pause = pause, profile = profile ?? new JigsawTutorialProfile(), previousPhase = map.Phase, automaticRequested = automaticRequested, avatar = avatar, abandonRequested = abandonRequested };
         view.nativeAct = nativeAct;
         view.playerColor = playerColor;
-        view.art = new JigsawNativeArt(nativeAct);
+        view.art = new JigsawNativeArt(nativeAct, map);
         view.Build();
         view.SetGraveyardMap(nativeAct);
         view.Refresh();
@@ -392,10 +392,10 @@ public partial class JigsawScreen : Control
     private const string Rules = "鼠标左键拿取、放置碎块；\n\n持有碎块时右键旋转碎块；\n\n持有碎块时左键点击\"归还碎块\"可放回；\n\n空手连续右键两个碎块连线，重复操作拆除连线；\n\n按住中键可拖动地图，滚轮缩放；\n\n目的是存在至少一条规定步数内从先古之民出发到达Boss的路线，当然玩家也可以选择随机生成。";
     public void SetMap(JigsawRun value, MegaCrit.Sts2.Core.Models.ActModel? currentAct = null)
     {
-        if (currentAct != null && !ReferenceEquals(nativeAct, currentAct))
+        if (currentAct != null && (!ReferenceEquals(nativeAct, currentAct) || !ReferenceEquals(map, value)))
         {
             nativeAct = currentAct;
-            art = new JigsawNativeArt(currentAct);
+            art = new JigsawNativeArt(currentAct, value);
             paper.Art = art;
             SetGraveyardMap(currentAct);
             paper.QueueRedraw();
@@ -682,7 +682,7 @@ public partial class JigsawScreen : Control
         JigsawFailure.MissingEndpoint => "连接端点已不存在",
         JigsawFailure.MisalignedPath => "通路必须沿网格横向或纵向对齐",
         JigsawFailure.InvalidInternalPath => "内部通路必须属于同一碎块",
-        JigsawFailure.InvalidExternalEndpoint => "跨碎块通路不能连接同一碎块或Boss",
+        JigsawFailure.InvalidExternalEndpoint => "跨碎块通路须连接不同碎块，首领中仅并列首战可接外线",
         JigsawFailure.InvalidExternalGap => "节点实际占地之间须恰好留一个空格",
         JigsawFailure.OccupiedPort => "连接位置占用",
         JigsawFailure.IntersectingPaths => "通路交叉或重合",
@@ -1265,7 +1265,7 @@ public partial class JigsawScreen : Control
 
         if (effectiveRoom is JigsawRoom.Boss or JigsawRoom.SecondBoss)
         {
-            if (!bossVisuals.TryGetValue(n.Id, out var visual) && art.Boss(effectiveRoom) is { } created)
+            if (!bossVisuals.TryGetValue(n.Id, out var visual) && art.Boss(effectiveRoom, n.Id) is { } created)
             { bossVisuals[n.Id] = visual = created; visual.Name = $"JigsawBoss{n.Id}"; target.AddChild(visual); }
             if (visual != null)
             {
@@ -1327,7 +1327,7 @@ public partial class JigsawPiecePreview : Control
             DrawRect(new Rect2(Point(node.Offset) - new Vector2(side, side) / 2, new(side, side)), new Color("806947"), false, 1);
             if (node.Room is JigsawRoom.Boss or JigsawRoom.SecondBoss)
             {
-                if (!bosses.TryGetValue(node.Id, out var boss) && Art.Boss(node.Room) is { } created)
+                if (!bosses.TryGetValue(node.Id, out var boss) && Art.Boss(node.Room, node.Id) is { } created)
                 { bosses[node.Id] = boss = created; AddChild(boss); }
                 if (boss != null)
                 { JigsawNativeArt.FitBoss(boss, Point(node.Offset), side); continue; }

@@ -27,7 +27,8 @@ public sealed record JigsawPieceNode(int Id, GridPoint Offset, JigsawRoom Room, 
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public JigsawShameMachine? ShameMachine { get; init; }
-
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EncounterEntry { get; init; }
     public JigsawPieceNode(int id, GridPoint offset, JigsawRoom room) : this(id, offset, room, room) { }
 }
 public sealed record JigsawEdge(int First, int Second, bool Internal = false)

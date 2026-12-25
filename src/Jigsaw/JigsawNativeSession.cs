@@ -240,8 +240,9 @@ public sealed class JigsawNativeSession
                 : g.Kind == JigsawGateKind.Soul));
 
     private bool actMasksPending;
-    private void SetActMap(JigsawRun map)
+    private void SetActMap(JigsawRun map, EncounterModel[]? order = null)
     {
+        JigsawShameBosses.Bind(map, order ?? JigsawShameBosses.Order(Native));
         act = Native.CurrentActIndex;
         Map = map;
         map.Settlement = JigsawSettlement.For(Native);
@@ -277,9 +278,11 @@ public sealed class JigsawNativeSession
             return false;
         int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
+        var order = JigsawShameBosses.Order(Native);
         SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
             index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
-            isShameAct: JigsawShameMachines.IsShameAct(Native.Acts.ElementAtOrDefault(index)?.GetType())));
+            isShameAct: JigsawShameMachines.IsShameAct(Native.Acts.ElementAtOrDefault(index)?.GetType()),
+            firstEncounters: order.Length == 0 ? null : order.Select(e => e.Id.Entry).ToArray()), order);
         actMasksPending = true;
         return true;
     }
@@ -337,7 +340,7 @@ public sealed class JigsawNativeSession
         if (!canActivate)
         {
             // Only native setup can supply the live roster and network service.
-            JigsawRun.Restore(mapData);
+            JigsawShameBosses.Bind(JigsawRun.Restore(mapData), JigsawShameBosses.Order(native));
             return;
         }
         var restoredMap = JigsawRun.RestoreForDeferredAncient(mapData, ActivePlayers(native));
@@ -1335,7 +1338,7 @@ public sealed class JigsawNativeSession
                 throw new OperationCanceledException("进入目标或会话已改变。");
             entryCheckpoint ??= JigsawSaveSource.Copy(RunManager.Instance.ToSave(null));
             EnsureVaultPreviews();
-            var projection = JigsawEntryProjection.Append(Native.Map, NextProjectionRow, Map.ResolvedRoom(node));
+            var projection = JigsawEntryProjection.Append(Native.Map, NextProjectionRow, Map.ResolvedRoom(node), Map.Bosses.Parallel);
             JigsawCheckpoint.Capture(Native, Map);
 
             if (fadeDecision != null)
@@ -1431,6 +1434,7 @@ public sealed class JigsawNativeSession
         }
         try
         {
+            Map.PrepareBoss(Native.Act, node);
             startingNative();
             using (transition?.NativeEntry())
                 await RunManager.Instance.EnterMapCoord(coordinate);
@@ -1965,10 +1969,8 @@ internal static class JigsawTerminalRoomCompletion
     }
 }
 
-// Native NRewardsScreen returns to the map after the first of two bosses only when
-// CurrentMapCoord == BossMapPoint.coord. Jigsaw projects every entry to (0,row), so
-// that check never matches and the first boss fell through to ActChangeSynchronizer
-// (EnterNextAct → ending). Route the logical first boss of a dual-boss act back to the map.
+// Only staged fights need the logical map. A terminal first choice leaves
+// the native rewards screen in charge of its single act-change readiness vote.
 [HarmonyPatch(typeof(NRewardsScreen), "OnProceedButtonPressed")]
 internal static class JigsawFirstBossReturnsToMap
 {
@@ -1978,9 +1980,7 @@ internal static class JigsawFirstBossReturnsToMap
             return true;
         if (session.Native.CurrentRoom?.RoomType != RoomType.Boss)
             return true;
-        if (map.Nodes.Single(n => n.Id == node).Room != JigsawRoom.Boss)
-            return true;
-        if (!map.Nodes.Any(n => n.Room == JigsawRoom.SecondBoss))
+        if (!map.Bosses.ReturnsToMap(node))
             return true;
 #if STS2_PUBLIC
         TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreen());
