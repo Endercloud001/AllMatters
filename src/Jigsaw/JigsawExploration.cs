@@ -39,8 +39,9 @@ public sealed partial class JigsawRun
     private Dictionary<int, JigsawEdge> DestinationsAfter(IReadOnlySet<int> completedNodes, int? target = null)
     {
         var nodes = Nodes.ToDictionary(n => n.Id);
-        var second = nodes.Values.FirstOrDefault(n => n.Room == JigsawRoom.SecondBoss)?.Id;
-        bool followUp = second != null && nodes.Values.Any(n => n.Room == JigsawRoom.Boss && completedNodes.Contains(n.Id));
+        bool followUp = Bosses.First.Overlaps(completedNodes);
+        if (followUp && Bosses.Second.Count == 0 || Bosses.Second.Overlaps(completedNodes))
+            return [];
         var routes = new Dictionary<int, JigsawEdge>();
         foreach (var edge in Edges)
         {
@@ -65,7 +66,8 @@ public sealed partial class JigsawRun
         void Consider(int from, int to, JigsawEdge edge)
         {
             if (to == 0 || target != null && target != to || !completedNodes.Contains(from) ||
-                followUp != (to == second) || visited.Contains(to) && resolvedRooms.GetValueOrDefault(to, nodes[to].Room) != JigsawRoom.Shop)
+                followUp != Bosses.Second.Contains(to) ||
+                visited.Contains(to) && resolvedRooms.GetValueOrDefault(to, nodes[to].Room) != JigsawRoom.Shop)
                 return;
             if (routes.TryGetValue(to, out var existing))
             {

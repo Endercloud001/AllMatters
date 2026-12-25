@@ -13,14 +13,16 @@ internal sealed class JigsawEntryProjection : ActMap
     public override MapPoint? SecondBossMapPoint { get; }
     protected override MapPoint?[,] Grid => grid;
 
-    private JigsawEntryProjection(ActMap original, int row, MapPoint point, JigsawRoom room)
+    private JigsawEntryProjection(ActMap original, int row, MapPoint point, JigsawRoom room, bool parallel = false)
     {
         StartingMapPoint = original.StartingMapPoint;
         BossMapPoint = room == JigsawRoom.Boss ? point : original.BossMapPoint;
         SecondBossMapPoint = room == JigsawRoom.SecondBoss ? point : original.SecondBossMapPoint;
         grid = new MapPoint?[Math.Max(original.GetColumnCount(), 1), Math.Max(original.GetRowCount(), row + 1)];
+        // ShameEncounterOrderPatch only replaces an encounter when Slot sees
+        // an extra grid boss. Parallel choices live exclusively in our pool.
         foreach (var old in original.GetAllMapPoints())
-            if (old.coord.col >= 0 && old.coord.col < grid.GetLength(0) && old.coord.row >= 0 && old.coord.row < grid.GetLength(1))
+            if ((!parallel || old.PointType != MapPointType.Boss) && old.coord.col >= 0 && old.coord.col < grid.GetLength(0) && old.coord.row >= 0 && old.coord.row < grid.GetLength(1))
                 grid[old.coord.col, old.coord.row] = old;
         // Native map UI treats every grid entry as a normal point; bosses have dedicated controls.
         grid[point.coord.col, point.coord.row] = point.PointType == MapPointType.Boss ? null : point;
@@ -37,7 +39,7 @@ internal sealed class JigsawEntryProjection : ActMap
                 index == 0 ? JigsawRoom.Boss : JigsawRoom.SecondBoss);
         return repaired;
     }
-    public static (ActMap Map, MapPoint Point) Append(ActMap original, int row, JigsawRoom room)
+    public static (ActMap Map, MapPoint Point) Append(ActMap original, int row, JigsawRoom room, bool parallel = false)
     {
         var point = new MapPoint(0, row)
         {
@@ -53,7 +55,7 @@ internal sealed class JigsawEntryProjection : ActMap
                 _ => throw new InvalidOperationException("This is not an exploration destination.")
             }
         };
-        return (new JigsawEntryProjection(original, row, point, room), point);
+        return (new JigsawEntryProjection(original, row, point, room, parallel), point);
     }
 }
 

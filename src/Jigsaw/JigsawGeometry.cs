@@ -2,8 +2,10 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawGeometry
 {
-    public static JigsawResult Validate(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges)
+    public static JigsawResult Validate(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges, JigsawBossPlan? bosses = null)
     {
+        bool Forbidden(JigsawNode node) => node.Room == JigsawRoom.SecondBoss ||
+            node.Room == JigsawRoom.Boss && bosses?.Parallel != true;
         var byId = nodes.ToDictionary(n => n.Id);
         for (int i = 0; i < nodes.Count; i++)
             for (int j = i + 1; j < nodes.Count; j++)
@@ -26,7 +28,8 @@ internal static class JigsawGeometry
                 return JigsawResult.Reject(JigsawFailure.InvalidInternalPath);
             if (!edge.Internal)
             {
-                if (a.PieceId == b.PieceId || a.Room is JigsawRoom.Boss or JigsawRoom.SecondBoss || b.Room is JigsawRoom.Boss or JigsawRoom.SecondBoss)
+                if (a.PieceId == b.PieceId || Forbidden(a) || Forbidden(b) ||
+                    a.Room == JigsawRoom.Boss && b.Room == JigsawRoom.Boss)
                     return JigsawResult.Reject(JigsawFailure.InvalidExternalEndpoint);
                 if (Math.Abs((long)a.Center.X - b.Center.X) + Math.Abs((long)a.Center.Y - b.Center.Y) != a.Radius + b.Radius + 2)
                     return JigsawResult.Reject(JigsawFailure.InvalidExternalGap);

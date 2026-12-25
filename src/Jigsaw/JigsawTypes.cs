@@ -25,6 +25,8 @@ public readonly record struct JigsawResult(bool Success, string Reason = "", Jig
 [method: System.Text.Json.Serialization.JsonConstructor]
 public sealed record JigsawPieceNode(int Id, GridPoint Offset, JigsawRoom Room, JigsawRoom OriginalRoom)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? EncounterEntry { get; init; }
     public JigsawPieceNode(int id, GridPoint offset, JigsawRoom room) : this(id, offset, room, room) { }
 }
 public sealed record JigsawEdge(int First, int Second, bool Internal = false)

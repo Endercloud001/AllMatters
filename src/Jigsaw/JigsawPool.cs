@@ -2,8 +2,12 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawPool
 {
-    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false)
+    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false, IReadOnlyList<string>? firstEncounters = null)
     {
+        if (firstEncounters != null && (doubleBoss || firstEncounters.Count is not (1 or 2)))
+            throw new ArgumentException("Expected one or two alternative first encounters.", nameof(firstEncounters));
+        bool pair = firstEncounters?.Count == 2;
+        bool twoSlots = doubleBoss || pair;
         GridPoint[][] shapes =
         [
             [new(0,0), new(1,0), new(2,0), new(3,0)],
@@ -28,7 +32,7 @@ internal static class JigsawPool
                     if (Math.Abs(s[a].X - s[b].X) + Math.Abs(s[a].Y - s[b].Y) == 1)
                         edges[p].Add((a, b));
         }
-        bool swap = directRest && !doubleBoss;
+        bool swap = directRest && !twoSlots;
         bool Fill(int index)
         {
             if (index == 56)
@@ -43,7 +47,7 @@ internal static class JigsawPool
                 // accompanying six-piece spatial witness uses these identities.
                 if ((p < 6 && n == (p == 0 ? 1 : 0)) != (room == JigsawRoom.Rest))
                     continue;
-                if (p == 0 && n >= (doubleBoss ? 2 : 3) && room is JigsawRoom.Shop or JigsawRoom.Rest or JigsawRoom.Treasure)
+                if (p == 0 && n >= (twoSlots ? 2 : 3) && room is JigsawRoom.Shop or JigsawRoom.Rest or JigsawRoom.Treasure)
                     continue;
                 if (room == JigsawRoom.Rest && Enumerable.Range(p * 4, n).Any(i => rooms[i] == room))
                     continue;
@@ -70,9 +74,22 @@ internal static class JigsawPool
         var result = new List<JigsawPiece>();
         for (int p = 0; p < 14; p++)
         {
-            int spacing = p == 0 ? doubleBoss ? 4 : 3 : 2;
-            var nodes = shapes[p / 2].Select((v, n) => new JigsawPieceNode(p * 4 + n + 1,
-                new((v.X - shapes[p / 2][0].X) * spacing, (v.Y - shapes[p / 2][0].Y) * spacing), p == 0 && n == 3 ? doubleBoss ? JigsawRoom.SecondBoss : JigsawRoom.Boss : p == 0 && n == 2 && doubleBoss ? JigsawRoom.Boss : rooms[p * 4 + n], rooms[p * 4 + n])).ToArray();
+            int spacing = p == 0 ? twoSlots ? 4 : 3 : 2;
+            var nodes = shapes[p / 2].Select((v, n) =>
+            {
+                var offset = new GridPoint((v.X - shapes[p / 2][0].X) * spacing, (v.Y - shapes[p / 2][0].Y) * spacing);
+                // Ordinary paths advance two cells, but a boss approach needs
+                // three. Shift both bosses together to keep external ports reachable.
+                if (pair && p == 0 && n >= 2)
+                    offset = new(offset.X - 1, offset.Y);
+                var original = rooms[p * 4 + n];
+                int slot = n - (twoSlots ? 2 : 3);
+                var room = p != 0 || slot < 0 ? original : doubleBoss && slot == 1 ? JigsawRoom.SecondBoss : JigsawRoom.Boss;
+                return new JigsawPieceNode(p * 4 + n + 1, offset, room, original)
+                {
+                    EncounterEntry = room == JigsawRoom.Boss ? firstEncounters?[slot] : null
+                };
+            }).ToArray();
             result.Add(new(p, (JigsawShape)(p / 2), Array.AsReadOnly(nodes), Array.AsReadOnly(edges[p].Select(e => new JigsawEdge(nodes[e.A].Id, nodes[e.B].Id, true)).ToArray())));
         }
         return result.AsReadOnly();
