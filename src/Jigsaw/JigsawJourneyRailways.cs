@@ -7,8 +7,8 @@ public sealed record JigsawJourneyRailwayState(
     int[] Stations,
     int[] Junctions)
 {
-    public IReadOnlySet<int> StationSet => Stations.ToHashSet();
-    public IReadOnlySet<int> JunctionSet => Junctions.ToHashSet();
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlySet<int> StationSet => Stations.ToHashSet();
+    [System.Text.Json.Serialization.JsonIgnore] public IReadOnlySet<int> JunctionSet => Junctions.ToHashSet();
 }
 
 internal static class JigsawJourneyRailways
@@ -34,9 +34,9 @@ internal static class JigsawJourneyRailways
         if (candidates.Length == 0)
             return new([], [], [], []);
         var leaves = candidates.Where(x => x.Degree == 1).ToArray();
-        var pool = (leaves.Length >= 2 ? leaves : leaves.Concat(candidates.Where(c => leaves.All(l => l.Id != c.Id)).OrderByDescending(c => c.Distance).Take(2 - leaves.Length)))
-            .OrderByDescending(x => x.Distance).ThenBy(x => x.Id).ToArray();
-        var best = (Score: long.MinValue, A: Array.Empty<int>(), B: Array.Empty<int>());
+        var pool = leaves.Length >= 2 ? leaves : leaves.Concat(candidates.Where(c => c.Degree != 1)
+            .OrderByDescending(c => c.Distance).ThenBy(c => c.Id).Take(2 - leaves.Length)).ToArray();
+        var best = (Score: ulong.MinValue, A: Array.Empty<int>(), B: Array.Empty<int>());
         foreach (var a in pool)
             foreach (var b in pool)
             {
@@ -51,20 +51,26 @@ internal static class JigsawJourneyRailways
                 int independent = firstEdges.Except(secondEdges).Count() + secondEdges.Except(firstEdges).Count();
                 int total = firstEdges.Union(secondEdges).Count();
                 int minIndependent = Math.Min(firstEdges.Except(secondEdges).Count(), secondEdges.Except(firstEdges).Count());
-                long score = ((long)independent << 32) | ((long)minIndependent << 24) | ((long)total << 12) | Math.Min(a.Distance + b.Distance, 0xfff);
+                ulong score = ((ulong)(uint)independent << 32) | ((ulong)(uint)minIndependent << 24) |
+                    ((ulong)(uint)total << 12) | (uint)Math.Min(a.Distance + b.Distance, 0xfff);
                 if (score > best.Score || score == best.Score && Lexicographic(first, second, best.A, best.B) < 0)
                     best = (score, first, second);
             }
         if (best.A.Length == 0)
             return new([], [], [], []);
-        var rail = EdgeKeys(best.A).Concat(EdgeKeys(best.B)).Distinct().Select(k => new JigsawEdge(k.A, k.B)).ToArray();
-        var common = best.A.Intersect(best.B).Where(id => id != target).ToHashSet();
-        var junctions = common.Union(rail.Where(e => e.First != target && e.Second != target)
-            .GroupBy(e => e.First).Where(g => g.Count() > 2).Select(g => g.Key))
-            .Union(rail.Where(e => e.First != target && e.Second != target)
-            .GroupBy(e => e.Second).Where(g => g.Count() > 2).Select(g => g.Key)).Order().ToArray();
-        var stations = best.A.Concat(best.B).Where(id => id != target && id != 0).Distinct().Order().ToArray();
-        return new([best.A, best.B], rail, stations, junctions.Where(id => id != 0).ToArray());
+        return Describe(best.A, best.B);
+    }
+
+    // Restore checks the saved paths against their metadata without searching for new routes.
+    internal static JigsawJourneyRailwayState Describe(int[] first, int[] second)
+    {
+        int target = first[^1];
+        var rail = EdgeKeys(first).Concat(EdgeKeys(second)).Distinct()
+            .Select(k => new JigsawEdge(k.A, k.B)).ToArray();
+        var stations = first.Concat(second).Where(id => id != target && id != 0).Distinct().Order().ToArray();
+        var common = first.Intersect(second).ToHashSet();
+        var junctions = stations.Where(id => common.Contains(id) || rail.Count(e => e.Touches(id)) > 2).ToArray();
+        return new([first, second], rail, stations, junctions);
     }
 
     private static (int Id, int Distance, int Degree)[] FindCandidates(HashSet<int> graph, IReadOnlyList<JigsawEdge> links, int target)
@@ -103,5 +109,8 @@ internal static class JigsawJourneyRailways
     private static IEnumerable<(int A, int B)> EdgeKeys(IReadOnlyList<int> path)
     { for (int i = 1; i < path.Count; i++) yield return (Math.Min(path[i - 1], path[i]), Math.Max(path[i - 1], path[i])); }
     private static int Lexicographic(int[] a, int[] b, int[] c, int[] d)
-        => string.Join(',', a.Concat([int.MaxValue]).Concat(b)).CompareTo(string.Join(',', c.Concat([int.MaxValue]).Concat(d)));
+    {
+        int result = a.AsSpan().SequenceCompareTo(c);
+        return result != 0 ? result : b.AsSpan().SequenceCompareTo(d);
+    }
 }

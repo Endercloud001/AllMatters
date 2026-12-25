@@ -27,7 +27,7 @@ public static class ModEntry
             RitsuLibFramework.CreateLogger(ModId));
         var harmony = new Harmony(ModId);
         harmony.PatchAll(typeof(ModEntry).Assembly);
-        Jigsaw.JigsawJourneyRailwayNative.Install(harmony);
+        Jigsaw.JigsawJourneyRailwayNative.EnsureInstalled();
         GD.Print($"[{ModId}] Hello World adjustment and returning events loaded.");
     }
 }

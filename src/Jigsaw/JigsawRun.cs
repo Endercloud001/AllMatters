@@ -369,7 +369,8 @@ public sealed partial class JigsawRun
             ConfigureSoulGates();
             if (Settlement == JigsawSettlement.Vault)
                 ConfigureVaultZones();
-            if (IsJourneyAct)
+            // Restore and solver probes only validate the layout.
+            if (assignShameRegions && IsJourneyAct)
                 journeyRailways = JigsawJourneyRailways.Build(Nodes, Edges, Bosses);
         }
         choices.Clear();
@@ -659,8 +660,6 @@ public sealed partial class JigsawRun
             if (!inspected.Success || run.placements.Count != save.Placements.Length)
                 throw new ArgumentException("Finalized checkpoint map is invalid: " + inspected.Reason, nameof(save));
             run.Phase = save.Phase;
-            if (run.IsJourneyAct && run.journeyRailways == null)
-                run.journeyRailways = JigsawJourneyRailways.Build(run.Nodes, run.Edges, run.Bosses);
             if (run.Bosses.Parallel)
             {
                 if (run.PendingEntry is { } pending &&

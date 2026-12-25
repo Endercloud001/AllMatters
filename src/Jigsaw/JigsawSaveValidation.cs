@@ -57,26 +57,25 @@ internal static class JigsawSaveValidation
             Require(bosses.Encounters.Count == 2 && bosses.Encounters.Values.Distinct().Count() == 2, "Journey Boss encounters must be bound independently.");
             if (save.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring)
             {
+                var rails = save.JourneyRailways ?? throw new ArgumentException("Missing finalized Journey railway.", nameof(save));
                 var placedPieces = save.Pool.Where(piece => save.Placements.Any(placement => placement.PieceId == piece.Id));
                 var placedEdges = placedPieces.SelectMany(piece => piece.InternalEdges).Concat(save.ExternalEdges).ToArray();
                 Require(bosses.HasIndependentRoutes(placedEdges) && bosses.IndependentRoutesWithin(placedEdges, save.Budget), "Journey Boss routes must be independently reachable within budget.");
-                if (save.JourneyRailways is { } rails)
-                {
-                    int target = bosses.Second.Single();
-                    var forbidden = bosses.First.Append(0).ToHashSet();
-                    Require(rails.Branches.Length == 2 && rails.Branches.All(path => path.Length >= 2 && path[^1] == target && !path.Any(forbidden.Contains)), "Invalid Journey railway branches.");
-                    Require(rails.Branches.SelectMany(path => path).All(placedIds.Contains), "Journey railway references an unplaced node.");
-                    var edgeSet = placedEdges.Select(e => (Math.Min(e.First, e.Second), Math.Max(e.First, e.Second))).ToHashSet();
-                    Require(rails.RailEdges.All(e => edgeSet.Contains((Math.Min(e.First, e.Second), Math.Max(e.First, e.Second)))), "Journey railway contains an absent edge.");
-                    var expectedStations = rails.Branches.SelectMany(path => path)
-                        .Where(id => id != target && id != 0 && !forbidden.Contains(id))
-                        .Distinct().Order().ToArray();
-                    Require(rails.Stations.SequenceEqual(expectedStations), "Invalid Journey railway stations.");
-                    Require(rails.Junctions.All(id => !forbidden.Contains(id) &&
-                        (rails.Branches.Count(path => path.Contains(id)) == 2 || rails.RailEdges.Count(e => e.Touches(id)) > 2)), "Invalid Journey railway junction.");
-                }
+                int target = bosses.Second.Single();
+                Require(rails.Branches is { Length: 2 } && rails.Branches.All(path =>
+                    path is { Length: >= 2 } && path[0] != 0 && path[^1] == target &&
+                    path.Distinct().Count() == path.Length && path.All(id => placedIds.Contains(id) && !bosses.First.Contains(id))) &&
+                    rails.Branches[0][0] != rails.Branches[1][0], "Invalid Journey railway branches.");
+                var expected = JigsawJourneyRailways.Describe(rails.Branches[0], rails.Branches[1]);
+                Require(rails.RailEdges != null && rails.RailEdges.Length == expected.RailEdges.Length &&
+                    expected.RailEdges.All(e => placedEdges.Any(link => link.Connects(e.First, e.Second)) &&
+                        rails.RailEdges.Any(link => link != null && link.Connects(e.First, e.Second))), "Invalid Journey railway edges.");
+                Require(rails.Stations != null && rails.Stations.SequenceEqual(expected.Stations), "Invalid Journey railway stations.");
+                Require(rails.Junctions != null && rails.Junctions.SequenceEqual(expected.Junctions), "Invalid Journey railway junctions.");
             }
         }
+        Require(save.JourneyRailways == null || save.IsJourneyAct && save.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring,
+            "Unexpected railway state.");
         Require(save.IsJourneyAct || bosses.First.Count == 1 && bosses.Second.Count <= 1 ||
             bosses.First.Count == 2 && bosses.Second.Count == 0 ||
             bosses.First.Count is 2 or 3 && bosses.First.Count + bosses.Second.Count == 4, "Invalid Boss count.");

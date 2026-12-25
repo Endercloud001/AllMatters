@@ -1186,8 +1186,10 @@ public partial class JigsawScreen : Control
             var b = map.Nodes.First(n => n.Id == e.Second);
             var start = GridToCanvas(a.Center);
             var end = GridToCanvas(b.Center);
+            if (map.JourneyRailways?.RailEdges.Any(rail => rail.Connects(e.First, e.Second)) == true)
+                continue;
             var toll = gates.FirstOrDefault(g => g.Kind == JigsawGateKind.VaultToll && g.Connects(e.First, e.Second));
-            var dot = toll == null ? null : LoadTollDot(CanPassToll(toll));
+            var dot = toll == null ? art.JourneyCorridorPath : LoadTollDot(CanPassToll(toll));
             JigsawNativeArt.DrawPath(target, start, end, Cell, dot == null ? new Color("554637") : Colors.White, dot);
         }
         JigsawJourneyRailwayDraw.Draw(target, map, GridToCanvas, Cell);

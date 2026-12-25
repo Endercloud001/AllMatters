@@ -7,10 +7,37 @@ namespace AllMatters.Jigsaw.Presentation;
 // References game-owned resources; no extracted game art is shipped in the mod.
 internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
 {
-    private readonly Texture2D paperTop = act?.MapTopBg ?? Load("packed/map/map_bgs/overgrowth/map_top_overgrowth.png");
-    private readonly Texture2D paperMiddle = act?.MapMidBg ?? Load("packed/map/map_bgs/overgrowth/map_middle_overgrowth.png");
-    private readonly Texture2D paperBottom = act?.MapBotBg ?? Load("packed/map/map_bgs/overgrowth/map_bottom_overgrowth.png");
-    internal Texture2D Icon(JigsawRoom room, JigsawRoom? resolved = null) => room == JigsawRoom.Unknown && resolved is JigsawRoom.Combat or JigsawRoom.Elite or JigsawRoom.Shop or JigsawRoom.Treasure
+    private static bool Journey(ActModel? model) => model?.GetType().FullName == JigsawJourneyBosses.ActType;
+
+    private static Texture2D? Mounted(ActModel? model, string path)
+    {
+        if (!Journey(model) || !ResourceLoader.Exists(path))
+            return null;
+        var texture = ResourceLoader.Load<Texture2D>(path);
+        return GodotObject.IsInstanceValid(texture) && !texture.ResourcePath.Contains("missing_", StringComparison.OrdinalIgnoreCase)
+            ? texture : null;
+    }
+
+    private static Texture2D Background(ActModel? model, string section)
+    {
+        var texture = Journey(model)
+            ? Mounted(model, $"res://images/packed/map/map_bgs/things_journey/map_{section}_things_journey.png")
+            : section switch { "top" => model?.MapTopBg, "middle" => model?.MapMidBg, _ => model?.MapBotBg };
+        return texture ?? Load($"packed/map/map_bgs/overgrowth/map_{section}_overgrowth.png");
+    }
+
+    private const string JourneyIcons = "res://images/packed/map/icons/things_journey/";
+    private readonly Texture2D paperTop = Background(act, "top");
+    private readonly Texture2D paperMiddle = Background(act, "middle");
+    private readonly Texture2D paperBottom = Background(act, "bottom");
+    private readonly Texture2D? rest = Mounted(act, JourneyIcons + "map_rest_things_journey.png");
+    private readonly Texture2D? question = Mounted(act, JourneyIcons + "map_unknown_things_journey.png");
+    internal Texture2D? JourneyCorridorPath { get; } = Mounted(act, JourneyIcons + "map_dot_things_journey.png");
+
+    internal Texture2D Icon(JigsawRoom room, JigsawRoom? resolved = null) =>
+        room == JigsawRoom.Rest && rest != null ? rest :
+        room == JigsawRoom.Unknown && resolved is null or JigsawRoom.Unknown && question != null ? question :
+        room == JigsawRoom.Unknown && resolved is JigsawRoom.Combat or JigsawRoom.Elite or JigsawRoom.Shop or JigsawRoom.Treasure
      ? Load("atlases/ui_atlas.sprites/map/icons/map_unknown_" + (resolved switch
      {
          JigsawRoom.Combat => "monster",
@@ -201,6 +228,19 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
     {
         if (act == null)
             return null;
+        if (Journey(act))
+        {
+            string name = room == JigsawRoom.SecondBoss ? "sun_and_moon" : "imagination_beast";
+            string path = $"res://images/map/{name}_boss_icon";
+            if (Mounted(act, path + ".png") is not { } texture)
+                return null;
+            var emblem = new Node2D();
+            var sprite = new Sprite2D { Texture = texture };
+            if (Mounted(act, path + "_outline.png") is { } outline)
+                sprite.AddChild(new Sprite2D { Texture = outline, ShowBehindParent = true, Modulate = MapBgColor });
+            emblem.AddChild(sprite);
+            return emblem;
+        }
         var encounter = BossEncounter(act, map, room, node);
         if (TryCreateGraveyardBossEmblem(encounter) is { } graveyardEmblem)
             return graveyardEmblem;
@@ -248,11 +288,6 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
     }
 
     internal Texture2D? AncientOutline() => act?.Ancient?.MapIconOutline;
-    internal Texture2D JourneyBackground() => Load("packed/map/map_bgs/journey/map_middle_journey.png") ?? paperMiddle;
-    internal Texture2D JourneyRest() => Load("atlases/ui_atlas.sprites/map/icons/map_rest.png") ?? Icon(JigsawRoom.Rest);
-    internal Texture2D JourneyQuestion() => Load("atlases/ui_atlas.sprites/map/icons/map_unknown.png") ?? Icon(JigsawRoom.Unknown);
-    internal Texture2D JourneyCorridorPath() => Load("atlases/ui_atlas.sprites/map/icons/map_dot.png") ?? MapDecoration("map_dot");
-    internal Node2D? JourneyBoss(JigsawRoom room, int node = 0) => Boss(room, node);
     internal Color MapBgColor => act?.MapBgColor ?? Colors.White;
     internal Color MapInkColor => act?.MapUntraveledColor ?? Colors.White;
 }
