@@ -6,6 +6,7 @@ using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Events;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
@@ -17,6 +18,8 @@ using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
+using MegaCrit.Sts2.Core.Multiplayer.Game.Lobby;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -49,35 +52,45 @@ internal static class JigsawHuntingJourneyTests
 
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
-        if (DllPath() is { } dll)
-        {
-            yield return ("Jigsaw hunting Journey real models define ordinary elite and event combat rules",
-                () => RealModelsAndEventIdentity(dll));
-            yield return ("Jigsaw hunting Journey ordinary combat gives two blindness per player without fungus",
-                () => OrdinaryOpening(dll));
-            yield return ("Jigsaw hunting Journey elite combat gives one silk thread per player without ordinary or fungus effects",
-                () => EliteOpening(dll));
-            yield return ("Jigsaw hunting Journey event combat gives two blindness per player and captures its checkpoint",
-                () => EventCombatOpening(dll));
-            yield return ("Jigsaw hunting Journey event battle checkpoint restore applies blindness once behind its restored event",
-                () => EventCheckpointRestore(dll));
-            yield return ("Jigsaw hunting Journey boundaries preserve non-hunted boss no-combat event ThingsDepths and vanilla acts",
-                () => Boundaries(dll));
-        }
+        yield return ("Jigsaw hunting Journey missing Things types resolve safely without loading the mod",
+            MissingThingsTypesAreSafe);
+        yield return ("Jigsaw hunting Journey real models resolve event identity and recovery pages",
+            () => RealModelsEventIdentityAndPhaseRecovery(EnsureThingsLoaded()));
+        yield return ("Jigsaw hunting Journey ordinary combat gives each player two blindness without silk or fungus",
+            () => OrdinaryOpening(EnsureThingsLoaded()));
+        yield return ("Jigsaw hunting Journey elite combat gives each player one silk thread without blindness or fungus",
+            () => EliteOpening(EnsureThingsLoaded()));
+        yield return ("Jigsaw hunting Journey event combat identity and opening give each player two blindness",
+            () => EventCombatIdentityAndOpening(EnsureThingsLoaded()));
+        yield return ("Jigsaw hunting Journey two-player event battle checkpoint restore applies blindness once behind restored events",
+            () => EventBattleCheckpointRestore(EnsureThingsLoaded()));
+        yield return ("Jigsaw hunting Journey boundaries preserve non-hunted boss no-combat event ThingsDepths and vanilla acts",
+            () => Boundaries(EnsureThingsLoaded()));
     }
 
-    private static string? DllPath()
+    private static string EnsureThingsLoaded()
     {
-        string? path = Environment.GetEnvironmentVariable("ALLMATTERS_THINGS_DLL");
-        if (string.IsNullOrWhiteSpace(path))
-        {
-            const string installed = @"E:\SteamLibrary\steamapps\workshop\content\2868840\3747607944\STS2_Things.dll";
-            path = File.Exists(installed) ? installed : null;
-        }
-        return string.IsNullOrWhiteSpace(path) || !File.Exists(path) ? null : Path.GetFullPath(path);
+        string? configured = Environment.GetEnvironmentVariable("ALLMATTERS_THINGS_DLL");
+        string path = string.IsNullOrWhiteSpace(configured)
+            ? @"E:\SteamLibrary\steamapps\workshop\content\2868840\3747607944\STS2_Things.dll"
+            : configured;
+        if (!File.Exists(path))
+            throw new FileNotFoundException(
+                "STS2_Things.dll is required for Journey hunting tests; set ALLMATTERS_THINGS_DLL or install the Workshop mod.", path);
+        return Path.GetFullPath(path);
     }
 
-    private static Task RealModelsAndEventIdentity(string path)
+    private static Task MissingThingsTypesAreSafe()
+    {
+        Check(JigsawHuntingJourney.FindType("STS2_Things.DoesNotExist.JourneyMissingType") == null,
+            "Resolving a missing optional-mod type returns null without throwing.");
+        Check(!JigsawHuntingJourney.IsJourneyEvent(
+                ModelDb.Event<MegaCrit.Sts2.Core.Models.Events.DenseVegetation>()),
+            "A native event is never classified as the Journey battle event without STS2_Things.");
+        return Task.CompletedTask;
+    }
+
+    private static Task RealModelsEventIdentityAndPhaseRecovery(string path)
     {
         using var scope = JourneyScope.Load(path);
         var blindness = scope.Type(BlindnessType);
@@ -203,7 +216,7 @@ internal static class JigsawHuntingJourneyTests
             "A hunted Journey elite combat never appends the native FungusBeast reinforcement.");
     }
 
-    private static async Task EventCombatOpening(string path)
+    private static async Task EventCombatIdentityAndOpening(string path)
     {
         using var scope = JourneyScope.Load(path);
         var parent = ModelDb.GetById<EventModel>(ModelDb.GetId(scope.Type(EventType)));
@@ -243,26 +256,28 @@ internal static class JigsawHuntingJourneyTests
             "The Journey event battle contains only its native Greedy Tome without any FungusBeast reinforcement.");
     }
 
-    private static async Task EventCheckpointRestore(string path)
+    private static async Task EventBattleCheckpointRestore(string path)
     {
         using var scope = JourneyScope.Load(path);
         using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas", "ui_atlas", "compressed");
         using var events = HeadlessCombatInProgress.EnterEvent();
-        var player = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1);
-        var native = RunState.CreateForTest([player], [ModelDb.Act<Hive>()], seed: "JOURNEY_EVENT_RESTORE");
+        var players = Enumerable.Range(1, 2).Select(id =>
+            Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
+        var native = RunState.CreateForTest(players, [ModelDb.Act<Hive>()], seed: "JOURNEY_EVENT_RESTORE");
         var manager = RunManager.Instance;
-        manager.SetUpTest(native, new NetSingleplayerGameService());
-        manager.CombatReplayWriter.IsEnabled = false;
-        LocalContext.NetId = 1;
         var io = new MockGodotFileIo("journey-event-restore-memory-only");
         var saves = new RunSaveManager(84, io, new MigrationManager(io), forceSynchronous: true);
         var previousSave = JigsawNativeSaveHost.Save;
         var profile = new Harmony("AllMatters.Tests.JourneyEventProfile");
         var acts = (IList<ActModel>)native.Acts;
         var original = acts[0];
+        NetHostGameService? host = null;
+        NetClientGameService? client = null;
+        NetHostGameService? restoreHost = null;
+        LoadRunLobby? restoreLobby = null;
         try
         {
-            JigsawNativeSaveHost.Save = room => saves.SaveRun(manager.ToSave(room), false);
+            JigsawNativeSaveHost.Save = room => saves.SaveRun(manager.ToSave(room), true);
             foreach (var method in new[] { AccessTools.Method(typeof(RunManager), nameof(RunManager.WriteReplay)),
                 AccessTools.Method(typeof(SaveManager), nameof(SaveManager.SaveProgressFile)),
                 AccessTools.Method(typeof(SaveManager), nameof(SaveManager.UpdateProgressAfterCombatWon)) })
@@ -270,6 +285,14 @@ internal static class JigsawHuntingJourneyTests
             profile.Patch(AccessTools.Method(typeof(CombatManager), nameof(CombatManager.AfterCombatRoomLoaded)),
                 prefix: new HarmonyMethod(typeof(JigsawHuntingJourneyTests), nameof(SkipAfterCombatLoaded)));
 
+            var owners = await JigsawHuntingGraveyardTests.ConnectOwners();
+            var connectedHost = owners.Host;
+            var connectedClient = owners.Client;
+            host = connectedHost;
+            client = connectedClient;
+            manager.SetUpTest(native, connectedHost);
+            manager.CombatReplayWriter.IsEnabled = false;
+            LocalContext.NetId = connectedHost.NetId;
             acts[0] = scope.NewAct();
             var parent = ModelDb.GetById<EventModel>(ModelDb.GetId(scope.Type(EventType)));
             var encounter = ModelDb.GetById<EncounterModel>(ModelDb.GetId(scope.Type(EventEncounterType)));
@@ -282,77 +305,109 @@ internal static class JigsawHuntingJourneyTests
             await manager.GenerateMap();
             native.AddVisitedMapCoord(native.Map.StartingMapPoint.coord);
             native.AppendToMapPointHistory(MapPointType.Unknown, RoomType.Event, parent.Id);
-            var map = JourneyRoot(true, [player.NetId], JigsawRoom.Unknown);
+            var map = JourneyRoot(true, players.Select(player => player.NetId), JigsawRoom.Unknown);
             JigsawCheckpoint.Capture(native, map);
             JigsawNativeSession.Restore(native);
             await manager.EnterRoom(new EventRoom(parent));
-            var model = manager.EventSynchronizer.GetLocalEvent();
-            Check(native.CurrentRoom is EventRoom && model.GetType().FullName == EventType,
-                "The real ThingsMisfiledCatalog event opens before its accepted encounter.");
-            int optionIndex = model.CurrentOptions.ToList().FindIndex(option => option.TextKey.EndsWith(".RAID_SHELF"));
+            var synchronizer = manager.EventSynchronizer;
+            Check(native.CurrentRoom is EventRoom && synchronizer.Events.Count() == 2 &&
+                synchronizer.Events.All(model => model.GetType().FullName == EventType),
+                "The two-owner ThingsMisfiledCatalog event opens one shared event model per player.");
+            var localEvent = synchronizer.GetLocalEvent();
+            int optionIndex = localEvent.CurrentOptions.ToList().FindIndex(option => option.TextKey.EndsWith(".RAID_SHELF"));
             Check(optionIndex >= 0, "The real ThingsMisfiledCatalog event offers the raid shelf fight option.");
-            manager.EventSynchronizer.ChooseLocalOption(optionIndex);
-            await manager.EventSynchronizer.AwaitPendingOptionTasks();
+            var chooseShared = AccessTools.Method(typeof(EventSynchronizer), "ChooseOptionForSharedEvent", [typeof(uint)]);
+            Check(chooseShared != null, "Native EventSynchronizer exposes its shared option execution entry.");
+            chooseShared!.Invoke(synchronizer, [(uint)optionIndex]);
+            await synchronizer.AwaitPendingOptionTasks();
             await Until(() => native.CurrentRoom is CombatRoom && JigsawEventCombatCheckpoint.HasPoint(native),
-                "The event option enters the embedded Greedy Tome battle and captures its checkpoint.");
+                "Both owners' shared raid option enters the embedded Greedy Tome battle and captures its checkpoint.");
             var battle = (CombatRoom)native.CurrentRoom!;
             Check(battle.Encounter.GetType().FullName == EventEncounterType &&
                 battle.ParentEventId == parent.Id && battle.ShouldResumeParentEventAfterCombat &&
+                battle.CombatState.Players.Select(player => player.NetId).Order()
+                    .SequenceEqual(players.Select(player => player.NetId).Order()) &&
                 battle.CombatState.Enemies.Count == 1 &&
-                battle.CombatState.Enemies.All(creature => creature.Monster?.GetType().FullName == GreedyTomeType),
-                "The accepted event battle is the resuming Greedy Tome encounter with no added monster.");
+                battle.CombatState.Enemies.All(creature => creature.Monster?.GetType().FullName == GreedyTomeType) &&
+                battle.CombatState.Enemies.All(creature => creature.Monster is not AllMatters.Monsters.FungusBeast),
+                "The accepted two-player event battle is the resuming Greedy Tome encounter with no FungusBeast.");
             await Hook.BeforeCombatStart(native, battle.CombatState);
             await Hook.BeforeCombatStart(native, battle.CombatState);
-            Check(Blindness(player) == 2 && Silk(player) == 0 &&
-                JourneyPowers(player) is [{ Power: var applied, Amount: 2m }] &&
-                applied.GetType().FullName == BlindnessType,
-                "The live hunted Journey event battle gives exactly two blindness and no silk per player.");
+            foreach (var player in players)
+                CheckJourneyEventBlindness(player, "The live two-player Journey event battle");
+            CheckJourneyEventBattleEnemies(battle, "The live two-player Journey event battle");
 
             await JigsawNativeSaveHost.Save(null);
-            var saved = saves.LoadRunSave();
-            Check(saved.Success && saved.SaveData != null, "The active Journey event battle save parses through native IO.");
+            var saved = saves.LoadMultiplayerRunSave();
+            Check(saved.Success && saved.SaveData != null,
+                "The active two-player Journey event battle save parses through native IO.");
             CombatManager.Instance.Reset(true);
             manager.CleanUp(false);
-            var restored = RunState.FromSerializable(saved.SaveData!);
-            await manager.SetUpSavedSingleplayer(restored, saved.SaveData!);
+            if (connectedClient.IsConnected) connectedClient.Disconnect(NetError.Quit);
+            if (connectedHost.IsConnected) connectedHost.Disconnect(NetError.Quit);
+            host = null;
+            client = null;
+
+#if STS2_PUBLIC
+            var nextHost = new NetHostGameService();
+#else
+            var nextHost = new NetHostGameService(PeerVersionInfo.LocalDefault());
+#endif
+            restoreHost = nextHost;
+            using var socket = new System.Net.Sockets.UdpClient(0);
+            ushort port = (ushort)((System.Net.IPEndPoint)socket.Client.LocalEndPoint!).Port;
+            socket.Close();
+            Check(!nextHost.StartENetHost(port, 2).HasValue, "The restore host starts its native ENet service.");
+            var nextLobby = new LoadRunLobby(nextHost, new JourneyLoadListener(), saved.SaveData!);
+            restoreLobby = nextLobby;
+            nextLobby.AddLocalHostPlayer();
+            var restored = RunState.FromSerializable(nextLobby.Run);
+            await manager.SetUpSavedMultiplayer(restored, nextLobby);
             manager.CombatReplayWriter.IsEnabled = false;
-            LocalContext.NetId = 1;
+            LocalContext.NetId = nextHost.NetId;
             await manager.GenerateMap();
             await manager.LoadIntoLatestMapCoord(null);
             Check(restored.CurrentRoomCount == 2 && restored.BaseRoom is EventRoom restoredParentRoom &&
                 restoredParentRoom.CanonicalEvent.GetType().FullName == EventType &&
                 restored.CurrentRoom is CombatRoom,
-                "Native load rebuilds the Journey parent event and its accepted resuming child battle.");
+                "Native load rebuilds the two-owner Journey parent event and its accepted resuming child battle.");
             var restoredBattle = (CombatRoom)restored.CurrentRoom!;
             Check(restoredBattle.Encounter.GetType().FullName == EventEncounterType &&
                 restoredBattle.ParentEventId == parent.Id && restoredBattle.ShouldResumeParentEventAfterCombat &&
+                restoredBattle.CombatState.Players.Count == 2 &&
+                restoredBattle.CombatState.Players.Select(player => player.NetId).Order()
+                    .SequenceEqual(players.Select(player => player.NetId).Order()) &&
                 restoredBattle.CombatState.Enemies.Count == 1 &&
-                restoredBattle.CombatState.Enemies.All(creature => creature.Monster?.GetType().FullName == GreedyTomeType),
-                "The restored Journey event battle keeps its resuming Greedy Tome encounter without an added monster.");
-            var restoredParent = manager.EventSynchronizer.GetLocalEvent();
-            Check(restoredParent.GetType().FullName == EventType && !restoredParent.IsFinished &&
-                restoredParent.CurrentOptions.Count == 1 &&
-                restoredParent.CurrentOptions.All(option => option.IsLocked) &&
-                restoredParent.CurrentOptions[0].TextKey.EndsWith(".pages.INITIAL.options.RAID_SHELF"),
-                "The restored Journey parent exposes only an inert raid option behind its accepted child battle.");
-            var restoredPlayer = restored.Players[0];
-            Check(Blindness(restoredPlayer) == 0 && Silk(restoredPlayer) == 0 &&
-                JourneyPowers(restoredPlayer).Length == 0,
-                "The checkpoint restores the pre-combat snapshot before the opening powers are delayed.");
+                restoredBattle.CombatState.Enemies.All(creature => creature.Monster?.GetType().FullName == GreedyTomeType) &&
+                restoredBattle.CombatState.Enemies.All(creature => creature.Monster is not AllMatters.Monsters.FungusBeast),
+                "The restored two-player Journey event battle keeps its resuming Greedy Tome encounter without FungusBeast.");
+            var restoredEvents = manager.EventSynchronizer.Events.ToArray();
+            Check(restoredEvents.Length == 2 &&
+                restoredEvents.All(model => model.GetType().FullName == EventType && !model.IsFinished &&
+                    model.CurrentOptions.Count == 1 && model.CurrentOptions.All(option => option.IsLocked) &&
+                    model.CurrentOptions[0].TextKey.EndsWith(".pages.INITIAL.options.RAID_SHELF")),
+                "Both restored Journey parent events expose only an inert raid option behind the accepted child battle.");
+            foreach (var player in restored.Players)
+                Check(Blindness(player) == 0 && Silk(player) == 0 && JourneyPowers(player).Length == 0,
+                    "The checkpoint restores both players' pre-combat snapshot before the opening powers are delayed.");
             await Hook.BeforeCombatStart(restored, restoredBattle.CombatState);
             await Hook.BeforeCombatStart(restored, restoredBattle.CombatState);
-            Check(Blindness(restoredPlayer) == 2 && Silk(restoredPlayer) == 0 &&
-                JourneyPowers(restoredPlayer) is [{ Power: var restoredApplied, Amount: 2m }] &&
-                restoredApplied.GetType().FullName == BlindnessType,
-                "Restoring the Journey event battle applies exactly two blindness once without duplicating it.");
+            foreach (var player in restored.Players)
+                CheckJourneyEventBlindness(player, "The restored two-player Journey event battle");
+            CheckJourneyEventBattleEnemies(restoredBattle, "The restored two-player Journey event battle");
         }
         finally
         {
             profile.UnpatchAll(profile.Id);
             JigsawNativeSaveHost.Save = previousSave;
             acts[0] = original;
+            if (restoreLobby != null) restoreLobby.CleanUp(disconnectSession: false);
+            if (manager.DebugOnlyGetState() != null) manager.CleanUp(false);
+            JigsawNativeSession.Current?.Close();
             CombatManager.Instance.Reset(true);
-            manager.CleanUp(false);
+            if (restoreHost?.IsConnected == true) restoreHost.Disconnect(NetError.Quit);
+            if (client?.IsConnected == true) client.Disconnect(NetError.Quit);
+            if (host?.IsConnected == true) host.Disconnect(NetError.Quit);
         }
     }
 
@@ -459,6 +514,26 @@ internal static class JigsawHuntingJourneyTests
             entry.Power.GetType().FullName is BlindnessType or SilkType)
         .ToArray();
 
+    private static void CheckJourneyEventBlindness(Player player, string stage)
+    {
+        var received = JourneyPowers(player);
+        Check(Blindness(player) == 2 && Silk(player) == 0,
+            $"{stage} gives player {player.NetId} exactly two blindness and zero silk; " +
+            $"actual blindness={Blindness(player)}, silk={Silk(player)}.");
+        Check(received is [{ Power: var applied, Amount: 2m }] &&
+            applied.GetType().FullName == BlindnessType,
+            $"{stage} records exactly one blindness two power application for player {player.NetId}; " +
+            $"actual entries={string.Join(",", received.Select(entry => $"{entry.Power.GetType().FullName}:{entry.Amount}"))}.");
+    }
+
+    private static void CheckJourneyEventBattleEnemies(CombatRoom battle, string stage)
+    {
+        Check(battle.CombatState.Enemies.Count == 1 &&
+            battle.CombatState.Enemies.All(creature => creature.Monster?.GetType().FullName == GreedyTomeType) &&
+            battle.CombatState.Enemies.All(creature => creature.Monster is not AllMatters.Monsters.FungusBeast),
+            $"{stage} keeps only the native Greedy Tome and never adds a FungusBeast.");
+    }
+
     private static bool SkipProfile() => false;
 
     private static bool SkipAfterCombatLoaded() => false;
@@ -517,6 +592,20 @@ internal static class JigsawHuntingJourneyTests
     {
         if (!condition)
             throw new Exception(message);
+    }
+
+    private sealed class JourneyLoadListener : ILoadRunLobbyListener
+    {
+#if STS2_PUBLIC
+        public void PlayerConnected(ulong playerId) { }
+#else
+        public void PlayerConnected(LoadRunLobbyPlayer player) { }
+#endif
+        public void PlayerReadyChanged(ulong playerId) { }
+        public void RemotePlayerDisconnected(ulong playerId) { }
+        public void LocalPlayerDisconnected(NetErrorInfo info) { }
+        public Task<bool> ShouldAllowRunToBegin() => Task.FromResult(true);
+        public void BeginRun() => throw new InvalidOperationException("The test invokes saved multiplayer setup directly.");
     }
 
     private sealed class BattleFixture : IDisposable
