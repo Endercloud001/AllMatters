@@ -30,21 +30,26 @@ public sealed partial class JigsawRun
     public IReadOnlyDictionary<int, JigsawRoom> StaffPreviews => new System.Collections.ObjectModel.ReadOnlyDictionary<int, JigsawRoom>(vaultStaffPreviews);
     public IReadOnlyDictionary<int, JigsawRoom> VaultStaffPreviews => StaffPreviews;
     public JigsawRoom VaultPreviewRoom(int nodeId) => JigsawVaultStaff.PreviewRoom(EffectiveRoom(nodeId), vaultStaffPreviews, nodeId);
-    public void InitializeVaultStaffPreviews(bool staff, ulong? seed = null)
+    public void InitializeVaultStaffPreviews(bool staff, ulong? seed = null, bool night = false) =>
+        EnsureVaultPreviews(staff, seed: seed, night: night);
+
+    internal void SyncVaultTickets(JigsawVaultTicketFlags flags, int revealUntil)
     {
-        vaultStaffPreviews.Clear();
-        if (Settlement == JigsawSettlement.Vault)
-            foreach (var pair in JigsawVaultStaff.BuildPreviews(Nodes, staff, seed ?? generationRandomState))
-                vaultStaffPreviews[pair.Key] = pair.Value;
+        if (flags.HasFlag(JigsawVaultTicketFlags.Vip) && !VipTreasureApplied)
+            ApplyVipTreasure(true);
+        EnsureVaultPreviews(flags.HasFlag(JigsawVaultTicketFlags.Staff), revealUntil,
+            night: flags.HasFlag(JigsawVaultTicketFlags.Night));
     }
-    public void EnsureVaultPreviews(bool staff, int revealUntil = 0, ulong? seed = null)
+
+    public void EnsureVaultPreviews(bool staff, int revealUntil = 0, ulong? seed = null, bool night = false)
     {
-        if (Settlement != JigsawSettlement.Vault)
+        if (Settlement != JigsawSettlement.Vault || (!staff && revealUntil <= 0))
             return;
-        var generated = JigsawVaultStaff.BuildPreviews(Nodes, Edges, staff, revealUntil, seed ?? generationRandomState);
-        foreach (var pair in generated)
-            vaultStaffPreviews[pair.Key] = pair.Value;
+        var missing = Nodes.Where(node => !vaultStaffPreviews.ContainsKey(node.Id));
+        foreach (var pair in JigsawVaultStaff.BuildPreviews(missing, Edges, staff, revealUntil, seed ?? generationRandomState, night))
+            vaultStaffPreviews.TryAdd(pair.Key, pair.Value);
     }
+
     public IReadOnlyList<JigsawPiece> Pool { get; }
     public IReadOnlyList<JigsawPlacement> Placements => placements.Values.ToArray();
     public IReadOnlyDictionary<ulong, JigsawHolding> Holdings => new System.Collections.ObjectModel.ReadOnlyDictionary<ulong, JigsawHolding>(holdings);
