@@ -21,7 +21,23 @@ public partial class JigsawScreen
         catch { return null; }
     }
 
-    private void SyncSoulGateTag(JigsawSoulGate gate, Rect2 box, bool affordable)
+    private static Texture2D? LoadSoulJar()
+    {
+        const string path = "res://Graveyard/images/atlases/relic_atlas.sprites/soul_jar.tres";
+        try
+        { return ResourceLoader.Exists(path) ? ResourceLoader.Load<Texture2D>(path) : null; }
+        catch { return null; }
+    }
+
+    private static Rect2 SoulGateTextureBounds(Rect2 centerBounds, Texture2D texture, float cell)
+    {
+        float height = cell * 1.35f;
+        float width = height * texture.GetWidth() / Math.Max(1f, texture.GetHeight());
+        var center = centerBounds.GetCenter();
+        return new Rect2(center - new Vector2(width, height) / 2, new Vector2(width, height));
+    }
+
+    private void SyncSoulGateTag(JigsawSoulGate gate, Rect2 box)
     {
         string key = $"{gate.First}_{gate.Second}";
         if (!soulGateTags.TryGetValue(key, out var tag) || !GodotObject.IsInstanceValid(tag))
@@ -35,13 +51,23 @@ public partial class JigsawScreen
                     var text = new LocString("map", "GRAVEYARD_SOUL_GATE.price");
                     text.Add("Souls", 3m);
                     text.Add("Hp", 10m);
+                    var current = map.SoulGates.FirstOrDefault(g => $"{g.First}_{g.Second}" == key);
+                    if (current == null)
+                        return;
+                    bool affordable = current.Used || (map.SoulParty?.CanPay() ?? false);
                     var description = text.GetFormattedText() + "\n" +
-                        new LocString("map", gate.Used ? "GRAVEYARD_SOUL_GATE.used" : "GRAVEYARD_SOUL_GATE.once").GetFormattedText() + "\n" +
+                        new LocString("map", current.Used ? "GRAVEYARD_SOUL_GATE.used" : "GRAVEYARD_SOUL_GATE.once").GetFormattedText() + "\n" +
                         new LocString("map", "GRAVEYARD_SOUL_GATE.revisit").GetFormattedText();
-                    if (!gate.Used && !affordable)
-                        description += "\n" + new LocString("map", "GRAVEYARD_SOUL_GATE.locked").GetFormattedText();
+                    if (!current.Used && !affordable)
+                    {
+                        var locked = new LocString("map", "GRAVEYARD_SOUL_GATE.locked");
+                        locked.Add("Souls", 3m);
+                        locked.Add("Hp", 10m);
+                        description += "\n" + locked.GetFormattedText();
+                    }
                     NHoverTipSet.CreateAndShow(tag, new HoverTip(
-                        new LocString("map", "GRAVEYARD_SOUL_GATE.title"), description));
+                        new LocString("map", "GRAVEYARD_SOUL_GATE.title"), description, LoadSoulJar()),
+                        (HoverTipAlignment)2);
                 }
                 catch { }
             };
@@ -51,7 +77,11 @@ public partial class JigsawScreen
         }
         tag.Position = box.Position;
         tag.Size = box.Size;
-        tag.Visible = true;
+        tag.Visible = !drawingCapture && !Reading && drawingTools?.IsDrawing != true &&
+            drawingTools?.IsSharing != true && drawingTools?.GraveyardFlags.FlagMode != true &&
+            !mapGesture.IsPanning && !IsBlockedByForegroundUi();
+        if (!tag.Visible)
+            NHoverTipSet.Remove(tag);
     }
 
     private Rect2 SoulPriceBounds(JigsawSoulGate gate) => SoulPriceBounds(
@@ -114,16 +144,12 @@ public partial class JigsawScreen
             if (gate.Kind == JigsawGateKind.Soul)
             {
                 var texture = LoadSoulGateTexture(gate.Used);
-                SyncSoulGateTag(gate, box, affordable);
                 if (texture != null)
                 {
+                    var textureBox = SoulGateTextureBounds(box, texture, cell);
+                    SyncSoulGateTag(gate, textureBox);
                     var tint = affordable ? Colors.White : new Color(0.55f, 0.55f, 0.58f, 0.9f);
-                    target.DrawTextureRect(texture, box, false, tint);
-                    if (active)
-                    {
-                        hint = box;
-                        description = hintText;
-                    }
+                    target.DrawTextureRect(texture, textureBox, false, tint);
                     continue;
                 }
             }

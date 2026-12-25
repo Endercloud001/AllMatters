@@ -549,8 +549,9 @@ internal sealed class JigsawGraveyardFlags
             {
                 NHoverTipSet.Remove(button);
                 NHoverTipSet.CreateAndShow(button, new HoverTip(
-                    new LocString("map", "GRAVEYARD_FLAG.title"),
-                    new LocString("map", "GRAVEYARD_FLAG.description").GetFormattedText()));
+                    new LocString("map", "GRAVEYARD_FLAG_TOOL.title"),
+                    new LocString("map", "GRAVEYARD_FLAG_TOOL.description").GetFormattedText()),
+                    (HoverTipAlignment)1);
             }
             catch { }
         };
