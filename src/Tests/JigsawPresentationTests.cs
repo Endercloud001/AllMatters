@@ -205,7 +205,8 @@ internal static class JigsawPresentationTests
    Require(view.MapControl.GetNodeOrNull<Sprite2D>($"Room{entered}/Visited") is {Visible:true,Texture:not null},"A completed ordinary destination has a visible native visit ring in the production map.");
    int available=map.AvailableDestinations.First(id=>map.Nodes.First(n=>n.Id==id).Room is not (JigsawRoom.Boss or JigsawRoom.SecondBoss));
    var icon=view.MapControl.GetNodeOrNull<Sprite2D>($"Room{available}");Require(icon!=null,"Available ordinary room has a rendered icon.");
-   Require(view.MapControl.GetChildren().OfType<JigsawOverlay>().Single().ZIndex>icon!.ZIndex,"Focus and holding markers render above icons and visit rings.");
+   var mapOverlay=view.MapControl.GetChildren().OfType<JigsawOverlay>().Single();
+   Require(mapOverlay.ZIndex==0 && view.MapControl.GetChildren().IndexOf(mapOverlay)>view.MapControl.GetChildren().IndexOf(icon!),"Focus and holding markers render above icons and visit rings without using a higher canvas layer.");
    tree.Paused=true;view.SetProcess(false);
    var scales=new List<float>();for(int i=0;i<12;i++){await tree.ToSignal(tree.CreateTimer(.15),SceneTreeTimer.SignalName.Timeout);scales.Add(icon!.Scale.X);}
    view.SetProcess(true);

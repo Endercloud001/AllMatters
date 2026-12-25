@@ -42,14 +42,16 @@ internal static class JigsawShameMachineVisuals
         return gearTexture;
     }
 
+    internal static Texture2D? GearTextureForIcon => GearTexture();
+
     internal static void Draw(CanvasItem canvas, Vector2 center, float cell, JigsawShameMachine kind, Font font)
     {
         _ = font;
-        var at = center + new Vector2(.42f, -.40f) * cell;
+        var at = center;
         var tint = Tint(kind);
         if (GearTexture() is { } texture)
         {
-            float side = cell * .62f;
+            float side = cell * .82f;
             var rect = new Rect2(at - Vector2.One * (side * .5f), Vector2.One * side);
             var shadowRect = new Rect2(rect.Position + new Vector2(1.5f, 2f), rect.Size);
             canvas.DrawTextureRect(texture, shadowRect, false, Shadow);
