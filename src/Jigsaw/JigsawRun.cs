@@ -23,6 +23,9 @@ public sealed partial class JigsawRun
     public JigsawLayout? AutomaticWitness { get; private set; }
     public JigsawAutomaticOperation? AutomaticOperation { get; private set; }
     private ulong generationRandomState = 1;
+    private readonly Dictionary<int, JigsawVaultZoneType> vaultZones = [];
+    public IReadOnlyDictionary<int, JigsawVaultZoneType> VaultZones => new System.Collections.ObjectModel.ReadOnlyDictionary<int, JigsawVaultZoneType>(vaultZones);
+    public JigsawVaultZoneType? VaultZoneFor(int nodeId) => vaultZones.TryGetValue(nodeId, out var zone) ? zone : null;
     public IReadOnlyList<JigsawPiece> Pool { get; }
     public IReadOnlyList<JigsawPlacement> Placements => placements.Values.ToArray();
     public IReadOnlyDictionary<ulong, JigsawHolding> Holdings => new System.Collections.ObjectModel.ReadOnlyDictionary<ulong, JigsawHolding>(holdings);
@@ -265,6 +268,8 @@ public sealed partial class JigsawRun
             external.Clear();
             external.AddRange(result.Edges);
             ConfigureSoulGates();
+            if (Settlement == JigsawSettlement.Vault)
+                ConfigureVaultZones();
         }
         choices.Clear();
         holdings.Clear();
@@ -311,6 +316,8 @@ public sealed partial class JigsawRun
         {
             settlementNode = DirectRest();
             ConfigureSoulGates();
+            if (Settlement == JigsawSettlement.Vault)
+                ConfigureVaultZones();
         }
         choices.Clear();
         Phase = check.Success ? JigsawPhase.Ancient : JigsawPhase.Editing;
@@ -528,7 +535,13 @@ public sealed partial class JigsawRun
     {
         CompleteMapBossVictory();
     }
-    public JigsawSave CreateSave() => new(Pool.Select(p => p with { Nodes = p.Nodes.ToArray(), InternalEdges = p.InternalEdges.ToArray() }).ToArray(), placements.Values.ToArray(), external.ToArray(), Phase, Budget, players.ToArray(), Steps, FirstProgress, visited.ToArray(), completed.ToArray(), CurrentNode, PendingEntry, nextEntry, ancientCompleted.ToArray()) { OriginalPlayers = originalPlayers.ToArray(), StepRelicBonus = StepRelicBonus, Hunting = SaveHunting(), QuestMarkers = SaveQuestMarkers(), SoulGates = soulGates.Count == 0 ? null : soulGates.ToArray(), AutomaticWitness = AutomaticWitness is { } witness ? new(witness.Placements.ToArray(), witness.Edges.ToArray()) : null, AutomaticOperation = AutomaticOperation is { } operation ? operation with { CandidateOrder = operation.CandidateOrder.ToArray() } : null, GenerationRandomState = generationRandomState, DestinationRandomState = destinationRandomState, ResolvedRooms = resolvedRooms.Count == 0 ? null : new(resolvedRooms), ShopStates = shopInventories.Count > 0 ? shopInventories.ToDictionary(kv => $"{kv.Key.nodeId}_{kv.Key.playerId}", kv => (object)kv.Value) : null };
+    private void ConfigureVaultZones()
+    {
+        vaultZones.Clear();
+        foreach (var pair in JigsawVaultZones.Generate(Nodes, Edges, generationRandomState))
+            vaultZones[pair.Key] = pair.Value;
+    }
+    public JigsawSave CreateSave() => new(Pool.Select(p => p with { Nodes = p.Nodes.ToArray(), InternalEdges = p.InternalEdges.ToArray() }).ToArray(), placements.Values.ToArray(), external.ToArray(), Phase, Budget, players.ToArray(), Steps, FirstProgress, visited.ToArray(), completed.ToArray(), CurrentNode, PendingEntry, nextEntry, ancientCompleted.ToArray()) { OriginalPlayers = originalPlayers.ToArray(), StepRelicBonus = StepRelicBonus, Hunting = SaveHunting(), QuestMarkers = SaveQuestMarkers(), SoulGates = soulGates.Count == 0 ? null : soulGates.ToArray(), AutomaticWitness = AutomaticWitness is { } witness ? new(witness.Placements.ToArray(), witness.Edges.ToArray()) : null, AutomaticOperation = AutomaticOperation is { } operation ? operation with { CandidateOrder = operation.CandidateOrder.ToArray() } : null, GenerationRandomState = generationRandomState, DestinationRandomState = destinationRandomState, ResolvedRooms = resolvedRooms.Count == 0 ? null : new(resolvedRooms), VaultZones = vaultZones.Count == 0 ? null : new(vaultZones), ShopStates = shopInventories.Count > 0 ? shopInventories.ToDictionary(kv => $"{kv.Key.nodeId}_{kv.Key.playerId}", kv => (object)kv.Value) : null };
     public static JigsawRun Restore(JigsawSave save, IEnumerable<ulong>? activePlayers = null)
         => RestoreCore(save, activePlayers, allowDeferredAncient: false);
 
@@ -551,6 +564,9 @@ public sealed partial class JigsawRun
         if (save.ResolvedRooms != null)
             foreach (var (node, room) in save.ResolvedRooms)
                 run.resolvedRooms.Add(node, room);
+        if (save.VaultZones != null)
+            foreach (var (node, zone) in save.VaultZones)
+                run.vaultZones[node] = zone;
         run.AutomaticWitness = save.AutomaticWitness;
         run.AutomaticOperation = save.AutomaticOperation;
         if (run.AutomaticWitness is { } witness && !JigsawAutomatic.Validate(run, witness).Success)
@@ -590,6 +606,8 @@ public sealed partial class JigsawRun
             if (run.AutomaticOperation != null && !JigsawAutomatic.Validate(run, new(save.Placements, save.ExternalEdges)).Success)
                 throw new ArgumentException("Finalized automatic checkpoint does not satisfy automatic requirements.", nameof(save));
         }
+        if (!JigsawVaultZones.Validate(run.Nodes, run.Edges, run.vaultZones))
+            throw new ArgumentException("Saved Treasure Vault exhibit assignment is invalid.", nameof(save));
         run.RestoreSoulGates(save.SoulGates);
         if (activePlayers != null)
         {
