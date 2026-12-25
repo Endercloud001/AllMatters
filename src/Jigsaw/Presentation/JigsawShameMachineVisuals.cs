@@ -5,14 +5,10 @@ namespace AllMatters.Jigsaw.Presentation;
 
 internal static class JigsawShameMachineVisuals
 {
-    private static readonly Color Ink = new("241d2a");
-    private static readonly Color Paper = new("fff1d2");
-    private static readonly Vector2[] Gear = Enumerable.Range(0, 32).Select(vertex =>
-    {
-        float angle = vertex * Mathf.Tau / 32;
-        float radius = vertex % 4 is 1 or 2 ? 1f : .77f;
-        return new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * radius;
-    }).ToArray();
+    internal const string GearTexturePath = "res://TheShame/images/stage/clock/gear_0.png";
+    private static readonly Color Shadow = new(0.12f, 0.1f, 0.1f, 0.45f);
+    private static bool gearLoaded;
+    private static Texture2D? gearTexture;
 
     internal static Color Tint(JigsawShameMachine kind) => kind switch
     {
@@ -29,17 +25,56 @@ internal static class JigsawShameMachineVisuals
         return region.Exists() ? $"{name} · {region.GetFormattedText()}" : name;
     }
 
+    private static Texture2D? GearTexture()
+    {
+        if (gearLoaded)
+            return gearTexture;
+        gearLoaded = true;
+        try
+        {
+            if (ResourceLoader.Exists(GearTexturePath))
+                gearTexture = ResourceLoader.Load<Texture2D>(GearTexturePath);
+        }
+        catch
+        {
+            gearTexture = null;
+        }
+        return gearTexture;
+    }
+
     internal static void Draw(CanvasItem canvas, Vector2 center, float cell, JigsawShameMachine kind, Font font)
     {
-        var at = center + new Vector2(.48f, -.44f) * cell;
-        canvas.DrawColoredPolygon(Gear.Select(point => at + point * (.40f * cell)).ToArray(), Ink);
-        canvas.DrawColoredPolygon(Gear.Select(point => at + point * (.35f * cell)).ToArray(), Tint(kind));
-        canvas.DrawCircle(at, .247f * cell, Ink, antialiased: true);
+        _ = font;
+        var at = center + new Vector2(.42f, -.40f) * cell;
+        var tint = Tint(kind);
+        if (GearTexture() is { } texture)
+        {
+            float side = cell * .62f;
+            var rect = new Rect2(at - Vector2.One * (side * .5f), Vector2.One * side);
+            var shadowRect = new Rect2(rect.Position + new Vector2(1.5f, 2f), rect.Size);
+            canvas.DrawTextureRect(texture, shadowRect, false, Shadow);
+            canvas.DrawTextureRect(texture, rect, false, new Color(
+                Mathf.Lerp(tint.R, 1f, .22f),
+                Mathf.Lerp(tint.G, 1f, .22f),
+                Mathf.Lerp(tint.B, 1f, .22f),
+                1f));
+            return;
+        }
 
-        string name = JigsawShameMachines.Name(kind);
-        int size = Math.Max(7, (int)(.235f * cell));
-        float width = font.GetStringSize(name, fontSize: size).X;
-        float baseline = (font.GetAscent(size) - font.GetDescent(size)) / 2;
-        canvas.DrawString(font, at + new Vector2(-width / 2, baseline), name, fontSize: size, modulate: Paper);
+        // Fallback matching TheShame.Core.ShameRegionMapBadgePatch.DrawMachine when PCK is not mounted.
+        float scale = cell / 90f;
+        canvas.DrawArc(at, 21f * scale, 0f, Mathf.Tau, 32, Shadow, 13f * scale, antialiased: true);
+        for (int i = 0; i < 8; i++)
+        {
+            var dir = Vector2.FromAngle(i * Mathf.Tau / 8f);
+            canvas.DrawLine(at + dir * (18f * scale), at + dir * (33f * scale), Shadow, 13f * scale, antialiased: true);
+        }
+        canvas.DrawArc(at, 21f * scale, 0f, Mathf.Tau, 32, tint, 7f * scale, antialiased: true);
+        for (int i = 0; i < 8; i++)
+        {
+            var dir = Vector2.FromAngle(i * Mathf.Tau / 8f);
+            canvas.DrawLine(at + dir * (20f * scale), at + dir * (30f * scale), tint, 7.5f * scale, antialiased: true);
+        }
+        canvas.DrawCircle(at, 7f * scale, tint, antialiased: true);
     }
 }

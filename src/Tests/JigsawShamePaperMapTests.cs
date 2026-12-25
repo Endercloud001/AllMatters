@@ -332,38 +332,38 @@ internal static class JigsawShamePaperMapTests
                     await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
                 }
 
-                // Case 1: PaperMap=true, TvSuppressed=false -> paper draws.
+                // Case 1: PaperMap=true, TvSuppressed=false -> surface + paper decorations draw.
                 setting = true; tvSuppressed = false;
                 await Redraw();
-                Check(shamePaper.LastBackgroundDrawn && shamePaper.LastPathDrawn && shamePaper.Standees.Count > 0,
-                    "PaperMap=on, TV=off renders Shame city ground, streets, and standees.");
+                Check(shamePaper.LastBackgroundDrawn && shamePaper.LastPathDrawn && shamePaper.LastDecorationsDrawn && shamePaper.Standees.Count > 0,
+                    "PaperMap=on, TV=off renders Shame city ground, streets, and paper standees.");
                 Check(screen.GridToCanvas(sampleNode.Center).IsEqualApprox(baselinePos) &&
                       ((JigsawNode?)hitMethod.Invoke(screen, [baselinePos]))?.Id == sampleNode.Id,
                     "PaperMap=on, TV=off preserves flat coordinates and accurate hit-testing.");
 
-                // Case 2: PaperMap=false, TvSuppressed=false -> falls back to vanilla flat map with regions intact.
+                // Case 2: PaperMap=false, TvSuppressed=false -> keeps Shame surface, disables paper decorations.
                 setting = false; tvSuppressed = false;
                 await Redraw();
-                Check(!shamePaper.LastBackgroundDrawn && !shamePaper.LastPathDrawn,
-                    "PaperMap=off, TV=off disables Shame paper background and street rendering.");
+                Check(shamePaper.LastBackgroundDrawn && shamePaper.LastPathDrawn && !shamePaper.LastDecorationsDrawn,
+                    "PaperMap=off, TV=off keeps Shame ground/streets while suppressing paper standee decorations.");
                 Check(shameMap.ShameRegions.Count > 0 && ((JigsawNode?)hitMethod.Invoke(screen, [baselinePos]))?.Id == sampleNode.Id,
                     "PaperMap=off keeps industrial regions and accurate flat hit-testing.");
 
-                // Case 3: PaperMap=true, TvSuppressed=true -> TV suppresses paper map, zero double offset.
+                // Case 3: PaperMap=true, TvSuppressed=true -> TV keeps Shame surface, suppresses paper decorations, zero double offset.
                 setting = true; tvSuppressed = true;
                 await Redraw();
-                Check(!shamePaper.LastBackgroundDrawn && !shamePaper.LastPathDrawn,
-                    "PaperMap=on, TV=on suppresses Shame paper rendering.");
+                Check(shamePaper.LastBackgroundDrawn && shamePaper.LastPathDrawn && !shamePaper.LastDecorationsDrawn,
+                    "PaperMap=on, TV=on keeps Shame ground/streets while suppressing paper standee decorations.");
                 Check(screen.DrawingOrigin.IsEqualApprox(baselineOrigin) && screen.DrawingCell == baselineCell &&
                       screen.GridToCanvas(sampleNode.Center).IsEqualApprox(baselinePos) &&
                       ((JigsawNode?)hitMethod.Invoke(screen, [baselinePos]))?.Id == sampleNode.Id,
                     "TV suppression keeps exact flat coordinates with zero offset.");
 
-                // Case 4: PaperMap=false, TvSuppressed=true -> remains disabled and flat.
+                // Case 4: PaperMap=false, TvSuppressed=true -> keeps Shame surface, suppresses paper decorations.
                 setting = false; tvSuppressed = true;
                 await Redraw();
-                Check(!shamePaper.LastBackgroundDrawn && !shamePaper.LastPathDrawn,
-                    "PaperMap=off, TV=on keeps Shame paper rendering disabled.");
+                Check(shamePaper.LastBackgroundDrawn && shamePaper.LastPathDrawn && !shamePaper.LastDecorationsDrawn,
+                    "PaperMap=off, TV=on keeps Shame ground/streets while suppressing paper standee decorations.");
 
                 // Zoom/pan/capture consistency with paper map re-enabled.
                 setting = true; tvSuppressed = false;

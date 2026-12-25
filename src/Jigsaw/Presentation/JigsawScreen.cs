@@ -96,6 +96,8 @@ public partial class JigsawScreen : Control
     internal JigsawGraveyardPaperMap? ShamePaperMap => shamePaperMap;
     private JigsawGraveyardPaperMap? ActivePaperMap =>
         graveyardMap ?? (shamePaperMap is { IsEnabled: true } activeShame ? activeShame : null);
+    private JigsawGraveyardPaperMap? SurfacePaperMap =>
+        graveyardMap ?? (shamePaperMap is { DrawsSurface: true } surfaceShame ? surfaceShame : null);
     internal JigsawRun CurrentMap => map;
     internal MegaCrit.Sts2.Core.Models.ActModel? CurrentAct => nativeAct;
     internal bool IsGraveyardAct => JigsawGraveyardPaperMap.IsGraveyardAct(nativeAct);
@@ -864,13 +866,13 @@ public partial class JigsawScreen : Control
     public Vector2 GridToCanvas(GridPoint p) => MapOrigin + new Vector2(p.X, -p.Y) * Cell;
     internal bool DrawGraveyardPaper(CanvasItem target, Vector2 size)
     {
-        if (ActivePaperMap is not { } active)
+        if (SurfacePaperMap is not { } surface)
         {
             shamePaperMap?.MarkDisabledDraw();
             return false;
         }
-        var drawn = active.DrawPaperBackground(target, size, canvas.Position + MapOrigin, Cell);
-        paper.ApplyLighting(active.CurrentLook, drawn);
+        var drawn = surface.DrawPaperBackground(target, size, canvas.Position + MapOrigin, Cell);
+        paper.ApplyLighting(surface.CurrentLook, drawn && surface.IsEnabled);
         return drawn;
     }
     private GridPoint CanvasToGrid(Vector2 p) => GridPoint.Snap((p.X - MapOrigin.X) / Cell, -(p.Y - MapOrigin.Y) / Cell);
@@ -1134,13 +1136,19 @@ public partial class JigsawScreen : Control
         JigsawVaultZoneVisuals.Draw(target, map, GridToCanvas, Cell);
         JigsawShameRegionVisuals.Draw(target, map, GridToCanvas, Cell);
         flags?.SyncMap(map, nativeAct, now);
-        if (ActivePaperMap is { HasPropsTable: true } gm)
+        if (SurfacePaperMap is { HasPropsTable: true } gm)
         {
             gm.RefreshMood();
-            gm.EnsureLayout(map, map.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring);
-            gm.UpdateStandeeTargets(map.Nodes, GridFloatToCanvas, Cell, target.Size, drawingCapture, dragging || mapGesture.IsPanning || flags?.IsPanning == true, panDirection, hoveredNodeId);
-            if (drawingCapture)
-                gm.AdvanceAnimations(0f, snap: true);
+            bool decorations = gm.IsEnabled;
+            if (decorations)
+            {
+                gm.EnsureLayout(map, map.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring);
+                gm.UpdateStandeeTargets(map.Nodes, GridFloatToCanvas, Cell, target.Size, drawingCapture, dragging || mapGesture.IsPanning || flags?.IsPanning == true, panDirection, hoveredNodeId);
+                if (drawingCapture)
+                    gm.AdvanceAnimations(0f, snap: true);
+            }
+            else
+                gm.MarkDisabledDraw();
             gm.DrawPlazas(target, map.Nodes, GridFloatToCanvas, Cell);
             foreach (var e in map.Edges)
             {
@@ -1152,10 +1160,12 @@ public partial class JigsawScreen : Control
                     JigsawNativeArt.DrawPath(target, start, end, Cell, new Color("554637"));
             }
             flags?.DrawRoutes(target, map.Nodes, GridToCanvas, Cell, now);
-            gm.DrawDecorations(target, GridFloatToCanvas, Cell);
+            if (decorations)
+                gm.DrawDecorations(target, GridFloatToCanvas, Cell);
             foreach (var n in map.Nodes)
                 DrawNode(target, n, GridToCanvas(n.Center), false);
-            gm.DrawSigns(target, map.Nodes, map.Visited, GridFloatToCanvas, Cell);
+            if (decorations)
+                gm.DrawSigns(target, map.Nodes, map.Visited, GridFloatToCanvas, Cell);
             foreach (var node in HeldPreview())
                 DrawNode(target, node, GridToCanvas(node.Center), true);
             return;
@@ -1284,14 +1294,19 @@ public partial class JigsawScreen : Control
         rect = new Rect2(rect.GetCenter() - rect.Size * pulse / 2, rect.Size * pulse);
 
 
+        bool shamePaperCutout = shamePaperMap is { IsEnabled: true } && !preview;
         if (effectiveRoom is JigsawRoom.Boss or JigsawRoom.SecondBoss)
         {
+            if (shamePaperCutout)
+                DrawPaperCutoutBacking(target, at, size * pulse * .46f, isBoss: true);
             if (!bossVisuals.TryGetValue(n.Id, out var visual) && art.Boss(effectiveRoom, n.Id) is { } created)
             { bossVisuals[n.Id] = visual = created; visual.Name = $"JigsawBoss{n.Id}"; target.AddChild(visual); }
             if (visual != null)
             {
                 JigsawNativeArt.FitBoss(visual, at, size * pulse);
-                var tint = ActivePaperMap != null ? ActivePaperMap.CurrentLook.StandeeTint : Colors.White;
+                var tint = shamePaperCutout
+                    ? new Color("2d2630")
+                    : ActivePaperMap != null ? ActivePaperMap.CurrentLook.StandeeTint : Colors.White;
                 visual.Modulate = new Color(tint.R, tint.G, tint.B, preview ? .55f : 1);
             }
             else
@@ -1299,6 +1314,8 @@ public partial class JigsawScreen : Control
         }
         else
         {
+            if (shamePaperCutout && effectiveRoom == JigsawRoom.Ancient)
+                DrawPaperCutoutBacking(target, at, size * pulse * .44f, isBoss: false);
             if (!roomVisuals.TryGetValue(n.Id, out var icon))
             {
                 icon = new JigsawRoomPulse { Name = $"Room{n.Id}" };
@@ -1312,7 +1329,9 @@ public partial class JigsawScreen : Control
             icon.BaseScale = size / Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight());
             icon.Available = available;
             icon.Modulate = map.IsVipTreasure(n.Id) ? new Color(.784f, .220f, .247f, preview ? .55f : 1) :
-                new Color(1, 1, 1, preview || map.Holdings.Values.Any(h => h.PieceId == n.PieceId) ? .55f : 1);
+                shamePaperCutout && effectiveRoom == JigsawRoom.Ancient
+                    ? new Color("2d2630")
+                    : new Color(1, 1, 1, preview || map.Holdings.Values.Any(h => h.PieceId == n.PieceId) ? .55f : 1);
             var ring = icon.GetChild<Sprite2D>(0);
             ring.Visible = !preview && map.Visited.Contains(n.Id) && n.Room is not (JigsawRoom.Shop or JigsawRoom.Ancient);
             ring.Scale = Vector2.One * (Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight()) * 1.4f / Math.Max(ring.Texture.GetWidth(), ring.Texture.GetHeight()));
@@ -1320,6 +1339,20 @@ public partial class JigsawScreen : Control
                 target.DrawTextureRect(JigsawNativeArt.QuestMarker(), new Rect2(at + new Vector2(size * .15f, -size * .65f), Vector2.One * size * .55f), false);
         }
 
+    }
+
+    private static void DrawPaperCutoutBacking(CanvasItem target, Vector2 center, float radius, bool isBoss)
+    {
+        // Grounded contact shadow ellipse under the paper-cutout standee.
+        target.DrawSetTransform(center + new Vector2(0f, radius * .86f), 0f, new Vector2(1f, .32f));
+        target.DrawCircle(Vector2.Zero, radius * .88f, new Color(0f, 0f, 0f, .36f), antialiased: true);
+        target.DrawSetTransform(Vector2.Zero);
+
+        // Warm cream cardstock cutout backing with dark ink edge.
+        var cardColor = isBoss ? new Color(.84f, .80f, .73f, .96f) : new Color(.88f, .84f, .76f, .96f);
+        var rimColor = new Color(.19f, .16f, .20f, .92f);
+        target.DrawCircle(center, radius, cardColor, antialiased: true);
+        target.DrawArc(center, radius, 0f, Mathf.Tau, 48, rimColor, MathF.Max(2f, radius * .065f), antialiased: true);
     }
 }
 public partial class JigsawCanvas : Control

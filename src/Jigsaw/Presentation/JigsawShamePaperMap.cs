@@ -55,7 +55,23 @@ internal static class JigsawShamePaperMap
             JigsawShameMachine.Archive => "regionArchive",
             _ => "yard"
         },
-        enabledProvider);
+        enabledProvider,
+        KeepSurfaceWhenDisabled: true,
+        DrawEmptySigns: false,
+        InnerDensityPercent: 16,
+        InnerNodeClearance: 1.65f,
+        InnerEdgeClearance: 1.15f,
+        InnerHeadroomCheck: 0.9f,
+        InnerMinSpacing: 2.4f,
+        InnerHeightScale: 0.48f,
+        InnerMaxHeight: 1.45f,
+        OuterStep: 4.2f,
+        OuterMinSpacing: 2.8f,
+        OuterHeightScale: 0.92f,
+        OuterMinHeight: 0.95f,
+        OuterMaxHeight: 3.8f,
+        BossPlazaScale: 0.95f,
+        AncientPlazaScale: 0.80f);
 
     internal static JigsawGraveyardPaperMap.PaperPropsTable CreatePropsTable()
     {
@@ -70,15 +86,15 @@ internal static class JigsawShamePaperMap
         look.GroundPx = 560f;
         look.GroundDesat = 0f;
         look.GroundTint = new Vector3(0.66f, 0.66f, 0.72f);
-        look.PathWidth = 50f;
-        look.PathDesat = 0f;
-        look.PathTint = new Vector3(0.98f, 0.93f, 0.88f);
-        look.StandeeTint = new Color(0.70f, 0.68f, 0.76f, 1f);
+        look.PathWidth = 44f;
+        look.PathDesat = 0.12f;
+        look.PathTint = new Vector3(0.76f, 0.74f, 0.78f);
+        look.StandeeTint = new Color(0.76f, 0.74f, 0.80f, 1f);
         look.PoolColor = new Color(1f, 0.70f, 0.34f, 0.42f);
-        look.PlazaTint = new Color(0.92f, 0.89f, 0.86f, 1f);
-        look.PlazaRadius = 30f;
-        look.BossPlazaRadius = 74f;
-        look.AncientPlazaRadius = 80f;
+        look.PlazaTint = new Color(0.76f, 0.75f, 0.80f, 1f);
+        look.PlazaRadius = 24f;
+        look.BossPlazaRadius = 48f;
+        look.AncientPlazaRadius = 56f;
         look.HazeColor = new Vector3(0.07f, 0.08f, 0.12f);
         look.HazeAmount = 0.25f;
         look.Lit = 1f;

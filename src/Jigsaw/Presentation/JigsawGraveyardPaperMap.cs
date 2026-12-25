@@ -343,7 +343,23 @@ internal sealed class JigsawGraveyardPaperMap
         string[] InnerGroups,
         string[] WeedGroups,
         Func<JigsawShameMachine, string>? RegionGroupFor,
-        Func<bool>? EnabledProvider);
+        Func<bool>? EnabledProvider,
+        bool KeepSurfaceWhenDisabled = false,
+        bool DrawEmptySigns = true,
+        int InnerDensityPercent = 42,
+        float InnerNodeClearance = 1.15f,
+        float InnerEdgeClearance = 0.72f,
+        float InnerHeadroomCheck = 0f,
+        float InnerMinSpacing = 0f,
+        float InnerHeightScale = 0.58f,
+        float InnerMaxHeight = 1.9f,
+        float OuterStep = 2.45f,
+        float OuterMinSpacing = 0f,
+        float OuterHeightScale = 0.58f,
+        float OuterMinHeight = 0.55f,
+        float OuterMaxHeight = 2.5f,
+        float BossPlazaScale = 1.15f,
+        float AncientPlazaScale = 0.85f);
 
     private static readonly PaperTheme GraveyardTheme = new(
         PaperDir,
@@ -375,9 +391,11 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal bool HasPropsTable => table != null;
     internal bool IsEnabled => theme.EnabledProvider?.Invoke() ?? true;
+    internal bool DrawsSurface => IsEnabled || theme.KeepSurfaceWhenDisabled;
     internal bool AllNodesFit => allNodesFit;
     internal bool LastBackgroundDrawn { get; private set; }
     internal bool LastPathDrawn { get; private set; }
+    internal bool LastDecorationsDrawn { get; private set; }
     internal string CurrentMood => currentMood;
     internal PaperLook CurrentLook => currentLook;
     internal IReadOnlyList<StandeeInstance> Standees => standees;
@@ -396,8 +414,12 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal void MarkDisabledDraw()
     {
-        LastBackgroundDrawn = false;
-        LastPathDrawn = false;
+        if (!DrawsSurface)
+        {
+            LastBackgroundDrawn = false;
+            LastPathDrawn = false;
+        }
+        LastDecorationsDrawn = false;
     }
 
     internal static bool IsGraveyardAct(ActModel? act) =>
@@ -789,24 +811,42 @@ internal sealed class JigsawGraveyardPaperMap
 
         float unitDiv = Math.Max(1f, table.Unit);
 
+        bool HasNeighborWithin(Vector2 pos, float minSpacing, bool outer)
+        {
+            if (minSpacing <= 0f)
+                return false;
+            float minSq = minSpacing * minSpacing;
+            foreach (var existing in standees)
+                if (existing.IsOuter == outer && existing.GridPos.DistanceSquaredTo(pos) < minSq)
+                    return true;
+            return false;
+        }
+
         // 1. Several broad perimeter rings. Keeping the layers deterministic
         // fills the camera overscan without leaving a hard rectangle of ground.
         if (outerPool.Length > 0 || bottomOuterPool.Length > 0)
         {
             // Inner-to-outer ranges intentionally reach well beyond the old
             // single 2.6 by 2.4 ring, while spacing each layer to avoid clumps.
-            var layers = new (float PadX, float PadY, int Salt)[]
-            {
-                (2.6f, 2.4f, 101),
-                (5.4f, 4.4f, 503),
-                (8.4f, 6.4f, 907),
-                (11.5f, 8.5f, 1301)
-            };
+            var layers = theme.OuterStep > 3.2f
+                ? new (float PadX, float PadY, int Salt)[]
+                {
+                    (3.4f, 3.0f, 101),
+                    (7.2f, 6.0f, 503),
+                    (11.4f, 9.2f, 907)
+                }
+                : new (float PadX, float PadY, int Salt)[]
+                {
+                    (2.6f, 2.4f, 101),
+                    (5.4f, 4.4f, 503),
+                    (8.4f, 6.4f, 907),
+                    (11.5f, 8.5f, 1301)
+                };
             var foregroundPool = bottomOuterPool.Length > 0 ? bottomOuterPool : outerPool;
             var backgroundPool = outerPool.Length > 0 ? outerPool : bottomOuterPool;
+            float step = theme.OuterStep;
             foreach (var (padX, padY, salt) in layers)
             {
-                const float step = 2.45f;
                 for (float x = minX - padX; x <= maxX + padX; x += step)
                 {
                     TryAddRing(x, maxY + padY, backgroundPool, salt + 0);
@@ -828,7 +868,8 @@ internal sealed class JigsawGraveyardPaperMap
             int h = Hash((int)MathF.Round(gx * 17f) * 31 + (int)MathF.Round(gy * 17f) * 97 + salt);
             var jitter = new Vector2(((h % 100) / 100f - 0.5f) * 0.9f, (((h >> 8) % 100) / 100f - 0.5f) * 0.7f);
             var pos = new Vector2(gx, gy) + jitter;
-            if (!IsClear(pos, 1.35f, 0.95f))
+            if (!IsClear(pos, MathF.Max(1.35f, theme.InnerNodeClearance), MathF.Max(0.95f, theme.InnerEdgeClearance)) ||
+                HasNeighborWithin(pos, theme.OuterMinSpacing, outer: true))
                 return;
             var kind = PickWeighted(pool, h);
             if (kind == null)
@@ -837,7 +878,7 @@ internal sealed class JigsawGraveyardPaperMap
             {
                 Kind = kind,
                 GridPos = pos,
-                HeightUnits = Math.Clamp(kind.Height / unitDiv * 0.58f, 0.55f, 2.5f),
+                HeightUnits = Math.Clamp(kind.Height / unitDiv * theme.OuterHeightScale, theme.OuterMinHeight, theme.OuterMaxHeight),
                 FlipH = !kind.NoFlip && (h & 1) == 1,
                 IsOuter = true,
                 Wobble = ((h >> 12) % 1000) / 1000f
@@ -856,10 +897,12 @@ internal sealed class JigsawGraveyardPaperMap
                 for (int x = startX; x <= endX; x++)
                 {
                     int h = Hash(x * 73856093 ^ y * 19349663 ^ 911);
-                    if ((h % 100) > 42)
+                    if ((h % 100) > theme.InnerDensityPercent)
                         continue;
                     var pos = new Vector2(x + ((h % 100) / 100f - 0.5f) * 0.45f, y + (((h >> 8) % 100) / 100f - 0.5f) * 0.45f);
-                    if (!IsClear(pos, 1.15f, 0.72f))
+                    if (!IsClear(pos, theme.InnerNodeClearance, theme.InnerEdgeClearance) ||
+                        (theme.InnerHeadroomCheck > 0f && !IsClear(pos + new Vector2(0f, theme.InnerHeadroomCheck), theme.InnerNodeClearance * 0.85f, theme.InnerEdgeClearance * 0.7f)) ||
+                        HasNeighborWithin(pos, theme.InnerMinSpacing, outer: false))
                         continue;
 
                     PropKind[] chosenPool;
@@ -893,7 +936,7 @@ internal sealed class JigsawGraveyardPaperMap
                     {
                         Kind = kind,
                         GridPos = pos,
-                        HeightUnits = Math.Clamp(kind.Height / unitDiv * 0.58f, 0.35f, 1.9f),
+                        HeightUnits = Math.Clamp(kind.Height / unitDiv * theme.InnerHeightScale, 0.35f, theme.InnerMaxHeight),
                         FlipH = !kind.NoFlip && (h & 2) == 2,
                         IsOuter = false,
                         Wobble = ((h >> 10) % 1000) / 1000f
@@ -1055,7 +1098,7 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal bool DrawPaperBackground(CanvasItem target, Vector2 size, Vector2 mapOrigin, float cell)
     {
-        if (!IsEnabled)
+        if (!DrawsSurface)
         {
             LastBackgroundDrawn = false;
             return false;
@@ -1096,7 +1139,7 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal bool DrawPath(CanvasItem target, Vector2 start, Vector2 end, float cell)
     {
-        if (!IsEnabled)
+        if (!DrawsSurface)
         {
             LastPathDrawn = false;
             return false;
@@ -1143,7 +1186,7 @@ internal sealed class JigsawGraveyardPaperMap
 
     internal void DrawPlazas(CanvasItem target, IReadOnlyList<JigsawNode> nodes, Func<Vector2, Vector2> gridToCanvas, float cell)
     {
-        if (!IsEnabled)
+        if (!DrawsSurface)
             return;
         var primaryPlaza = Tex(theme.PlazaTexture);
         var fallbackPlaza = theme.PlazaFallbackTexture != null ? Tex(theme.PlazaFallbackTexture) : null;
@@ -1162,8 +1205,8 @@ internal sealed class JigsawGraveyardPaperMap
             var center = gridToCanvas(new Vector2(node.Center.X, node.Center.Y));
             float radius = node.Room switch
             {
-                JigsawRoom.Boss or JigsawRoom.SecondBoss => cell * (look.BossPlazaRadius / ReferenceCellPixels) * 1.15f,
-                JigsawRoom.Ancient => cell * (look.AncientPlazaRadius / ReferenceCellPixels) * 0.85f,
+                JigsawRoom.Boss or JigsawRoom.SecondBoss => cell * (look.BossPlazaRadius / ReferenceCellPixels) * theme.BossPlazaScale,
+                JigsawRoom.Ancient => cell * (look.AncientPlazaRadius / ReferenceCellPixels) * theme.AncientPlazaScale,
                 _ => cell * (look.PlazaRadius / ReferenceCellPixels) * 0.95f
             };
             float rotation = (Hash(node.Id * 131 + node.Center.X * 17 + node.Center.Y * 31) % 628) / 100f;
@@ -1177,7 +1220,11 @@ internal sealed class JigsawGraveyardPaperMap
     internal void DrawDecorations(CanvasItem target, Func<Vector2, Vector2> gridFloatToCanvas, float cell)
     {
         if (!IsEnabled || standees.Count == 0)
+        {
+            LastDecorationsDrawn = false;
             return;
+        }
+        LastDecorationsDrawn = true;
 
         var look = currentLook;
         foreach (var st in standees)
@@ -1246,7 +1293,7 @@ internal sealed class JigsawGraveyardPaperMap
         Func<Vector2, Vector2> gridFloatToCanvas,
         float cell)
     {
-        if (!IsEnabled || signs.Count == 0)
+        if (!IsEnabled || !theme.DrawEmptySigns || signs.Count == 0)
             return;
 
         var look = currentLook;

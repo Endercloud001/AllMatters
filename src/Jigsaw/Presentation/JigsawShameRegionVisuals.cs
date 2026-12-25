@@ -17,41 +17,74 @@ internal static class JigsawShameRegionVisuals
     internal static Patch[] Build(IReadOnlyList<JigsawNode> nodes, IReadOnlyList<JigsawEdge> edges,
         IReadOnlyDictionary<int, JigsawShameMachine> regions)
     {
+        if (nodes.Count == 0)
+            return [];
         var patches = new List<Patch>();
+        // Pre-reserve every region's own member node centers and track claimed cells
+        // across all three regions so industrial zones never overlap on the grid.
+        var memberCellsByKind = new Dictionary<JigsawShameMachine, HashSet<GridPoint>>();
+        foreach (var kind in JigsawShameMachines.Kinds)
+            memberCellsByKind[kind] = nodes
+                .Where(n => regions.GetValueOrDefault(n.Id) == kind)
+                .Select(n => n.Center)
+                .ToHashSet();
+
+        int minX = nodes.Min(n => n.Center.X - n.Radius) - 6;
+        int maxX = nodes.Max(n => n.Center.X + n.Radius) + 6;
+        int minY = nodes.Min(n => n.Center.Y - n.Radius) - 6;
+        int maxY = nodes.Max(n => n.Center.Y + n.Radius) + 6;
+
+        var claimed = new HashSet<GridPoint>();
         foreach (var kind in JigsawShameMachines.Kinds)
         {
             var members = nodes.Where(n => regions.GetValueOrDefault(n.Id) == kind).OrderBy(n => n.Id).ToArray();
+            if (members.Length == 0)
+                continue;
             var centers = members.ToDictionary(n => n.Id, n => n.Center);
-            var cells = JigsawVaultZoneVisuals.Cells(centers, edges);
-            var blocked = new HashSet<GridPoint>();
+            var blocked = new HashSet<GridPoint>(claimed);
             foreach (var node in nodes.Where(n => !centers.ContainsKey(n.Id)))
                 for (int x = -node.Radius; x <= node.Radius; x++)
                     for (int y = -node.Radius; y <= node.Radius; y++)
                         blocked.Add(node.Center + new GridPoint(x, y));
+            foreach (var other in memberCellsByKind)
+                if (other.Key != kind)
+                    blocked.UnionWith(other.Value);
 
-            // Connect islands by shortest grid paths around foreign rooms, including chests.
-            // These cells belong exclusively to the overlay and never enter the road graph.
+            var cells = new HashSet<GridPoint>(centers.Values);
+            foreach (var cell in JigsawVaultZoneVisuals.Cells(centers, edges))
+                if (!blocked.Contains(cell))
+                    cells.Add(cell);
+
+            // Connect islands by shortest grid paths around foreign rooms, chests, and other regions.
+            // Bound search to the map envelope so enclosed islands terminate immediately and stay disjoint.
             var connected = new HashSet<GridPoint> { members.Single(n => n.ShameMachine == kind).Center };
             while (members.Any(n => !connected.Contains(n.Center)))
             {
                 var queue = new Queue<GridPoint>(connected);
                 var previous = connected.ToDictionary(p => p);
+                bool found = false;
                 while (queue.TryDequeue(out var point))
                 {
                     if (centers.ContainsValue(point) && !connected.Contains(point))
                     {
                         for (var cursor = point; connected.Add(cursor); cursor = previous[cursor])
                             cells.Add(cursor);
+                        found = true;
                         break;
                     }
                     foreach (var direction in Directions)
                     {
                         var next = point + direction;
+                        if (next.X < minX || next.X > maxX || next.Y < minY || next.Y > maxY)
+                            continue;
                         if (!blocked.Contains(next) && previous.TryAdd(next, point))
                             queue.Enqueue(next);
                     }
                 }
+                if (!found)
+                    break;
             }
+            claimed.UnionWith(cells);
             patches.Add(new(kind, cells, JigsawVaultZoneVisuals.Outline(cells).ToArray()));
         }
         return patches.ToArray();

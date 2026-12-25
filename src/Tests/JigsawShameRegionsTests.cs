@@ -124,6 +124,35 @@ internal static class JigsawShameRegionsTests
                 JigsawShameRegionVisuals.Hit(map, machine.Center, false, machine) == null,
                 "Blocked hover suppresses machine tips and ordinary nodes take priority over the region.");
         }
+        for (int i = 0; i < patches.Length; i++)
+            for (int j = i + 1; j < patches.Length; j++)
+                Check(!patches[i].Cells.Overlaps(patches[j].Cells),
+                    $"Industrial regions {patches[i].Kind} and {patches[j].Kind} must not overlap any grid cells.");
+
+        // Tight side-by-side machines with interleaved residents must still produce strictly disjoint visual patches.
+        var adjacentNodes = new JigsawNode[]
+        {
+            new(1, 1, JigsawRoom.Combat, new(0, 0)) { ShameMachine = JigsawShameMachine.Furnace },
+            new(2, 1, JigsawRoom.Combat, new(2, 0)) { ShameMachine = JigsawShameMachine.Traction },
+            new(3, 1, JigsawRoom.Combat, new(4, 0)) { ShameMachine = JigsawShameMachine.Archive },
+            new(10, 2, JigsawRoom.Combat, new(4, 2)),
+            new(11, 2, JigsawRoom.Combat, new(0, 2)),
+            new(12, 2, JigsawRoom.Combat, new(2, 2))
+        };
+        var interleaved = new Dictionary<int, JigsawShameMachine>
+        {
+            [1] = JigsawShameMachine.Furnace,
+            [2] = JigsawShameMachine.Traction,
+            [3] = JigsawShameMachine.Archive,
+            [10] = JigsawShameMachine.Furnace,
+            [11] = JigsawShameMachine.Archive,
+            [12] = JigsawShameMachine.Traction
+        };
+        var tightPatches = JigsawShameRegionVisuals.Build(adjacentNodes, [new(1, 10), new(3, 11), new(2, 12)], interleaved);
+        for (int i = 0; i < tightPatches.Length; i++)
+            for (int j = i + 1; j < tightPatches.Length; j++)
+                Check(!tightPatches[i].Cells.Overlaps(tightPatches[j].Cells),
+                    $"Tight interleaved regions {tightPatches[i].Kind} and {tightPatches[j].Kind} must never overlap.");
         return Task.CompletedTask;
     }
 
