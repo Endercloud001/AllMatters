@@ -373,6 +373,8 @@ public partial class JigsawScreen : Control
         helpContent.AddChild(MakeButton("返回", Back));
         Resized += AdaptLayout;
         VisibilityChanged += CancelMapGesture;
+        VisibilityChanged += SyncSoulGateTags;
+        TreeExiting += ClearSoulGateTags;
     }
     private const string Rules = "鼠标左键拿取、放置碎块；\n\n持有碎块时右键旋转碎块；\n\n持有碎块时左键点击\"归还碎块\"可放回；\n\n空手连续右键两个碎块连线，重复操作拆除连线；\n\n按住中键可拖动地图，滚轮缩放；\n\n目的是存在至少一条规定步数内从先古之民出发到达Boss的路线，当然玩家也可以选择随机生成。";
     public void SetMap(JigsawRun value, MegaCrit.Sts2.Core.Models.ActModel? currentAct = null)
@@ -705,6 +707,7 @@ public partial class JigsawScreen : Control
                 paper.QueueRedraw();
             graveyardMap.AdvanceAnimations((float)delta);
         }
+        SyncSoulGateTags();
         canvas.QueueRedraw();
         overlay.QueueRedraw();
     }
@@ -1383,3 +1386,4 @@ public partial class JigsawRoomPulse : Sprite2D
         Scale = Vector2.One * BaseScale * pulse;
     }
 }
+
