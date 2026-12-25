@@ -1,6 +1,6 @@
 # AllMatters v0.1.4 耻辱（TheShame）批次实机验收
 
-本地集成基线：`integration/v0.1.4` @ `8a37074`（未发布）。本包仅针对 **`public-beta`** 构建（v0.1.4 起不再考虑 `public`），覆盖耻辱（TheShame）全部 9 项工单：`#124`、`#125`、`#126`、`#127`、`#128`、`#129`、`#130`、`#141`、`#142`。
+本地集成基线：`integration/v0.1.4` @ `904b176`（未发布，已通过全部实机验收）。本包仅针对 **`public-beta`** 构建（v0.1.4 起不再考虑 `public`），覆盖耻辱（TheShame）全部 9 项工单：`#124`、`#125`、`#126`、`#127`、`#128`、`#129`、`#130`、`#141`、`#142`。
 
 ## 安装包与环境核对
 
@@ -71,4 +71,15 @@
 2. **纸艺模式下先古之民与 Boss 还原原 mod 双层剪纸显示**：
    - Boss（低进阶单 Boss 与高进阶四 Boss）复用 `TheShame.pck` 原版双层贴图（底层 `_outline.png` 羊皮纸色 `#E9DDC4` + 顶层 `.png` 深墨色 `#4A3C33`），移除石砖圆底座，仅保留地面投影。
    - 先古之民复用原版 `MapIconOutline`（羊皮纸色 `#E9DDC4`）+ `MapIcon`（深墨色 `#4A3C33`），直接落于街道交汇处，移除石砖圆底座。
-3. **地图内外小型纸艺装饰尺寸统一**：木桶、木箱、炮弹、火炮、管道、煤堆、文件、病床等小型装饰在地图内外保持完全一致的缩放比例（移除外圈 `OuterMinHeight` 放大并统一基准倍率 `0.88`），仅大型建筑类装饰在地图内部柔和压缩，消除内外割裂感；墓园纸艺地图行为不受影响。
+3. **地图内外小型纸艺装饰尺寸统一**：木桶、木箱、炮弹、火炮、管道、煤堆、文件、病床等小型装饰在地图内外保持完全一致的缩放比例（移除外圈 `OuterMinHeight` 放大并统一基准倍率 `0.88`），仅大型建筑类装饰在地图内部柔和压缩，消除内外割裂感；墓园纸艺地图同步完成小型装饰内外等比统一（`904b176`，`OuterMinHeight = 0.35`、`InnerLargePropThreshold = 1.35`）。
+
+## 实机终验收结论（2026-12-26）
+
+- **结论**：用户已于 2026-12-26 完成再度实机测试，确认本轮发现的缺陷均已修复，批准以当前进展完成「耻辱（TheShame）」全部 9 项工单（`#124`、`#125`、`#126`、`#127`、`#128`、`#129`、`#130`、`#141`、`#142`）的收尾工作。
+- **最终代码基线**：`integration/v0.1.4` @ `904b176`
+- **最终自动化验证**（`public-beta` v0.115.0 + 真实 Workshop `TheShame.dll`）：
+  - `Test.ps1 -Branch public-beta -Filter "Shame" -SkipResourceExport`：**40/40 PASS**
+  - `Test.ps1 -Branch public-beta -Filter "paper" -SkipResourceExport`：**11/11 PASS**（含 6 项耻辱 + 5 项墓园纸艺）
+  - `Test.ps1 -Branch public-beta -Filter "top bar step badge" -SkipResourceExport`：**1/1 PASS**
+  - `Test.ps1 -Branch public-beta -Filter "Governor" -StrictDiagnostics`：**2/2 PASS**
+  - `Build.ps1 -Branch public-beta -SkipResourceExport`：**0 errors, 0 warnings**
