@@ -200,7 +200,7 @@ internal static class JigsawShameTvTests
 
                 // Enable Jigsaw session in Editing phase.
                 var order = JigsawShameBosses.Order(native);
-                var map = JigsawRun.CreateForAct(null, 74, 24, false, [1, 2], [1, 2], isShameAct: true,
+                var map = JigsawRun.CreateForAct(null, 74, 13, false, [1, 2], [1, 2], isShameAct: true,
                     firstEncounters: order.Select(e => e.Id.Entry).ToArray());
                 var session = JigsawNativeSession.Enable(native);
                 typeof(JigsawNativeSession).GetMethod("SetActMap", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, [map, order]);
@@ -345,7 +345,7 @@ internal static class JigsawShameTvTests
                 RunManager.Instance.CleanUp(false);
                 RunManager.Instance.SetUpTest(spRun, new NetSingleplayerGameService());
                 var spOrder = JigsawShameBosses.Order(spRun);
-                var spMap = JigsawRun.CreateForAct(null, 74, 24, false, [1], [1], isShameAct: true,
+                var spMap = JigsawRun.CreateForAct(null, 74, 13, false, [1], [1], isShameAct: true,
                     firstEncounters: spOrder.Select(e => e.Id.Entry).ToArray());
                 var spSession = JigsawNativeSession.Enable(spRun);
                 typeof(JigsawNativeSession).GetMethod("SetActMap", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(spSession, [spMap, spOrder]);
