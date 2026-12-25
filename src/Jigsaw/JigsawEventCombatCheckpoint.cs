@@ -70,7 +70,8 @@ internal static class JigsawEventCombatCheckpoint
             (parent.CanonicalEvent is Colosseum or DenseVegetation ||
                 parent.CanonicalEvent is FieldOfManSizedHoles && combat is
                 { Encounter: HolesEncounter, ShouldResumeParentEventAfterCombat: true } ||
-                JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat)) &&
+                JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) ||
+                JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat)) &&
             session.Map is { CurrentRoomHunted: true };
     }
 
@@ -183,7 +184,8 @@ internal static class JigsawEventCombatCheckpoint
                   encounter == ModelDb.Encounter<InfestedPrismsElite>().Id;
             return matches ? ModelDb.Event<Colosseum>() : null;
         }
-        return JigsawHuntingGraveyard.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent);
+        return JigsawHuntingGraveyard.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent) ??
+            JigsawHuntingVaultOpening.ResolveEvent(parent?.Entry ?? string.Empty, combat.ShouldResumeParentEvent);
     }
 
     private static JigsawEventCombatRng Capture(Rng rng) => new()
@@ -237,3 +239,4 @@ internal static class JigsawCaptureEmbeddedCombat
     internal static Task NativeEnter(RunManager instance, AbstractRoom room, bool fadeToBlack) =>
         throw new NotSupportedException("Harmony must bind the native embedded-room entry.");
 }
+
