@@ -190,4 +190,3 @@ internal static class JigsawHuntingVaultTests
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 }
-

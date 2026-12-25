@@ -116,4 +116,3 @@ internal static class JigsawHuntingVaultOpening
     private static Type? FindType(string fullName) => AppDomain.CurrentDomain.GetAssemblies()
         .Select(a => a.GetType(fullName, false)).FirstOrDefault(t => t != null);
 }
-

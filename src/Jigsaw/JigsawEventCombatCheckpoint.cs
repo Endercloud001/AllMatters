@@ -239,4 +239,3 @@ internal static class JigsawCaptureEmbeddedCombat
     internal static Task NativeEnter(RunManager instance, AbstractRoom room, bool fadeToBlack) =>
         throw new NotSupportedException("Harmony must bind the native embedded-room entry.");
 }
-
