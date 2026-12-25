@@ -369,7 +369,8 @@ internal static class JigsawVaultGateTests
         using var scope = HeadlessCombatInProgress.EnterEvent();
         var run = Native();
         RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
-        try { await Retry(run); }
+        try
+        { await Retry(run); }
         finally { RunManager.Instance.CleanUp(false); }
     }
 
@@ -480,7 +481,8 @@ internal static class JigsawVaultGateTests
             var vaultMap = Ready(new FundedVault(), solo: true);
             JigsawCheckpoint.Capture(native, vaultMap);
             bool rejectedLive = false;
-            try { JigsawNativeSession.Restore(native); }
+            try
+            { JigsawNativeSession.Restore(native); }
             catch (InvalidDataException) { rejectedLive = true; }
             Check(rejectedLive, "Ordinary act (Overgrowth) rejects restoring VaultToll gates live.");
 
@@ -488,7 +490,8 @@ internal static class JigsawVaultGateTests
             var validating = Native(1);
             JigsawCheckpoint.Capture(validating, vaultMap);
             bool rejectedValidate = false;
-            try { JigsawNativeSession.Restore(validating); }
+            try
+            { JigsawNativeSession.Restore(validating); }
             catch (InvalidDataException) { rejectedValidate = true; }
             Check(rejectedValidate, "Ordinary act (Overgrowth) rejects VaultToll gates during checkpoint validation.");
         }
@@ -597,7 +600,8 @@ internal static class JigsawVaultGateTests
                 // JigsawEntryFailureHost patches TreasureRoom.EnterInternal, so enter Treasure node 11 across closed gate (11,12).
                 JigsawEntryFailureHost.Late = fail;
                 bool thrown = false;
-                try { await session.Enter(11); }
+                try
+                { await session.Enter(11); }
                 catch (IOException error) when (error.Message.Contains("Injected failure after RoomEntered")) { thrown = true; }
                 Check(thrown == fail && native.CurrentRoom is TreasureRoom, "Native room entry outcome matches fault flag.");
 
@@ -751,7 +755,8 @@ internal static class JigsawVaultGateTests
             var soulMap = Ready(new WrongSoulParty(), seed: 75);
             JigsawCheckpoint.Capture(native, soulMap);
             bool rejectedCrossAct = false;
-            try { JigsawNativeSession.Restore(native); }
+            try
+            { JigsawNativeSession.Restore(native); }
             catch (InvalidDataException) { rejectedCrossAct = true; }
             Check(rejectedCrossAct, "Restoring Soul gates onto a real TreasureVault act is rejected.");
         }
@@ -847,7 +852,10 @@ internal static class JigsawVaultGateTests
         }
         finally
         {
-            if (old == null) cache.Remove(key); else cache[key] = old;
+            if (old == null)
+                cache.Remove(key);
+            else
+                cache[key] = old;
             acts[0] = original;
             RunManager.Instance.CleanUp(false);
         }
