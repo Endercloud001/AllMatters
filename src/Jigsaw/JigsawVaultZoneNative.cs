@@ -160,7 +160,7 @@ internal static class JigsawVaultZoneNative
             return true;
         bool vip = native.Players.Any(p => p.Relics.Any(r => r.GetType().FullName == "TreasureVault.Core.VaultAdmissionTicket" && HasVipFlag(r)));
         map.ApplyVipTreasure(vip);
-        map.EnsureVaultPreviews(native.Players.Any(JigsawVaultStaff.HasStaffTicket));
+        session.EnsureVaultPreviews();
         __result = Task.CompletedTask;
         return false;
     }

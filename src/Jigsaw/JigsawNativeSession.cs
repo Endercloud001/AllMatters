@@ -256,7 +256,7 @@ public sealed class JigsawNativeSession
         JigsawGraveyardTime.Install(Native);
     }
 
-    private void EnsureVaultPreviews()
+    internal void EnsureVaultPreviews()
     {
         if (Map?.Settlement != JigsawSettlement.Vault)
             return;
