@@ -72,7 +72,8 @@ internal static class JigsawEventCombatCheckpoint
                 { Encounter: HolesEncounter, ShouldResumeParentEventAfterCombat: true } ||
                 JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) ||
                 JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat) ||
-                JigsawHuntingShame.IsEventCombat(parent.CanonicalEvent, combat)) &&
+                JigsawHuntingShame.IsEventCombat(parent.CanonicalEvent, combat) ||
+                JigsawHuntingJourney.IsEventCombat(parent.CanonicalEvent, combat)) &&
             session.Map is { CurrentRoomHunted: true };
     }
 
@@ -154,6 +155,8 @@ internal static class JigsawEventCombatCheckpoint
                 JigsawHuntingVaultOpening.RestoreEventPhase(model, victory: false);
             else if (JigsawHuntingShame.IsShameEvent(model))
                 JigsawHuntingShame.RestoreEventPhase(model, victory: false);
+            else if (JigsawHuntingJourney.IsJourneyEvent(model))
+                JigsawHuntingJourney.RestoreEventPhase(model, victory: false);
             else
                 JigsawHuntingGraveyard.RestoreEventPhase(model, victory: false);
             AccessTools.Property(typeof(EventModel), nameof(EventModel.Rng)).SetValue(model, Restore(point.Owners[model.Owner!.NetId]));
@@ -191,7 +194,8 @@ internal static class JigsawEventCombatCheckpoint
         }
         return JigsawHuntingGraveyard.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent) ??
             JigsawHuntingVaultOpening.ResolveEvent(parent?.Entry ?? string.Empty, combat.ShouldResumeParentEvent) ??
-            JigsawHuntingShame.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent);
+            JigsawHuntingShame.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent) ??
+            JigsawHuntingJourney.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent);
     }
 
     private static JigsawEventCombatRng Capture(Rng rng) => new()
