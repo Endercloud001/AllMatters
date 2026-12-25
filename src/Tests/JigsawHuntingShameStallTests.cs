@@ -69,6 +69,7 @@ internal static class JigsawHuntingShameStallTests
             var (host, client) = await JigsawHuntingGraveyardTests.ConnectOwners();
             try
             {
+                RunManager.Instance.CleanUp(false);
                 RunManager.Instance.SetUpTest(run, host);
                 var player = run.Players[0];
                 var map = ShameRoot(true, [player.NetId], JigsawRoom.Unknown);
@@ -117,6 +118,7 @@ internal static class JigsawHuntingShameStallTests
         var (host, client) = await JigsawHuntingGraveyardTests.ConnectOwners();
         try
         {
+            RunManager.Instance.CleanUp(false);
             RunManager.Instance.SetUpTest(run, host);
             run.PushRoom(new CombatRoom(battle.Combat));
             // Keep both native owners in the map checkpoint. Restore validates the
