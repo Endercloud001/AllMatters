@@ -46,6 +46,8 @@ internal static class JigsawHuntingJourneyTests
     private static readonly string[] InjectedTypes =
     [
         ActType, DepthsType, BlindnessType, SilkType, EventType, EventEncounterType,
+        "STS2_Things.Encounters.ThingsImaginationBeastBossEncounter",
+        "STS2_Things.Encounters.ThingsSunAndMoonBossEncounter",
         GreedyTomeType, GreedyTomePowerType, GreedyCountPowerType,
         TetraEncounterType, TetraMonsterType, NoCombatEventType,
     ];
@@ -305,7 +307,7 @@ internal static class JigsawHuntingJourneyTests
             await manager.GenerateMap();
             native.AddVisitedMapCoord(native.Map.StartingMapPoint.coord);
             native.AppendToMapPointHistory(MapPointType.Unknown, RoomType.Event, parent.Id);
-            var map = JourneyRoot(true, players.Select(player => player.NetId), JigsawRoom.Unknown);
+            var map = JourneyRoot(native, true, players.Select(player => player.NetId), JigsawRoom.Unknown);
             JigsawCheckpoint.Capture(native, map);
             JigsawNativeSession.Restore(native);
             await manager.EnterRoom(new EventRoom(parent));
@@ -546,9 +548,28 @@ internal static class JigsawHuntingJourneyTests
         Check(condition(), message);
     }
 
-    private static JigsawRun JourneyRoot(bool hunted, IEnumerable<ulong> players, JigsawRoom targetRoom)
+    private static JigsawRun JourneyRoot(RunState run, bool hunted, IEnumerable<ulong> players, JigsawRoom targetRoom)
     {
-        var map = JigsawRun.Create(75, players: players);
+        JigsawRun map;
+        if (JigsawJourneyBosses.IsJourney(run))
+        {
+            var act = run.Acts[run.CurrentActIndex];
+            if (AccessTools.Field(typeof(ActModel), "_rooms").GetValue(act) == null)
+                AccessTools.Field(typeof(ActModel), "_rooms").SetValue(act, new RoomSet());
+            var rooms = (RoomSet)AccessTools.Field(typeof(ActModel), "_rooms").GetValue(act)!;
+            var bosses = ModelDb.AllEncounters.Where(model => model.RoomType == RoomType.Boss).Take(2).ToArray();
+            if (AccessTools.Field(typeof(RoomSet), "_boss").GetValue(rooms) == null)
+                rooms.Boss = bosses[0];
+            rooms.SecondBoss ??= bosses.Length > 1 ? bosses[1] : bosses[0];
+            var order = JigsawJourneyBosses.Order(run);
+            map = JigsawRun.CreateForAct(null, 75, 15, doubleBoss: true, players: players,
+                firstEncounters: [order[0].Id.Entry], secondEncounters: [order[1].Id.Entry],
+                journey: true, journeyHighAscension: run.AscensionLevel >= 10);
+        }
+        else
+        {
+            map = JigsawRun.Create(75, players: players);
+        }
         foreach (ulong player in map.ActivePlayers)
             Ok(map.ChooseEnd(player, EndChoice.Automatic));
         Ok(map.FinishAutomatic(map.AutomaticOperation!, JigsawAutomatic.Solve(map, 0)));
@@ -646,7 +667,7 @@ internal static class JigsawHuntingJourneyTests
                 }
                 if (rootRoom != null)
                 {
-                    JigsawCheckpoint.Capture(Run, JourneyRoot(hunted, [Players[0].NetId], rootRoom.Value));
+                    JigsawCheckpoint.Capture(Run, JourneyRoot(Run, hunted, [Players[0].NetId], rootRoom.Value));
                     JigsawNativeSession.Restore(Run);
                 }
             }

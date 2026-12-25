@@ -201,30 +201,42 @@ internal static class JigsawJourneyBossTests
         const string path = @"E:\SteamLibrary\steamapps\workshop\content\2868840\3747607944\STS2_Things.dll";
         if (!File.Exists(path))
             throw new FileNotFoundException("真实 STS2_Things.dll 缺失。", path);
-        var shell = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(assembly =>
-            assembly.GetType("STS2_Things.Acts.ThingsJourney", false) != null) ?? Assembly.LoadFrom(path);
-        var loaded = shell.GetType("STS2_Things.Acts.ThingsJourney", false);
-        if (loaded != null)
+        var weak = ProbeWorkshopSignature(path);
+        for (int i = 0; i < 10 && weak.IsAlive; i++)
         {
-            var loadedMethods = loaded.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(method => method.Name == "EnsureDualBossesAssigned").ToArray();
-            Check(loadedMethods.Length == 1 && loadedMethods[0].GetParameters() is [{ ParameterType: var loadedParameter }] && loadedParameter.FullName?.EndsWith(".Rng", StringComparison.Ordinal) == true,
-                "ThingsJourney.EnsureDualBossesAssigned must be the single Rng overload.");
-            return Task.CompletedTask;
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
         }
-        var resource = shell.GetManifestResourceNames().SingleOrDefault(name => name.EndsWith("STS2_Things.Implementations.v115.0.dll", StringComparison.Ordinal));
-        Check(resource != null, "STS2_Things.dll must embed the beta implementation assembly.");
-        using var stream = shell.GetManifestResourceStream(resource!)!;
-        using var buffer = new MemoryStream();
-        stream.CopyTo(buffer);
-        using var implementationStream = new MemoryStream(buffer.ToArray());
-        var loadContext = AssemblyLoadContext.GetLoadContext(typeof(Node).Assembly) ?? AssemblyLoadContext.Default;
-        var implementation = loadContext.LoadFromStream(implementationStream);
-        var type = implementation.GetType("STS2_Things.Acts.ThingsJourney", true)!;
-        var methods = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-            .Where(method => method.Name == "EnsureDualBossesAssigned").ToArray();
-        Check(methods.Length == 1 && methods[0].GetParameters() is [{ ParameterType: var parameter }] && parameter.FullName?.EndsWith(".Rng", StringComparison.Ordinal) == true,
-            "ThingsJourney.EnsureDualBossesAssigned must be the single Rng overload.");
         return Task.CompletedTask;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static WeakReference ProbeWorkshopSignature(string path)
+    {
+        var hostAlc = AssemblyLoadContext.GetLoadContext(typeof(Node).Assembly) ?? AssemblyLoadContext.Default;
+        var probeAlc = new AssemblyLoadContext("JigsawJourneyBossSignatureProbe", isCollectible: true);
+        probeAlc.Resolving += (_, name) => hostAlc.Assemblies.FirstOrDefault(a => string.Equals(a.GetName().Name, name.Name, StringComparison.OrdinalIgnoreCase));
+        try
+        {
+            using var shellStream = File.OpenRead(path);
+            var shell = probeAlc.LoadFromStream(shellStream);
+            var resource = shell.GetManifestResourceNames().SingleOrDefault(name => name.EndsWith("STS2_Things.Implementations.v115.0.dll", StringComparison.Ordinal));
+            Check(resource != null, "STS2_Things.dll must embed the beta implementation assembly.");
+            using var stream = shell.GetManifestResourceStream(resource!)!;
+            using var buffer = new MemoryStream();
+            stream.CopyTo(buffer);
+            using var implementationStream = new MemoryStream(buffer.ToArray());
+            var implementation = probeAlc.LoadFromStream(implementationStream);
+            var type = implementation.GetType("STS2_Things.Acts.ThingsJourney", true)!;
+            var methods = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Where(method => method.Name == "EnsureDualBossesAssigned").ToArray();
+            Check(methods.Length == 1 && methods[0].GetParameters() is [{ ParameterType: var parameter }] && parameter.FullName?.EndsWith(".Rng", StringComparison.Ordinal) == true,
+                "ThingsJourney.EnsureDualBossesAssigned must be the single Rng overload.");
+            return new WeakReference(probeAlc, trackResurrection: true);
+        }
+        finally
+        {
+            probeAlc.Unload();
+        }
     }
 }

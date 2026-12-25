@@ -16,17 +16,18 @@ internal static class JigsawJourneyBosses
         var act = native.Acts.ElementAtOrDefault(native.CurrentActIndex);
         if (act?.GetType().FullName != ActType)
             return [];
-        if (native.Rng == null)
+        var rng = native.Rng?.UpFront;
+        if (rng == null)
             throw new InvalidDataException("征程随机源缺失，不能分配双 Boss。");
         var type = act.GetType();
         try
         {
             var methods = type.GetMethods(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
-                .Where(candidate => candidate.Name == "EnsureDualBossesAssigned" && candidate.GetParameters() is [{ ParameterType: var parameter }] && parameter.IsInstanceOfType(native.Rng))
+                .Where(candidate => candidate.Name == "EnsureDualBossesAssigned" && candidate.GetParameters() is [{ ParameterType: var parameter }] && parameter.IsInstanceOfType(rng))
                 .ToArray();
             if (methods.Length != 1)
                 throw new InvalidDataException("征程双 Boss 分配方法重载不唯一。");
-            methods[0].Invoke(methods[0].IsStatic ? null : act, [native.Rng]);
+            methods[0].Invoke(methods[0].IsStatic ? null : act, [rng]);
             var firstProperty = type.GetProperty("BossEncounter", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             var secondProperty = type.GetProperty("SecondBossEncounter", BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             var first = firstProperty?.GetValue(firstProperty.GetMethod?.IsStatic == true ? null : act) as EncounterModel;
