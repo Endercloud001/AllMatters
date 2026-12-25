@@ -21,6 +21,7 @@ internal static class JigsawHuntingShameElites
     private const string MeasuringKnight = "TheShame.Monsters.ShameMeasuringKnight";
     private const string Counterweight = "TheShame.Monsters.ShameCounterweightAttendant";
     private const string Overseer = "TheShame.Monsters.ShameUnsignedOverseer";
+    private const string BlankCast = "TheShame.Monsters.ShameBlankCast";
     private static readonly ConditionalWeakTable<Creature, object> Applied = new();
 
     internal static bool IsHuntedElite(IRunState state, EncounterModel encounter)
@@ -36,14 +37,24 @@ internal static class JigsawHuntingShameElites
     }
 
     internal static bool IsHuntedElite(MonsterModel monster) =>
-        monster.CombatState is { RunState: { } state } && IsHuntedElite(state, monster.CombatState.Encounter);
+        monster.CombatState is { RunState: { } state, Encounter: { } encounter } && IsHuntedElite(state, encounter);
 
     internal static bool IsEliteEncounter(EncounterModel encounter) =>
         encounter.GetType().FullName is Funeral or Dimensions or OverseerEncounter;
 
     internal static bool NeedsReinforcement(EncounterModel encounter, IRunState state) =>
         IsHuntedElite(state, encounter) && encounter.GetType().FullName == OverseerEncounter &&
-        !encounter.MonstersWithSlots.Any(pair => pair.Item1.GetType().FullName == typeof(DevotedSculptor).FullName);
+        !encounter.MonstersWithSlots.Any(pair => pair.Item1.GetType().FullName == BlankCast);
+
+    internal static MonsterModel? CreateBlankCast(EncounterModel encounter)
+    {
+        Type? type = encounter.GetType().Assembly.GetType(BlankCast, throwOnError: false) ??
+            AppDomain.CurrentDomain.GetAssemblies().Select(assembly => assembly.GetType(BlankCast, false))
+                .FirstOrDefault(candidate => candidate != null);
+        if (type == null || !typeof(MonsterModel).IsAssignableFrom(type) || !ModelDb.Contains(type))
+            return null;
+        return ModelDb.GetById<MonsterModel>(ModelDb.GetId(type)).ToMutable();
+    }
 
     internal static async Task ApplyOpening(MonsterModel monster, Task original)
     {
@@ -55,11 +66,17 @@ internal static class JigsawHuntingShameElites
         var context = new ThrowingPlayerChoiceContext();
         if (type == LiftingHand)
         {
-            await PowerCmd.Apply<BarricadePower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
-            await CreatureCmd.GainBlock(monster.Creature, monster.Creature.MaxHp, ValueProp.Unpowered, null, fast: true);
+            if (!monster.Creature.HasPower<BarricadePower>())
+                await PowerCmd.Apply<BarricadePower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
+            if (monster.Creature.Block < monster.Creature.MaxHp)
+                await CreatureCmd.GainBlock(monster.Creature, monster.Creature.MaxHp - monster.Creature.Block,
+                    ValueProp.Unpowered, null, fast: true);
         }
         else if (type is MeasuringKnight or Counterweight)
-            await PowerCmd.Apply<BufferPower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
+        {
+            if (!monster.Creature.HasPower<BufferPower>())
+                await PowerCmd.Apply<BufferPower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
+        }
     }
 
     internal static bool IsTarget(MonsterModel monster) =>
@@ -73,10 +90,16 @@ internal static class JigsawHuntingShameEliteReinforcement
     {
         if (!JigsawHuntingShameElites.NeedsReinforcement(__instance, runState))
             return;
-        JigsawHuntingCombat.RegisterLayout(__instance);
-        ____monstersWithSlots = [.. ____monstersWithSlots,
-            (ModelDb.Monster<DevotedSculptor>().ToMutable(),
-                __instance.HasScene ? JigsawHuntingCombat.AdditionSlot : null)];
+        if (JigsawHuntingShameElites.CreateBlankCast(__instance) is not { } blankCast)
+            return;
+        if (__instance.HasScene)
+        {
+            JigsawHuntingCombat.RegisterLayout(__instance);
+            ____monstersWithSlots = [.. ____monstersWithSlots,
+                (blankCast, JigsawHuntingCombat.AdditionSlot)];
+        }
+        else
+            ____monstersWithSlots = [(blankCast, null), .. ____monstersWithSlots];
     }
 }
 
