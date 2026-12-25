@@ -1086,6 +1086,7 @@ public partial class JigsawScreen : Control
             visual.Hide();
         float now = Time.GetTicksMsec() / 1000f;
         var flags = drawingTools?.GraveyardFlags;
+        JigsawVaultZoneVisuals.Draw(target, map, GridToCanvas, Cell);
         flags?.SyncMap(map, nativeAct, now);
         if (graveyardMap is { HasPropsTable: true } gm)
         {
@@ -1392,5 +1393,4 @@ public partial class JigsawRoomPulse : Sprite2D
         Scale = Vector2.One * BaseScale * pulse;
     }
 }
-
 

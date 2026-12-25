@@ -76,6 +76,7 @@ public sealed record JigsawSave(
     public JigsawHuntingState? Hunting { get; init; }
     public JigsawQuestMarkers? QuestMarkers { get; init; }
     public JigsawSoulGate[]? SoulGates { get; init; }
+    public Dictionary<int, JigsawVaultZoneType>? VaultZones { get; init; }
 }
 public sealed record JigsawAutomaticOperation(string Algorithm, int ExpansionBudget, int[] CandidateOrder, ulong RandomState);
 
@@ -104,3 +105,4 @@ public sealed record JigsawShopRelic(
     int SlotIndex,
     Dictionary<string, object>? NativeState,
     int OriginalPrice);
+
