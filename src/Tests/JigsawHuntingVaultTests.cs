@@ -1,3 +1,10 @@
+using MegaCrit.Sts2.Core.Models.Encounters;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Entities.Players;
 using System.Reflection;
 using System.Runtime.Loader;
 using AllMatters.Jigsaw;
@@ -78,23 +85,52 @@ internal static class JigsawHuntingVaultTests
         return Task.CompletedTask;
     }
 
-    private static Task RealPileApi()
+    private static async Task RealPileApi()
     {
         var assembly = LoadVault();
-        if (assembly == null) return Task.CompletedTask;
-        using var models = Inject(assembly, "TreasureVault.Monsters.Cards.WaxCard");
-        var player = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1);
-        var run = RunState.CreateForTest([player], [ModelDb.Act<Hive>()], seed: "VAULT_PILE_API");
-        var encounter = ModelDb.AllEncounters.First().ToMutable();
-        var combat = new CombatRoom(encounter, run).CombatState;
-        var wax = ModelDb.GetById<CardModel>(ModelDb.GetId(assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!));
-        for (int i = 0; i < 3; i++) player.Creature.CombatState?.CreateCard(wax, player);
-        Check(combat != null && wax != null, "Native combat state and canonical WaxCard exist for pile insertion.");
-        return Task.CompletedTask;
+        if (assembly == null) return;
+        var vaultActType = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
+        var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
+        using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
+        var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
+        var run = RunState.CreateForTest([players[0]], acts: [ModelDb.Act<Hive>()], seed: "VAULT_REAL_OPENING");
+        run.CurrentActIndex = 0;
+        ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
+        using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.Encounter<SpinyToadNormal>().ToMutable());
+        foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
+        run.PushRoom(new CombatRoom(battle.Combat));
+        JigsawCheckpoint.Capture(run, BossRoot(true, players.Select(p => p.NetId), JigsawRoom.Combat));
+        JigsawNativeSession.Restore(run);
+        await Hook.BeforeCombatStart(run, battle.Combat);
+        foreach (var player in players) await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 5, player);
+        foreach (var player in players)
+        {
+            int wax = PileType.Hand.GetPile(player).Cards.Count(c => c.GetType() == waxType) + PileType.Draw.GetPile(player).Cards.Count(c => c.GetType() == waxType);
+            Check(wax == 3 && PileType.Deck.GetPile(player).Cards.All(c => c.GetType() != waxType) &&
+                player.Creature.GetPowerAmount<VulnerablePower>() == 0 && player.Creature.GetPowerAmount<WeakPower>() == 0,
+                "Native hunted Vault ordinary opening gives each player exactly three transient WaxCard instances and no debuffs.");
+        }
+        await Hook.BeforeCombatStart(run, battle.Combat);
+        Check(players.All(p => PileType.Hand.GetPile(p).Cards.Count(c => c.GetType() == waxType) + PileType.Draw.GetPile(p).Cards.Count(c => c.GetType() == waxType) == 3),
+            "Repeated native opening hook does not duplicate WaxCards.");
     }
 
+    private static JigsawRun BossRoot(bool hunted, IEnumerable<ulong> players, JigsawRoom targetRoom)
+    {
+        var map = JigsawRun.Create(75, players: players);
+        foreach (var player in map.ActivePlayers) NativeEventTests.Check(map.ChooseEnd(player, EndChoice.Automatic).Success, "choose end");
+        NativeEventTests.Check(map.FinishAutomatic(map.AutomaticOperation!, JigsawAutomatic.Solve(map, 0)).Success, "finish map");
+        foreach (var player in map.ActivePlayers) NativeEventTests.Check(map.CompleteAncient(player).Success && map.Continue(player).Success, "continue map");
+        NativeEventTests.Check(map.SetRemainingSteps(hunted ? 0 : 100).Success, "steps");
+        int target = map.Nodes.Where(n => n.Room == targetRoom).First().Id;
+        var entry = map.BeginEnter(target)!;
+        NativeEventTests.Check(map.ConfirmEnter(entry.Id).Success, "enter target");
+        return map;
+    }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 }
+
+
 
 
 
