@@ -16,7 +16,7 @@ public sealed partial class JigsawRun
 
     public IReadOnlyDictionary<ulong, int> DestinationVotes => new System.Collections.ObjectModel.ReadOnlyDictionary<ulong, int>(destinationVotes);
     public IReadOnlyCollection<ulong> RoomCompletedPlayers => roomCompleted.ToArray();
-    public JigsawRoom ResolvedRoom(int node) => resolvedRooms.GetValueOrDefault(node, Nodes.Single(n => n.Id == node).Room);
+    public JigsawRoom ResolvedRoom(int node) => resolvedRooms.GetValueOrDefault(node, VaultPreviewRoom(node));
     public JigsawResult RecordResolvedRoom(int node, JigsawRoom room)
     {
         if (CurrentNode != node || Phase != JigsawPhase.Exploring || room == JigsawRoom.Ancient || !Enum.IsDefined(room))

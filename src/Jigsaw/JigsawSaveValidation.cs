@@ -72,6 +72,10 @@ internal static class JigsawSaveValidation
         Require(save.Visited.Contains(0) && save.Completed.Contains(0) && save.Visited.All(placedIds.Contains) && save.Completed.All(save.Visited.Contains), "Invalid explored node IDs.");
         Require(save.Visited.Distinct().Count() == save.Visited.Length && save.Completed.Distinct().Count() == save.Completed.Length && save.FirstProgress == save.Visited.Length - 1, "Invalid first-entry progress.");
         Require(save.ResolvedRooms == null || save.ResolvedRooms.All(entry => save.Visited.Contains(entry.Key) && entry.Key != 0 && Enum.IsDefined(entry.Value) && entry.Value != JigsawRoom.Ancient), "Invalid resolved room.");
+        Require(save.VaultStaffPreviews == null || save.VaultStaffPreviews.All(entry =>
+            placedIds.Contains(entry.Key) && entry.Key != 0 &&
+            all.Any(n => n.Id == entry.Key && n.OriginalRoom == JigsawRoom.Unknown) &&
+            entry.Value is JigsawRoom.Unknown or JigsawRoom.Combat or JigsawRoom.Shop or JigsawRoom.Treasure), "Invalid Vault staff preview.");
         Require(save.ExternalEdges.All(e => !e.Internal), "External edge collection cannot contain internal paths.");
         var originals = save.OriginalPlayers ?? save.Players;
         Require(originals.Distinct().Count() == originals.Length && save.Players.Distinct().Count() == save.Players.Length && save.Players.All(originals.Contains) && save.AncientCompleted.All(originals.Contains), "Invalid player completion.");
