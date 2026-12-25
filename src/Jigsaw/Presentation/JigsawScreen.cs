@@ -285,8 +285,9 @@ public partial class JigsawScreen : Control
         // Keep the clipping surface flush with the paper for non-Vault acts so
         // graveyard scenery is not cut off at an invisible frame.
         ApplyCanvasInset();
-        overlay = new JigsawOverlay { OwnerScreen = this, ZIndex = 1, MouseFilter = MouseFilterEnum.Ignore };
+        overlay = new JigsawOverlay { OwnerScreen = this, ZIndex = 0, MouseFilter = MouseFilterEnum.Ignore };
         canvas.AddChild(overlay);
+        canvas.MoveChild(overlay, -1);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         main.AddChild(bottom);
         bottom.AddChild(footer);
@@ -912,6 +913,10 @@ public partial class JigsawScreen : Control
     {
         if (!IsVisibleInTree())
             return true;
+        var game = MegaCrit.Sts2.Core.Nodes.NGame.Instance;
+        if (game?.InspectRelicScreen is { } relicScreen && relicScreen.IsVisibleInTree() ||
+            game?.InspectCardScreen is { } cardScreen && cardScreen.IsVisibleInTree())
+            return true;
         if (MegaCrit.Sts2.Core.Nodes.NRun.Instance?.GlobalUi.SubmenuStack.Stack?.SubmenusOpen == true)
             return true;
         var overlay = NOverlayStack.Instance?.Peek();
@@ -1216,12 +1221,7 @@ public partial class JigsawScreen : Control
             var at = GridToCanvas(n.Center);
             var rect = new Rect2(at - Vector2.One * size / 2, Vector2.One * size);
             DrawFocus(target, n, rect);
-            if (n.ShameMachine is { } machine && !heldNodes.Any(node => node.Id == n.Id))
-                JigsawShameMachineVisuals.Draw(target, at, Cell, machine, adaptiveTheme.DefaultFont);
         }
-        foreach (var node in heldNodes)
-            if (node.ShameMachine is { } machine)
-                JigsawShameMachineVisuals.Draw(target, GridToCanvas(node.Center), Cell, machine, adaptiveTheme.DefaultFont);
         DrawHolding(target, heldNodes, player);
         foreach (var holding in map.Holdings.Where(h => h.Key != player))
             DrawHolding(target, map.Nodes.Where(n => n.PieceId == holding.Value.PieceId).ToArray(), holding.Key);
@@ -1324,17 +1324,33 @@ public partial class JigsawScreen : Control
                 target.AddChild(icon);
             }
             icon.Show();
-            icon.Texture = art.Icon(effectiveRoom, resolved);
+            var shameMachine = n.ShameMachine;
+            var gear = shameMachine.HasValue ? JigsawShameMachineVisuals.GearTextureForIcon : null;
+            if (shameMachine.HasValue && gear == null)
+            {
+                icon.Hide();
+                if (!preview && map.Visited.Contains(n.Id))
+                {
+                    var visited = JigsawNativeArt.MapDecoration("map_circle_4");
+                    target.DrawTextureRect(visited, new Rect2(at - Vector2.One * size * .7f, Vector2.One * size * 1.4f), false, Colors.Black);
+                }
+                JigsawShameMachineVisuals.Draw(target, at, size, shameMachine.Value, adaptiveTheme.DefaultFont);
+            }
+            else
+                icon.Texture = gear ?? art.Icon(effectiveRoom, resolved);
             icon.Position = at;
-            icon.BaseScale = size / Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight());
+            if (icon.Texture != null)
+                icon.BaseScale = size / Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight());
             icon.Available = available;
-            icon.Modulate = map.IsVipTreasure(n.Id) ? new Color(.784f, .220f, .247f, preview ? .55f : 1) :
+            icon.Modulate = shameMachine.HasValue ? new Color(JigsawShameMachineVisuals.Tint(shameMachine.Value), preview ? .55f : 1) :
+                map.IsVipTreasure(n.Id) ? new Color(.784f, .220f, .247f, preview ? .55f : 1) :
                 shamePaperCutout && effectiveRoom == JigsawRoom.Ancient
                     ? new Color("2d2630")
                     : new Color(1, 1, 1, preview || map.Holdings.Values.Any(h => h.PieceId == n.PieceId) ? .55f : 1);
             var ring = icon.GetChild<Sprite2D>(0);
-            ring.Visible = !preview && map.Visited.Contains(n.Id) && n.Room is not (JigsawRoom.Shop or JigsawRoom.Ancient);
-            ring.Scale = Vector2.One * (Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight()) * 1.4f / Math.Max(ring.Texture.GetWidth(), ring.Texture.GetHeight()));
+            ring.Visible = (!shameMachine.HasValue || gear != null) && !preview && map.Visited.Contains(n.Id) && n.Room is not (JigsawRoom.Shop or JigsawRoom.Ancient);
+            if (icon.Texture != null)
+                ring.Scale = Vector2.One * (Math.Max(icon.Texture.GetWidth(), icon.Texture.GetHeight()) * 1.4f / Math.Max(ring.Texture.GetWidth(), ring.Texture.GetHeight()));
             if (!preview && (map.SpoilsNode == n.Id || map.HasFurMarker(n.Id)))
                 target.DrawTextureRect(JigsawNativeArt.QuestMarker(), new Rect2(at + new Vector2(size * .15f, -size * .65f), Vector2.One * size * .55f), false);
         }
@@ -1386,9 +1402,15 @@ public partial class JigsawPiecePreview : Control
                 if (boss != null)
                 { JigsawNativeArt.FitBoss(boss, Point(node.Offset), side); continue; }
             }
-            DrawTextureRect(Art.Icon(node.Room), new Rect2(Point(node.Offset) - Vector2.One * side / 2, Vector2.One * side), false);
             if (node.ShameMachine is { } machine)
-                JigsawShameMachineVisuals.Draw(this, Point(node.Offset), unit, machine, GetThemeDefaultFont());
+            {
+                if (JigsawShameMachineVisuals.GearTextureForIcon is not null)
+                    DrawTextureRect(JigsawShameMachineVisuals.GearTextureForIcon, new Rect2(Point(node.Offset) - Vector2.One * side / 2, Vector2.One * side), false, JigsawShameMachineVisuals.Tint(machine));
+                else
+                    JigsawShameMachineVisuals.Draw(this, Point(node.Offset), side, machine, GetThemeDefaultFont());
+            }
+            else
+                DrawTextureRect(Art.Icon(node.Room), new Rect2(Point(node.Offset) - Vector2.One * side / 2, Vector2.One * side), false);
         }
     }
 }

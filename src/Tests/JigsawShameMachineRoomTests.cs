@@ -15,6 +15,7 @@ internal static class JigsawShameMachineRoomTests
         yield return ("Jigsaw Shame fixed witness preserves combat quota and finalizes automatically", AutomaticWitness);
         yield return ("Jigsaw Shame checkpoint round-trip enforces machine pool and finalized layout", SaveAndRestore);
         yield return ("Jigsaw Shame constraints leave ordinary and missing-mod maps alone", OrdinaryMap);
+        yield return ("Jigsaw Shame presentation uses the native gear asset and distinct region tints", PresentationContracts);
         if (System.Environment.GetEnvironmentVariable("ALLMATTERS_SHAME_DLL") is { Length: > 0 } path && File.Exists(path))
             yield return ("Jigsaw Shame Workshop DLL identifies the act and the three localized regions", () => WorkshopIdentity(path));
     }
@@ -120,6 +121,16 @@ internal static class JigsawShameMachineRoomTests
         Place(run, new([new(0, new(3, 0), 0)], [new(0, 1)]));
         Check(Inspect(run).Success && run.Pool.SelectMany(piece => piece.Nodes).All(node => node.ShameMachine == null), "An ordinary map can finalize with only its connected Boss piece.");
         Check(!JigsawRun.Restore(run.CreateSave()).IsShameAct, "An ordinary checkpoint restores without machine metadata.");
+        return Task.CompletedTask;
+    }
+
+    private static Task PresentationContracts()
+    {
+        Check(JigsawShameMachineVisuals.GearTexturePath == "res://TheShame/images/stage/clock/gear_0.png",
+            "Machine nodes use the original Workshop gear asset when the PCK is mounted.");
+        var tints = JigsawShameMachines.Kinds.Select(JigsawShameMachineVisuals.Tint).ToArray();
+        Check(tints.Distinct().Count() == JigsawShameMachines.Kinds.Count,
+            "The three machine nodes retain distinct Furnace, Traction and Archive colors.");
         return Task.CompletedTask;
     }
 
