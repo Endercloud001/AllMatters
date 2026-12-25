@@ -166,7 +166,7 @@ internal static class JigsawHuntingVaultTests
         run.PushRoom(new CombatRoom(battle.Combat));
         foreach (var player in players)
             while (PileType.Draw.GetPile(player).Cards.Count < 5)
-                await CardPileCmd.Add(run.CreateCard(player.Deck.Cards[PileType.Draw.GetPile(player).Cards.Count % player.Deck.Cards.Count], player),
+                await CardPileCmd.Add(run.CreateCard(player.Deck.Cards[PileType.Draw.GetPile(player).Cards.Count % player.Deck.Cards.Count].CanonicalInstance, player),
                     PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
         JigsawCheckpoint.Capture(run, BossRoot(true, [players[0].NetId], JigsawRoom.Combat));
         JigsawNativeSession.Restore(run);
