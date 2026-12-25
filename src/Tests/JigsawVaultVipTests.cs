@@ -1,4 +1,5 @@
 using AllMatters.Jigsaw;
+using AllMatters.Jigsaw.Presentation;
 using HarmonyLib;
 
 internal static class JigsawVaultVipTests
@@ -10,7 +11,7 @@ internal static class JigsawVaultVipTests
         yield return ("Vault VIP conversion preserves zones and toll gates", PreserveMapState);
         yield return ("Vault VIP invalid saves are rejected", InvalidSaves);
         if (Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL") is { Length: > 0 } path && File.Exists(path))
-            yield return ("Vault VIP native patches and encounter weight", NativeWorkshop);
+            yield return ("Vault VIP native patches and encounter weight", () => NativeWorkshop(path));
     }
 
     private static JigsawRun Make(int count)
@@ -26,7 +27,9 @@ internal static class JigsawVaultVipTests
         if (count > 0)
             zones[1] = JigsawVaultZoneType.GildedGallery;
         var external = (List<JigsawEdge>)typeof(JigsawRun).GetField("external", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(run)!;
-        external.Add(new(1, 100));
+        external.Add(new(2, 100));
+        for (int id = 4; id <= count; id++)
+            external.Add(new(id - 1, id));
         return run;
     }
 
@@ -34,14 +37,16 @@ internal static class JigsawVaultVipTests
     {
         foreach (var (eligible, expected) in new[] { (0, 0), (1, 1), (2, 2), (3, 3), (4, 3) })
         {
-            var run = Make(eligible + 1);
+            var run = Make(eligible + 2);
             run.ApplyVipTreasure(false);
             Check(run.VipTreasureNodes.Count == 0 && !run.VipTreasureApplied, "A non-VIP sync must not lock conversion.");
             run.ApplyVipTreasure(true);
             Check(run.VipTreasureNodes.Count == expected, $"Expected {expected} VIP conversions for {eligible} eligible nodes.");
-            var again = run.ApplyVipTreasure(true);
+            Check(!run.IsVipTreasure(1) && !run.IsVipTreasure(2), "Zone and treasure neighbors are excluded independently.");
+            var again = run.VipTreasureNodes.ToHashSet();
+            run.ApplyVipTreasure(true);
             Check(again.SetEquals(run.VipTreasureNodes), "VIP conversion is idempotent.");
-            var second = Make(eligible + 1);
+            var second = Make(eligible + 2);
             second.ApplyVipTreasure(true);
             Check(second.VipTreasureNodes.SetEquals(run.VipTreasureNodes), "VIP conversion is deterministic.");
         }
@@ -55,33 +60,36 @@ internal static class JigsawVaultVipTests
         var save = run.CreateSave();
         var restored = JigsawRun.Restore(save);
         Check(restored.VipTreasureApplied && restored.VipTreasureNodes.SetEquals(run.VipTreasureNodes), "VIP nodes survive save restore.");
-        int node = restored.VipTreasureNodes.FirstOrDefault();
-        if (node == 0)
-        {
-            node = restored.Nodes.First(n => n.Room == JigsawRoom.Combat && !restored.VaultZones.ContainsKey(n.Id)).Id;
-            restored.ApplyVipTreasure(true);
-            node = restored.VipTreasureNodes.First();
-        }
+        Check(restored.ApplyVipTreasure(true).SetEquals(run.VipTreasureNodes), "Reapplying preserves saved picks.");
+        int node = restored.VipTreasureNodes.First();
         Check(restored.EffectiveRoom(node) == JigsawRoom.Treasure && restored.ResolvedRoom(node) == JigsawRoom.Treasure, "Effective and resolved rooms are treasure.");
         var projection = JigsawEntryProjection.Append(new TestMap(), 0, restored.EffectiveRoom(node));
         Check(projection.Point.PointType == MegaCrit.Sts2.Core.Map.MapPointType.Treasure, "Entry projection uses treasure map point.");
-        var zero = RealRun();
-        // An applied empty set is persisted explicitly, independent of candidate count.
-        zero.ApplyVipTreasure(true);
-        Check(JigsawRun.Restore(zero.CreateSave() with { VipTreasureNodes = [] }).VipTreasureApplied, "Applied zero conversion survives restore.");
-        Check(!JigsawRun.Restore(zero.CreateSave() with { VipTreasureNodes = null }).VipTreasureApplied, "Legacy null conversion remains unapplied.");
+        var zero = JigsawRun.Restore(save with { VipTreasureNodes = [] });
+        Check(zero.VipTreasureApplied && zero.ApplyVipTreasure(true).Count == 0 && zero.CreateSave().VipTreasureNodes is [],
+            "Even on a map with candidates, an applied empty result cannot reroll.");
+        Check(!JigsawRun.Restore(save with { VipTreasureNodes = null }).VipTreasureApplied, "Legacy null conversion remains unapplied.");
         return Task.CompletedTask;
     }
 
-    private static JigsawRun RealRun()
+    private static JigsawRun RealRun(bool forValidation = false)
     {
-        for (int seed = 1; seed <= 20; seed++)
+        for (int seed = 1; seed <= 64; seed++)
         {
             var run = JigsawRun.CreateForAct(JigsawSettlement.Vault, seed, 15, false);
             run.SoulParty = new VaultParty();
             Check(run.ChooseEnd(1, EndChoice.Automatic).Success, "Automatic choice accepted.");
             Check(run.FinishAutomatic(run.AutomaticOperation!, JigsawAutomatic.Solve(run, 0)).Success, "Automatic vault map accepted.");
-            if (run.SoulGates.Count > 0 && run.Nodes.Any(n => n.Room == JigsawRoom.Combat && !run.VaultZones.ContainsKey(n.Id)))
+            var nodes = run.Nodes;
+            var edges = run.Edges;
+            var treasures = nodes.Where(n => n.Room == JigsawRoom.Treasure).Select(n => n.Id).ToArray();
+            var fights = nodes.Where(n => n.Room == JigsawRoom.Combat).Select(n => n.Id).ToArray();
+            bool NearChest(int id) => treasures.Any(t => edges.Any(e => e.Connects(id, t)));
+            bool InZone(int id) => run.VaultZones.ContainsKey(id);
+            if (forValidation && (!fights.Any(id => InZone(id) && !NearChest(id)) || !fights.Any(id => !InZone(id) && NearChest(id))))
+                continue;
+            if (run.SoulGates.Count > 0 && run.VaultZones.Count > 0 &&
+                fights.Count(id => !InZone(id) && !NearChest(id)) >= (forValidation ? 4 : 1))
                 return run;
         }
         throw new Exception("No deterministic vault seed produced gates and VIP candidates.");
@@ -99,68 +107,62 @@ internal static class JigsawVaultVipTests
         var run = RealRun();
         var gateList = (List<JigsawSoulGate>)typeof(JigsawRun).GetField("soulGates", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(run)!;
         gateList[0] = gateList[0] with { Used = true };
-        var gates = run.SoulGates.Select(g => (g.First, g.Second, g.Used, g.Kind)).ToArray();
+        var gates = run.SoulGates.ToArray();
+        var prices = gates.Select(g => JigsawScreen.DescribeGate(g).Description).ToArray();
+        Check(gates.All(g => g.Kind == JigsawGateKind.VaultToll) && gates[0].Used &&
+            JigsawScreen.DescribeGate(gates[0] with { Used = false }).Lines[0] == "20", "The opened gate had a 20 gold toll.");
         var zones = run.VaultZones.OrderBy(p => p.Key).ToArray();
         run.ApplyVipTreasure(true);
         Check(run.VipTreasureNodes.Count > 0, "Real vault map must convert at least one VIP candidate.");
-        Check(run.SoulGates.Select(g => (g.First, g.Second, g.Used, g.Kind)).SequenceEqual(gates), "VIP conversion must preserve toll gates.");
+        Check(run.SoulGates.SequenceEqual(gates) && run.SoulGates.Select(g => JigsawScreen.DescribeGate(g).Description).SequenceEqual(prices), "VIP conversion must preserve toll gates.");
         Check(run.VaultZones.OrderBy(p => p.Key).SequenceEqual(zones), "VIP conversion must preserve exhibit zones.");
         return Task.CompletedTask;
     }
 
     private static Task InvalidSaves()
     {
-        var run = RealRun();
+        var run = RealRun(forValidation: true);
+        var save = run.CreateSave();
+        _ = JigsawRun.Restore(save);
         var combat = run.Nodes.Where(n => n.Room == JigsawRoom.Combat).Select(n => n.Id).ToArray();
-        var zone = run.VaultZones.Keys.FirstOrDefault();
-        var treasure = run.Nodes.FirstOrDefault(n => n.Room == JigsawRoom.Treasure)?.Id ?? -1;
-        var adjacent = combat.FirstOrDefault(id => run.Edges.Any(e => e.Touches(id) && (e.First == id ? e.Second : e.First) == treasure));
-        Check(zone != 0 && treasure != -1 && adjacent != 0 && combat.Length >= 4, "Generated vault map must provide VIP validation fixtures.");
-        var samples = new[] { new[] { zone }, new[] { adjacent }, combat.Take(4).ToArray(), new[] { 0 }, new[] { combat[0], combat[0] } };
+        var treasures = run.Nodes.Where(n => n.Room == JigsawRoom.Treasure).Select(n => n.Id).ToArray();
+        bool NearChest(int id) => treasures.Any(t => run.Edges.Any(e => e.Connects(id, t)));
+        var zone = combat.First(id => run.VaultZones.ContainsKey(id) && !NearChest(id));
+        var outside = combat.Where(id => !run.VaultZones.ContainsKey(id)).ToArray();
+        var adjacent = outside.First(NearChest);
+        var eligible = outside.Where(id => !NearChest(id)).Take(4).ToArray();
+        int[][] samples = [[zone], [adjacent], eligible, [0], [eligible[0], eligible[0]], [-1]];
         foreach (var values in samples)
         {
             try
-            { JigsawRun.Restore(run.CreateSave() with { VipTreasureNodes = values }); throw new Exception("Invalid VIP save was accepted."); }
+            { JigsawRun.Restore(save with { VipTreasureNodes = values }); throw new Exception("Invalid VIP save was accepted."); }
             catch (ArgumentException) { }
         }
         return Task.CompletedTask;
     }
 
-    private static Task NativeWorkshop()
+    private static Task NativeWorkshop(string path)
     {
-        var path = Environment.GetEnvironmentVariable("ALLMATTERS_VAULT_DLL");
-        if (string.IsNullOrWhiteSpace(path) || !File.Exists(path))
-            return Task.CompletedTask;
         var assembly = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(MegaCrit.Sts2.Core.Runs.RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         var act = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
-        var native = typeof(JigsawRun).Assembly.GetType("AllMatters.Jigsaw.JigsawVaultZoneNative", true)!;
-        native.GetMethod("Install", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!.Invoke(null, [act]);
+        JigsawVaultZoneNative.Install(act);
         var effects = assembly.GetType("TreasureVault.Events.VaultMapEffects", true)!;
         foreach (var method in new[] { "RegenerateMap", "AddVipTreasure" })
         {
             var target = effects.GetMethods().First(m => m.Name == method);
-            Check(Harmony.GetPatchInfo(target)?.Prefixes.Any(p => p.owner.Contains("VaultZones", StringComparison.Ordinal)) == true, $"{method} has VaultZones prefix.");
+            Check(Harmony.GetPatchInfo(target)?.Prefixes.Any(p => p.owner == "AllMatters.VaultZones") == true, $"{method} has VaultZones prefix.");
         }
-        var selector = assembly.GetType("TreasureVault.Monsters.Encounters.VaultEncounterSelector", true);
-        var encounterType = assembly.GetType("TreasureVault.Monsters.Encounters.VaultEncounter", true)!;
-        var traitsType = assembly.GetType("TreasureVault.Monsters.Encounters.VaultEncounterTraits", true)!;
-        var vipTrait = Enum.Parse(traitsType, "Vip");
-        object? encounter = null;
-        foreach (var type in assembly.GetTypes().Where(t => !t.IsAbstract && encounterType.IsAssignableFrom(t)))
-        {
-            try
-            {
-                var candidate = Activator.CreateInstance(type);
-                var traits = candidate?.GetType().GetProperty("Traits")?.GetValue(candidate);
-                if (traits is Enum flags && flags.HasFlag((Enum)vipTrait))
-                { encounter = candidate; break; }
-            }
-            catch { }
-        }
-        Check(selector != null && encounter != null, "A concrete VIP encounter must be available.");
-        var wingType = assembly.GetType("TreasureVault.Monsters.Encounters.VaultWing", true)!;
-        var ticketType = assembly.GetType("TreasureVault.Core.VaultTicket", true)!;
-        var weight = selector!.GetMethod("Weight", System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)!;
+        var selector = assembly.GetType("TreasureVault.Monsters.Encounters.VaultEncounterSelector", true)!;
+        var weight = selector.GetMethod("Weight")!;
+        var parameters = weight.GetParameters();
+        var encounterType = parameters[0].ParameterType;
+        var wingType = parameters[1].ParameterType;
+        var ticketType = parameters[2].ParameterType;
+        var elite = assembly.GetType("TreasureVault.Monsters.Encounters.RaiderCrewElite", true)!;
+        Check(!elite.IsAbstract && encounterType.IsAssignableFrom(elite), "Raider crew is a concrete vault encounter.");
+        var encounter = Activator.CreateInstance(elite)!;
+        var traits = (Enum)encounterType.GetProperty("Traits")!.GetValue(encounter)!;
+        Check(traits.HasFlag((Enum)Enum.Parse(traits.GetType(), "Vip")), "Raider crew has the VIP trait.");
         var nature = Enum.Parse(wingType, "Nature");
         var none = Enum.Parse(ticketType, "None");
         var vip = Enum.Parse(ticketType, "Vip");
