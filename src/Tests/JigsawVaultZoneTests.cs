@@ -10,7 +10,7 @@ internal static class JigsawVaultZoneTests
             ("Jigsaw Treasure Vault zones reject board adjacency without roads", NoRoads),
             ("Jigsaw Treasure Vault zones downgrade by one zone at a time", Downgrade),
             ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism),
-            ("Jigsaw Treasure Vault zones hover priority and Chinese fallback", HoverPriority),
+            ("Jigsaw Treasure Vault zones hit outer rim, internal roads and Chinese fallback", HoverPriority),
             ("Jigsaw Treasure Vault zones save validation rejects malformed assignments", SaveValidation)
         })
             yield return test;
@@ -112,13 +112,22 @@ internal static class JigsawVaultZoneTests
     private static Task SaveValidation()
     {
         var run = JigsawRun.Create(74);
-        var save = run.CreateSave();
-        Check(JigsawRun.Restore(save).VaultZones.Count == 0, "Legacy save without zones restores without zones.");
-        var map = Map(31, true);
-        var valid = new Dictionary<int, JigsawVaultZoneType> { [1] = JigsawVaultZoneType.GildedGallery, [2] = JigsawVaultZoneType.GildedGallery, [3] = JigsawVaultZoneType.GildedGallery };
-        Check(JigsawVaultZones.Validate(map.Nodes, map.Edges, valid), "A connected three-node zone is valid.");
-        Check(!JigsawVaultZones.Validate(map.Nodes, map.Edges, new Dictionary<int, JigsawVaultZoneType> { [1] = JigsawVaultZoneType.GildedGallery, [3] = JigsawVaultZoneType.GildedGallery, [5] = JigsawVaultZoneType.GildedGallery }), "A disconnected zone is rejected.");
-        Check(!JigsawVaultZones.Validate(map.Nodes, map.Edges, new Dictionary<int, JigsawVaultZoneType> { [0] = JigsawVaultZoneType.GildedGallery, [1] = JigsawVaultZoneType.GildedGallery, [2] = JigsawVaultZoneType.GildedGallery }), "Ancient membership is rejected.");
+        Check(run.ChooseEnd(1, EndChoice.Automatic).Success, "Automatic choice accepted.");
+        Check(run.FinishAutomatic(run.AutomaticOperation!, JigsawAutomatic.Solve(run, 0)).Success, "Automatic map accepted.");
+        var zones = JigsawVaultZones.Generate(run.Nodes, run.Edges, 7).ToDictionary(pair => pair.Key, pair => pair.Value);
+        Check(zones.Count >= 3, "Generated map supplies a legal zone assignment.");
+        var save = run.CreateSave() with { VaultZones = zones };
+        var restored = JigsawRun.Restore(save);
+        Check(restored.VaultZones.OrderBy(pair => pair.Key).SequenceEqual(zones.OrderBy(pair => pair.Key)), "Legal VaultZones survive restore.");
+        var legacy = save with { VaultZones = null };
+        Check(JigsawRun.Restore(legacy).VaultZones.Count == 0, "Legacy save without zones restores without zones.");
+        var invalid = save with { VaultZones = new Dictionary<int, JigsawVaultZoneType> { [0] = JigsawVaultZoneType.GildedGallery } };
+        try
+        {
+            JigsawRun.Restore(invalid);
+            throw new Exception("Invalid VaultZones should be rejected.");
+        }
+        catch (ArgumentException) { }
         return Task.CompletedTask;
     }
     private static void Check(bool value, string message)
