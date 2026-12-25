@@ -9,6 +9,7 @@ internal static class JigsawVaultStaffTests
         yield return ("Jigsaw Vault staff stock clears cards and relics only", StaffStock);
         yield return ("Jigsaw Vault staff closing announcement uses BFS distance", ClosingAnnouncementBfs);
         yield return ("Jigsaw Vault staff resolved room wins over question mark", ResolvedRoomPreview);
+        yield return ("Jigsaw Vault staff save round trip validates previews", SaveRoundTrip);
     }
 
     private static Task StablePreviews()
@@ -57,6 +58,35 @@ internal static class JigsawVaultStaffTests
     {
         var previews = new Dictionary<int, JigsawRoom> { [4] = JigsawRoom.Shop };
         Check(JigsawVaultStaff.PreviewRoom(JigsawRoom.Unknown, previews, 4) == JigsawRoom.Shop, "A resolved room must retain its concrete room icon.");
+        return Task.CompletedTask;
+    }
+
+    private static Task SaveRoundTrip()
+    {
+        var run = JigsawRun.Create(31);
+        run.Settlement = JigsawSettlement.Vault;
+        Check(run.ChooseEnd(1, EndChoice.Automatic).Success, "Automatic generation must authorize.");
+        var operation = run.AutomaticOperation!;
+        var witness = JigsawAutomatic.Solve(run, 0)!;
+        Check(run.FinishAutomatic(operation, witness).Success, "Automatic generation must finish.");
+        run.EnsureVaultPreviews(true);
+        Check(run.CompleteAncient(1).Success && run.Continue(1).Success, "Generated run must enter exploration.");
+        if (run.AvailableDestinations.FirstOrDefault(id => run.Nodes.Single(n => n.Id == id).Room == JigsawRoom.Unknown) is int unknown && unknown != 0)
+        {
+            var entry = run.BeginEnter(unknown)!;
+            Check(run.ConfirmEnter(entry.Id).Success, "Unknown node must be enterable.");
+            Check(run.RecordResolvedRoom(unknown, JigsawRoom.Shop).Success && run.ResolvedRoom(unknown) == JigsawRoom.Shop,
+                "ResolvedRoom must retain the actual room after entry.");
+        }
+        var save = run.CreateSave();
+        var restored = JigsawRun.Restore(save);
+        Check(restored.CreateSave().StaffPreviews?.SequenceEqual(save.StaffPreviews!) == true, "Staff previews must survive save restore.");
+        var legacy = save with { StaffPreviews = null };
+        Check(JigsawRun.Restore(legacy).CreateSave().StaffPreviews == null, "Old saves without previews must remain valid.");
+        var invalid = save with { StaffPreviews = new Dictionary<int, JigsawRoom> { [0] = JigsawRoom.Shop } };
+        try
+        { _ = JigsawRun.Restore(invalid); throw new Exception("Invalid preview node must be rejected."); }
+        catch (ArgumentException) { }
         return Task.CompletedTask;
     }
 
