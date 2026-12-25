@@ -139,7 +139,7 @@ internal static class JigsawGraveyardTimeUiTests
             var title = row.GetNode<Label>("Title");
             var rule = row.GetNode<Label>("Rule");
             var next = row.GetNode<Label>("Next");
-            Check(title.Text == "Dawn" && rule.Text.Contains("Intangible") && next.Text.Contains("3 rooms"),
+            Check(title.Text == "Dawn" && !rule.Visible && row.MouseFilter != Control.MouseFilterEnum.Ignore && next.Text.Contains("3 rooms"),
                 $"English Dawn text: {title.Text}, {rule.Text}, {next.Text}");
             Check(row.GetNode<TextureRect>("Paper").Texture != null && row.GetNode<TextureRect>("Icon").Texture != null,
                 "The installed mod supplies the slip and period artwork.");
@@ -151,7 +151,7 @@ internal static class JigsawGraveyardTimeUiTests
             {
                 start.SetValue(null, period);
                 await Frame();
-                Check(title.Text == name && rule.Text.Contains(effect) && next.Text.Contains("3个房间"),
+                Check(title.Text == name && !rule.Visible && row.MouseFilter != Control.MouseFilterEnum.Ignore && next.Text.Contains("3个房间"),
                     $"Expected {name} and {effect}, got {title.Text}, {rule.Text}, {next.Text}.");
                 Check(row.GetNode<TextureRect>("Icon").Texture.ResourcePath.EndsWith($"map_time_{period}.png"),
                     "The icon follows the displayed period.");
@@ -164,8 +164,9 @@ internal static class JigsawGraveyardTimeUiTests
                 var buttons = bar.Map.GetGlobalRect().Merge(bar.Deck.GetGlobalRect()).Merge(bar.Pause.GetGlobalRect());
                 var bounds = slip.GetGlobalRect();
                 Console.WriteLine($"Graveyard top bar scale={scale} buttons={buttons} slip={bounds}");
-                Check(bounds.Position.Y >= buttons.End.Y && Mathf.Abs(bounds.End.X - buttons.End.X) < 1 &&
-                    bounds.Position.X >= 0 && bounds.End.X <= tree.Root.Size.X, $"Slip {bounds} must clear buttons {buttons}.");
+                Check(bounds.Position.Y >= buttons.End.Y + 80 * scale && bounds.End.X >= buttons.End.X &&
+                    bounds.End.X <= bar.GetGlobalRect().End.X && bounds.Position.X >= 0,
+                    $"Slip {bounds} must clear buttons {buttons} and remain in the top bar.");
             }
             int shop = map.AvailableDestinations.First();
             var cancelled = map.BeginEnter(shop)!;

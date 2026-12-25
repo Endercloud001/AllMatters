@@ -26,6 +26,9 @@ internal sealed class JigsawDrawingTools : IDisposable
     private readonly Node drawingsParent;
     private readonly Node toolsParent;
     private readonly Vector2 toolsPosition;
+    private readonly HBoxContainer? flagContainer;
+    private readonly Control? toolsHotkey;
+    private readonly float toolsRight, containerLeft, containerRight, hotkeyLeft, hotkeyRight;
     private readonly Control share;
     private readonly Node? shareParent;
     private readonly JigsawGraveyardFlags graveyardFlags = new();
@@ -104,6 +107,13 @@ internal sealed class JigsawDrawingTools : IDisposable
         drawingsParent = drawings.GetParent();
         toolsParent = tools.GetParent();
         toolsPosition = tools.Position;
+        flagContainer = tools.GetNodeOrNull<HBoxContainer>("HBoxContainer");
+        toolsHotkey = tools.GetNodeOrNull<Control>("DrawingToolsHotkey");
+        toolsRight = tools.OffsetRight;
+        containerLeft = flagContainer?.OffsetLeft ?? 0;
+        containerRight = flagContainer?.OffsetRight ?? 0;
+        hotkeyLeft = toolsHotkey?.OffsetLeft ?? 0;
+        hotkeyRight = toolsHotkey?.OffsetRight ?? 0;
         maps.Add(native, this);
         layers.Add(drawings, this);
         RememberOwners(drawings);
@@ -124,7 +134,7 @@ internal sealed class JigsawDrawingTools : IDisposable
         screen.AddChild(button);
         button.Pressed += () => MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(SharePublic());
 #endif
-        flagButton = graveyardFlags.CreateToolButton(tools);
+        flagButton = graveyardFlags.CreateToolButton(flagContainer ?? tools);
         graveyardFlags.ModeChanged += OnFlagModeChanged;
         screen.TreeExiting += Dispose;
         screen.VisibilityChanged += OnScreenVisibilityChanged;
@@ -150,6 +160,7 @@ internal sealed class JigsawDrawingTools : IDisposable
         tools.Visible = share.Visible = exploring;
         drawings.Visible = exploring;
         bool showFlags = exploring && screen.IsGraveyardAct;
+        UpdateFlagLayout(showFlags);
         flagButton.Visible = showFlags;
         graveyardFlags.SyncMap(screen.CurrentMap, screen.CurrentAct, Time.GetTicksMsec() / 1000f);
         if (!showFlags)
@@ -175,6 +186,21 @@ internal sealed class JigsawDrawingTools : IDisposable
         drawings.Position = screen.DrawingOrigin + bounds.Position * screen.DrawingCell;
     }
 
+    private void UpdateFlagLayout(bool enabled)
+    {
+        tools.OffsetRight = enabled ? toolsRight + 60f : toolsRight;
+        if (flagContainer != null)
+        {
+            flagContainer.OffsetLeft = enabled ? containerLeft - 30f : containerLeft;
+            flagContainer.OffsetRight = enabled ? containerRight + 30f : containerRight;
+        }
+        if (toolsHotkey != null)
+        {
+            toolsHotkey.OffsetLeft = enabled ? hotkeyLeft - 30f : hotkeyLeft;
+            toolsHotkey.OffsetRight = enabled ? hotkeyRight - 30f : hotkeyRight;
+        }
+    }
+
     private void PositionToolbar()
     {
         // The native toolbar can center its children around a zero-width holder.
@@ -188,11 +214,10 @@ internal sealed class JigsawDrawingTools : IDisposable
         }
         var origin = tools.GlobalPosition - bounds.Position;
         tools.GlobalPosition = screen.GlobalPosition + origin + new Vector2(32, screen.Size.Y - bounds.Size.Y - 20);
-        if (GodotObject.IsInstanceValid(flagButton) && flagButton.Visible)
+        if (flagContainer == null && GodotObject.IsInstanceValid(flagButton) && flagButton.Visible)
         {
             var clearRect = clearButton.GetGlobalRect();
-            float side = Math.Max(40f, clearRect.Size.Y);
-            flagButton.Size = new Vector2(side, side);
+            flagButton.Size = new Vector2(Math.Max(40f, clearRect.Size.Y), Math.Max(40f, clearRect.Size.Y));
             flagButton.GlobalPosition = new Vector2(clearRect.End.X + 8f, clearRect.Position.Y);
         }
     }
@@ -380,7 +405,7 @@ internal sealed class JigsawDrawingTools : IDisposable
         if (GodotObject.IsInstanceValid(drawings) && GodotObject.IsInstanceValid(drawingsParent))
             Move(drawings, drawingsParent);
         if (GodotObject.IsInstanceValid(tools) && GodotObject.IsInstanceValid(toolsParent))
-        { tools.Reparent(toolsParent, false); tools.Position = toolsPosition; }
+        { UpdateFlagLayout(false); tools.Reparent(toolsParent, false); tools.Position = toolsPosition; }
         if (GodotObject.IsInstanceValid(share))
         {
             if (GodotObject.IsInstanceValid(shareParent))

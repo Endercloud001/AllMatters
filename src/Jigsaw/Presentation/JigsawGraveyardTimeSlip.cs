@@ -2,6 +2,7 @@ using System.Reflection;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Runs;
@@ -71,7 +72,7 @@ public partial class JigsawGraveyardTimeSlip : Control
             {
                 Name = "AllMattersGraveyardTime",
                 Visible = false,
-                MouseFilter = MouseFilterEnum.Ignore,
+                MouseFilter = MouseFilterEnum.Pass,
                 ProcessMode = ProcessModeEnum.Always
             });
     }
@@ -83,6 +84,8 @@ public partial class JigsawGraveyardTimeSlip : Control
             bar.Map == null || bar.Deck == null || bar.Pause == null)
         {
             Visible = false;
+            if (GodotObject.IsInstanceValid(row))
+                NHoverTipSet.Remove(row);
             return;
         }
 
@@ -95,8 +98,8 @@ public partial class JigsawGraveyardTimeSlip : Control
         {
             row = ui.Build(this);
             row.ShowBehindParent = false;
-            row.MouseFilter = MouseFilterEnum.Ignore;
-            row.Position = new(22, 38);
+            row.MouseFilter = MouseFilterEnum.Pass;
+            row.Position = new(22, 12);
             Size = new(334, 152);
             if (row.GetNodeOrNull<TextureRect>("Paper") is { Texture: { } texture } paper)
             {
@@ -109,9 +112,10 @@ public partial class JigsawGraveyardTimeSlip : Control
             row.GetNode<TextureRect>("Icon").Texture = ui.Icon(period);
             row.GetNode<Label>("Title").Text = ui.NameOf(period);
             var rule = row.GetNode<Label>("Rule");
-            rule.Text = ui.Rule(period);
-            ui.Fit(rule, 18, 11);
+            rule.Text = string.Empty;
+            rule.Hide();
             var next = row.GetNode<Label>("Next");
+            next.Position = new(next.Position.X, 40);
             next.Visible = left > 0;
             if (left > 0)
             {
@@ -123,7 +127,8 @@ public partial class JigsawGraveyardTimeSlip : Control
             }
             displayed = state;
         }
-        Position = new(Math.Max(0, local.End.X - Size.X), local.End.Y + 4);
+        float rightEdge = bar.Size.X > 0 ? bar.Size.X : local.End.X;
+        Position = new(Math.Max(0, rightEdge - Size.X - 4), local.End.Y + 88);
         Visible = true;
     }
 }
