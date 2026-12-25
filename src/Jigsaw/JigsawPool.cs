@@ -2,15 +2,18 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawPool
 {
-    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null, IReadOnlyList<string>? secondEncounters = null)
+    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null, IReadOnlyList<string>? secondEncounters = null, bool journey = false)
     {
-        bool cross = secondEncounters != null;
+        // Journey has a second encounter but uses two independent terminal
+        // pieces, so it must not enter the four-boss cross/funnel topology.
+        bool cross = secondEncounters != null && !journey;
         bool funnel = cross && firstEncounters?.Count == 3;
-        if (cross ? !doubleBoss || firstEncounters?.Count is not (2 or 3) || firstEncounters.Count + secondEncounters!.Count != 4
+        if (journey ? !doubleBoss || firstEncounters?.Count != 1 || secondEncounters?.Count != 1
+            : cross ? !doubleBoss || firstEncounters?.Count is not (2 or 3) || firstEncounters.Count + secondEncounters!.Count != 4
             : firstEncounters != null && (doubleBoss || firstEncounters.Count is not (1 or 2)))
             throw new ArgumentException("Invalid first and second boss encounter counts.", nameof(firstEncounters));
         bool pair = !cross && firstEncounters?.Count == 2;
-        int firstSlot = cross ? 0 : doubleBoss || pair ? 2 : 3;
+        int firstSlot = journey ? 3 : cross ? 0 : doubleBoss || pair ? 2 : 3;
         GridPoint[][] shapes =
         [
             [new(0,0), new(1,0), new(2,0), new(3,0)],
@@ -61,6 +64,8 @@ internal static class JigsawPool
                 if (counts[k] == 0)
                     continue;
                 var room = kinds[k];
+                if (journey && p == 1 && n == 3 && room is not (JigsawRoom.Combat or JigsawRoom.Unknown or JigsawRoom.Elite))
+                    continue;
                 // Construct the pool with six distinct rest-bearing pieces. The
                 // automatic witness uses these identities.
                 bool rest = cross ? p is >= 1 and <= 6 && n == 0 : p < 6 && n == (p == 0 ? 1 : 0);
@@ -93,7 +98,7 @@ internal static class JigsawPool
         var result = new List<JigsawPiece>();
         for (int p = 0; p < 14; p++)
         {
-            int spacing = p == 0 ? firstSlot == 3 ? 3 : 4 : 2;
+            int spacing = p == 0 ? firstSlot == 3 ? 3 : 4 : journey && p == 1 ? 3 : 2;
             var cells = Cells(p);
             var nodes = cells.Select((v, n) =>
             {
@@ -113,6 +118,19 @@ internal static class JigsawPool
                 };
             }).ToArray();
             result.Add(new(p, (JigsawShape)shapeIds[p], Array.AsReadOnly(nodes), Array.AsReadOnly(edges[p].Select(e => new JigsawEdge(nodes[e.A].Id, nodes[e.B].Id, true)).ToArray())));
+        }
+        if (journey)
+        {
+            // Journey owns two separate terminal pieces. The ordinary single
+            // boss pool already supplies a fixed corridor approach for node 4.
+            // Promote node 8 in the next piece to the independent rail boss.
+            var second = result[1].Nodes[3];
+            result[1] = result[1] with
+            {
+                Nodes = result[1].Nodes.Select(n => n.Id == second.Id
+                    ? n with { Room = JigsawRoom.SecondBoss, EncounterEntry = secondEncounters?.SingleOrDefault() }
+                    : n).ToArray()
+            };
         }
         return isShameAct ? JigsawShameMachines.Mark(result) : result.AsReadOnly();
     }

@@ -33,7 +33,7 @@ public sealed partial class JigsawRun
     {
         if (Phase != JigsawPhase.Exploring || HasDeferredAncient || PendingEntry != null)
             return [];
-        if (Bosses.Cross && CurrentNode is int boss && Bosses.First.Contains(boss) && roomCompleted.Count == 0)
+        if (CurrentNode is int boss && Bosses.IsBoss(boss) && roomCompleted.Count == 0 && (Bosses.Cross || Bosses.Journey && JourneyHighAscension))
             return [];
         return DestinationsAfter(CurrentNode is int current ? completed.Append(current).ToHashSet() : completed, target);
     }
@@ -42,6 +42,18 @@ public sealed partial class JigsawRun
     {
         var nodes = Nodes.ToDictionary(n => n.Id);
         bool followUp = Bosses.First.Overlaps(completedNodes);
+        if (Bosses.Journey)
+        {
+            var won = Bosses.First.Concat(Bosses.Second).Where(completedNodes.Contains).ToArray();
+            if (!JourneyHighAscension && won.Length > 0 || won.Length >= 2)
+                return [];
+            if (JourneyHighAscension && won.Length == 1)
+            {
+                int winner = won[0];
+                return Bosses.First.Concat(Bosses.Second).Where(id => id != winner && (target == null || target == id))
+                    .ToDictionary(id => id, id => new JigsawEdge(winner, id, true));
+            }
+        }
         if (followUp && Bosses.Second.Count == 0 || Bosses.Second.Overlaps(completedNodes))
             return [];
         if (followUp && Bosses.Cross)
@@ -76,7 +88,7 @@ public sealed partial class JigsawRun
         void Consider(int from, int to, JigsawEdge edge)
         {
             if (to == 0 || target != null && target != to || !completedNodes.Contains(from) ||
-                followUp != Bosses.Second.Contains(to) ||
+                !Bosses.Journey && followUp != Bosses.Second.Contains(to) ||
                 visited.Contains(to) && resolvedRooms.GetValueOrDefault(to, nodes[to].Room) != JigsawRoom.Shop)
                 return;
             if (routes.TryGetValue(to, out var existing))

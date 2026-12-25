@@ -243,7 +243,10 @@ public sealed class JigsawNativeSession
     private bool actMasksPending;
     private void SetActMap(JigsawRun map, EncounterModel[]? order = null)
     {
-        JigsawShameBosses.Bind(map, order ?? JigsawShameBosses.Order(Native));
+        if (map.IsJourneyAct)
+            JigsawJourneyBosses.Bind(map, order ?? JigsawJourneyBosses.Order(Native));
+        else
+            JigsawShameBosses.Bind(map, order ?? JigsawShameBosses.Order(Native));
         act = Native.CurrentActIndex;
         Map = map;
         map.Settlement = JigsawSettlement.For(Native);
@@ -286,14 +289,19 @@ public sealed class JigsawNativeSession
             return false;
         int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
-        var order = JigsawShameBosses.Order(Native);
+        bool journey = JigsawJourneyBosses.IsJourney(Native);
+        var journeyOrder = journey ? JigsawJourneyBosses.Order(Native) : [];
+        if (journey && journeyOrder.Length != 2)
+            throw new InvalidDataException("征程双 Boss 遭遇未能正确分配。");
+        var order = journey ? [] : JigsawShameBosses.Order(Native);
         int firstCount = JigsawShameBosses.FirstCount(order);
         var entries = order.Select(e => e.Id.Entry).ToArray();
         SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
-            order.Length == 4 || index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
+            journey ? true : order.Length == 4 || index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
             isShameAct: JigsawShameMachines.IsShameAct(Native.Acts.ElementAtOrDefault(index)?.GetType()),
-            firstEncounters: entries.Length == 0 ? null : entries[..firstCount],
-            secondEncounters: entries.Length == firstCount ? null : entries[firstCount..]), order);
+            firstEncounters: journey ? journeyOrder[..1].Select(e => e.Id.Entry).ToArray() : entries.Length == 0 ? null : entries[..firstCount],
+            secondEncounters: journey ? journeyOrder[1..].Select(e => e.Id.Entry).ToArray() : entries.Length == firstCount ? null : entries[firstCount..],
+            journey: journey, journeyHighAscension: journey && Native.AscensionLevel >= 10), journey ? journeyOrder : order);
         actMasksPending = true;
         return true;
     }
@@ -343,6 +351,8 @@ public sealed class JigsawNativeSession
             throw new InvalidDataException("拼图原队员与原生存档角色名单不一致，不能替换角色恢复。");
         if (mapData.IsShameAct != JigsawShameMachines.IsShameAct(native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType()))
             throw new InvalidDataException("拼图机房数据与当前幕不匹配。");
+        if (mapData.IsJourneyAct != JigsawJourneyBosses.IsJourney(native))
+            throw new InvalidDataException("拼图征程数据与当前幕不匹配。");
         if (mapData.SoulGates is { Length: > 0 } savedGates &&
             !GateKindAllowed(ExpectedGateKind(native), savedGates))
             throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");
@@ -351,7 +361,11 @@ public sealed class JigsawNativeSession
         if (!canActivate)
         {
             // Only native setup can supply the live roster and network service.
-            JigsawShameBosses.Bind(JigsawRun.Restore(mapData), JigsawShameBosses.Order(native));
+            var restored = JigsawRun.Restore(mapData);
+            if (mapData.IsJourneyAct)
+                JigsawJourneyBosses.Bind(restored, JigsawJourneyBosses.Order(native));
+            else
+                JigsawShameBosses.Bind(restored, JigsawShameBosses.Order(native));
             return;
         }
         var restoredMap = JigsawRun.RestoreForDeferredAncient(mapData, ActivePlayers(native));
@@ -1991,7 +2005,7 @@ internal static class JigsawFirstBossReturnsToMap
             return true;
         if (session.Native.CurrentRoom?.RoomType != RoomType.Boss)
             return true;
-        if (!map.Bosses.ReturnsToMap(node))
+        if (!map.ShouldReturnToMapAfterBoss(node))
             return true;
 #if STS2_PUBLIC
         TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreen());

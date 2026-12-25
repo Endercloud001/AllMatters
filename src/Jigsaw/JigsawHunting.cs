@@ -33,7 +33,7 @@ public sealed partial class JigsawRun
         bool hadStep = RemainingSteps > 0;
         RemainingSteps = Math.Max(0, RemainingSteps - 1);
         var room = EffectiveRoom(node);
-        if (Bosses.First.Contains(node) && !bossChecked)
+        if ((Bosses.Journey && Bosses.First.Concat(Bosses.Second).Contains(node) || Bosses.First.Contains(node)) && !bossChecked)
         {
             bossChecked = true;
             BossReachedOnTime = !HuntingActive && hadStep;
