@@ -48,16 +48,23 @@ internal static class JigsawSaveValidation
         var quota = new Dictionary<JigsawRoom, int> { [JigsawRoom.Combat] = 20, [JigsawRoom.Unknown] = 16, [JigsawRoom.Elite] = 6, [JigsawRoom.Shop] = 4, [JigsawRoom.Rest] = 6, [JigsawRoom.Treasure] = 4 };
         Require(all.All(n => quota.ContainsKey(n.OriginalRoom)) && quota.All(q => all.Count(n => n.OriginalRoom == q.Key) == q.Value), "Original room quota is invalid.");
         Require(JigsawShameMachines.ValidPool(save.Pool, save.IsShameAct), "Invalid Shame machine rooms.");
-        var bosses = new JigsawBossPlan(all);
-        Require(bosses.First.Count == 1 && bosses.Second.Count <= 1 ||
+        var bosses = new JigsawBossPlan(all, save.IsJourneyAct);
+        if (save.IsJourneyAct)
+        {
+            Require(bosses.First.Count == 1 && bosses.Second.Count == 1, "Journey requires two independent Boss nodes.");
+            Require(bosses.Encounters.Count == 2 && bosses.Encounters.Values.Distinct().Count() == 2, "Journey Boss encounters must be bound independently.");
+            if (save.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring)
+                Require(bosses.HasIndependentRoutes(save.ExternalEdges.Concat(save.Pool.SelectMany(p => p.InternalEdges))), "Journey Boss routes must be independently reachable.");
+        }
+        Require(save.IsJourneyAct || bosses.First.Count == 1 && bosses.Second.Count <= 1 ||
             bosses.First.Count == 2 && bosses.Second.Count == 0 ||
             bosses.First.Count is 2 or 3 && bosses.First.Count + bosses.Second.Count == 4, "Invalid Boss count.");
         if (bosses.Parallel || bosses.Encounters.Count > 0)
         {
             var slots = bosses.First.Concat(bosses.Second).ToHashSet();
-            Require((bosses.Second.Count == 0 || bosses.Cross) && slots.SetEquals(bosses.Encounters.Keys) && bosses.Encounters.Values.All(id => !string.IsNullOrWhiteSpace(id)) &&
+            Require((save.IsJourneyAct || bosses.Second.Count == 0 || bosses.Cross) && slots.SetEquals(bosses.Encounters.Keys) && bosses.Encounters.Values.All(id => !string.IsNullOrWhiteSpace(id)) &&
                 bosses.Encounters.Values.Distinct().Count() == slots.Count, "Invalid Boss encounter bindings.");
-            if (bosses.Cross)
+            if (bosses.Cross && !save.IsJourneyAct)
             {
                 Require(save.Hunting.BossChecked == bosses.First.Overlaps(save.Visited) &&
                     save.Visited.Count(bosses.Second.Contains) <= 1 &&
@@ -66,6 +73,11 @@ internal static class JigsawSaveValidation
                     (!bosses.First.Overlaps(save.Completed) || save.CurrentNode == null || bosses.Second.Contains(save.CurrentNode.Value)),
                     "Invalid four-boss victory sequence.");
             }
+            if (save.IsJourneyAct)
+                Require(save.Hunting.BossChecked == bosses.First.Concat(bosses.Second).Any(save.Visited.Contains) &&
+                    save.Visited.Count(bosses.First.Concat(bosses.Second).Contains) <= 2 &&
+                    save.Completed.Count(bosses.First.Concat(bosses.Second).Contains) <= 2,
+                    "Invalid Journey Boss victory progress.");
             Require(save.Visited.Count(bosses.First.Contains) <= 1 && save.SoulGates is not { Length: > 0 }, "Invalid parallel Boss progress.");
         }
         foreach (var piece in save.Pool)
@@ -100,7 +112,7 @@ internal static class JigsawSaveValidation
                 return (a.X == b.X || a.Y == b.Y) && Math.Abs((long)a.X - b.X) + Math.Abs((long)a.Y - b.Y) == gap;
             }), "Internal paths must follow adjacent skeleton cells at the required room spacing.");
         }
-        if (bosses.Cross)
+        if (bosses.Cross && !save.IsJourneyAct)
         {
             var piece = save.Pool.SingleOrDefault(p => p.Id == 0);
             bool funnel = bosses.First.Count == 3;
@@ -128,7 +140,15 @@ internal static class JigsawSaveValidation
             var bossPiece = save.Pool.Single(p => p.Nodes.Any(n => n.Id == firstBoss.Id));
             var secondBoss = all.SingleOrDefault(n => n.Room == JigsawRoom.SecondBoss);
             var bossEdges = bossPiece.InternalEdges.Where(e => e.Touches(firstBoss.Id)).ToArray();
-            Require(secondBoss == null ? bossEdges.Length == 1 : bossPiece.Nodes.Contains(secondBoss) && bossEdges.Length == 2 && bossEdges.Any(e => e.Touches(secondBoss.Id)) && bossPiece.InternalEdges.Count(e => e.Touches(secondBoss.Id)) == 1, "Boss pool must retain a terminal chain.");
+            if (save.IsJourneyAct)
+            {
+                Require(secondBoss != null && bossEdges.Length == 1 && bossEdges.All(e => e.Internal) &&
+                    save.Pool.Single(p => p.Nodes.Any(n => n.Id == secondBoss.Id)).Id != bossPiece.Id &&
+                    save.Pool.Single(p => p.Nodes.Any(n => n.Id == secondBoss.Id)).InternalEdges.Count(e => e.Touches(secondBoss.Id)) == 1,
+                    "Journey Bosses must be terminal nodes in separate pieces.");
+            }
+            else
+                Require(secondBoss == null ? bossEdges.Length == 1 : bossPiece.Nodes.Contains(secondBoss) && bossEdges.Length == 2 && bossEdges.Any(e => e.Touches(secondBoss.Id)) && bossPiece.InternalEdges.Count(e => e.Touches(secondBoss.Id)) == 1, "Boss pool must retain a terminal chain.");
         }
         Require(save.Placements.All(p => save.Pool.Any(piece => piece.Id == p.PieceId) && p.Rotation >= 0 && p.Rotation < 4) && save.Placements.Select(p => p.PieceId).Distinct().Count() == save.Placements.Length, "Invalid placement.");
         var placedIds = save.Pool.Where(p => save.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.Nodes).Select(n => n.Id).Append(0).ToHashSet();

@@ -62,6 +62,8 @@ public sealed partial class JigsawRun
     public int Steps { get; private set; }
     public int FirstProgress { get; private set; }
     public int RemainingSteps { get; private set; }
+    public bool IsJourneyAct { get; internal init; }
+    public bool JourneyHighAscension { get; internal init; }
     public int? CurrentNode { get; private set; }
     public JigsawEnterAttempt? PendingEntry { get; private set; }
     public IReadOnlyCollection<int> Visited => visited.ToArray();
@@ -72,12 +74,14 @@ public sealed partial class JigsawRun
     {
         return CreateForAct(null, seed, budget, doubleBoss, players, originalPlayers);
     }
-    internal static JigsawRun CreateForAct(JigsawSettlement? settlement, int seed, int budget, bool doubleBoss, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null, IReadOnlyList<string>? secondEncounters = null)
+    internal static JigsawRun CreateForAct(JigsawSettlement? settlement, int seed, int budget, bool doubleBoss, IEnumerable<ulong>? players = null, IEnumerable<ulong>? originalPlayers = null, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null, IReadOnlyList<string>? secondEncounters = null, bool journey = false, bool journeyHighAscension = false)
     {
-        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss, settlement != null, isShameAct, firstEncounters, secondEncounters), budget, players, originalPlayers)
+        var run = new JigsawRun(JigsawPool.Create(seed, doubleBoss, settlement != null, isShameAct, firstEncounters, secondEncounters, journey), budget, players, originalPlayers, journey, journeyHighAscension)
         {
             Settlement = settlement,
             IsShameAct = isShameAct
+            ,
+            JourneyHighAscension = journeyHighAscension
         };
         run.generationRandomState = (ulong)(uint)seed + 1;
         run.destinationRandomState = (ulong)(uint)seed + 1;
@@ -86,14 +90,16 @@ public sealed partial class JigsawRun
     }
     public JigsawRun(IEnumerable<JigsawPiece> pool, int budget = 15, IEnumerable<ulong>? players = null)
         : this(pool, budget, players, null) { }
-    private JigsawRun(IEnumerable<JigsawPiece> pool, int budget, IEnumerable<ulong>? players, IEnumerable<ulong>? originalPlayers)
+    internal JigsawRun(IEnumerable<JigsawPiece> pool, int budget, IEnumerable<ulong>? players, IEnumerable<ulong>? originalPlayers, bool journey = false, bool journeyHighAscension = false)
     {
         if (budget < 0)
             throw new ArgumentOutOfRangeException(nameof(budget));
         Pool = Array.AsReadOnly(pool.Select(p => p with { Nodes = Array.AsReadOnly(p.Nodes.ToArray()), InternalEdges = Array.AsReadOnly(p.InternalEdges.ToArray()) }).ToArray());
         if (Pool.Select(p => p.Id).Distinct().Count() != Pool.Count || Pool.SelectMany(p => p.Nodes).Select(n => n.Id).Distinct().Count() != Pool.Sum(p => p.Nodes.Count) || Pool.SelectMany(p => p.Nodes).Any(n => n.Id == 0))
             throw new ArgumentException("Piece and node IDs must be unique; zero belongs to Ancient.");
-        Bosses = new(Pool.SelectMany(p => p.Nodes));
+        IsJourneyAct = journey;
+        JourneyHighAscension = journeyHighAscension;
+        Bosses = new(Pool.SelectMany(p => p.Nodes), journey, journeyHighAscension);
         Budget = budget;
         RemainingSteps = budget;
         this.players = (players ?? [1UL]).ToHashSet();
@@ -320,7 +326,11 @@ public sealed partial class JigsawRun
             RemovePiece(piece);
         var check = JigsawGeometry.Validate(Nodes, Edges, Bosses);
         var route = Bosses.ShortestRoute(Edges);
-        if (check.Success && route.Length == 0)
+        if (check.Success && Bosses.Journey && !Bosses.HasIndependentRoutes(Edges))
+            check = JigsawResult.Reject(JigsawFailure.BossUnreachable);
+        else if (check.Success && Bosses.Journey && !Bosses.IndependentRoutesWithin(Edges, Budget))
+            check = JigsawResult.Reject(JigsawFailure.BossOverBudget);
+        else if (check.Success && route.Length == 0)
             check = JigsawResult.Reject(JigsawFailure.BossUnreachable);
         else if (check.Success && route.Length > Budget)
             check = JigsawResult.Reject(JigsawFailure.BossOverBudget);
@@ -331,7 +341,10 @@ public sealed partial class JigsawRun
             var boss = Nodes.Single(n => n.Room == JigsawRoom.Boss);
             var second = Nodes.Where(n => n.Room == JigsawRoom.SecondBoss).ToArray();
             var bossEdges = Edges.Where(e => e.Touches(boss.Id)).ToArray();
-            bool terminal = second.Length == 0 ? bossEdges.Length == 1 : second.Length == 1 && bossEdges.Length == 2 && Edges.Count(e => e.Touches(second[0].Id)) == 1 && bossEdges.Any(e => e.Touches(second[0].Id));
+            bool terminal = Bosses.Journey
+                ? second.Length == 1 && bossEdges.Length == 1 && Edges.Count(e => e.Touches(second[0].Id)) == 1 &&
+                    bossEdges.All(e => e.Internal) && Edges.Where(e => e.Touches(second[0].Id)).All(e => e.Internal)
+                : second.Length == 0 ? bossEdges.Length == 1 : second.Length == 1 && bossEdges.Length == 2 && Edges.Count(e => e.Touches(second[0].Id)) == 1 && bossEdges.Any(e => e.Touches(second[0].Id));
             terminal &= bossEdges.All(e => e.Internal) && bossEdges.Any(e => Nodes.Single(n => n.Id == (e.First == boss.Id ? e.Second : e.First)).Room is not (JigsawRoom.Boss or JigsawRoom.SecondBoss));
             if (!terminal)
                 check = JigsawResult.Reject(JigsawFailure.BossNotTerminal);
@@ -430,7 +443,12 @@ public sealed partial class JigsawRun
             return DestinationsAfter(completed).Keys.ToArray();
         }
     }
-    public bool IsEndgame => CurrentNode is int node && Bosses.IsFinal(node);
+    public bool IsEndgame => CurrentNode is int node && (Bosses.Journey
+        ? Bosses.First.Concat(Bosses.Second).Contains(node) && (!JourneyHighAscension || Bosses.First.Concat(Bosses.Second).Any(completed.Contains))
+        : Bosses.IsFinal(node));
+    internal bool ShouldReturnToMapAfterBoss(int node) =>
+        Bosses.Journey ? JourneyHighAscension && Bosses.First.Concat(Bosses.Second).Contains(node) && !Bosses.First.Concat(Bosses.Second).Any(completed.Contains)
+        : Bosses.ReturnsToMap(node);
     public JigsawEnterAttempt? BeginEnter(int node)
     {
         if (Phase != JigsawPhase.Exploring || HasDeferredAncient || CurrentNode != null || PendingEntry != null ||
@@ -566,7 +584,7 @@ public sealed partial class JigsawRun
         foreach (var pair in JigsawVaultZones.Generate(Nodes, Edges, generationRandomState))
             vaultZones[pair.Key] = pair.Value;
     }
-    public JigsawSave CreateSave() => new(Pool.Select(p => p with { Nodes = p.Nodes.ToArray(), InternalEdges = p.InternalEdges.ToArray() }).ToArray(), placements.Values.ToArray(), external.ToArray(), Phase, Budget, players.ToArray(), Steps, FirstProgress, visited.ToArray(), completed.ToArray(), CurrentNode, PendingEntry, nextEntry, ancientCompleted.ToArray()) { IsShameAct = IsShameAct, OriginalPlayers = originalPlayers.ToArray(), StepRelicBonus = StepRelicBonus, Hunting = SaveHunting(), QuestMarkers = SaveQuestMarkers(), SoulGates = soulGates.Count == 0 ? null : soulGates.ToArray(), AutomaticWitness = AutomaticWitness is { } witness ? new(witness.Placements.ToArray(), witness.Edges.ToArray()) : null, AutomaticOperation = AutomaticOperation is { } operation ? operation with { CandidateOrder = operation.CandidateOrder.ToArray() } : null, GenerationRandomState = generationRandomState, DestinationRandomState = destinationRandomState, ResolvedRooms = resolvedRooms.Count == 0 ? null : new(resolvedRooms), ShameRegions = ShameRegions.Count == 0 ? null : new(ShameRegions), VaultZones = vaultZones.Count == 0 ? null : new(vaultZones), VipTreasureNodes = vipTreasureNodes?.Order().ToArray(), StaffPreviews = vaultStaffPreviews.Count == 0 ? null : new(vaultStaffPreviews), ShopStates = shopInventories.Count > 0 ? shopInventories.ToDictionary(kv => $"{kv.Key.nodeId}_{kv.Key.playerId}", kv => (object)kv.Value) : null };
+    public JigsawSave CreateSave() => new(Pool.Select(p => p with { Nodes = p.Nodes.ToArray(), InternalEdges = p.InternalEdges.ToArray() }).ToArray(), placements.Values.ToArray(), external.ToArray(), Phase, Budget, players.ToArray(), Steps, FirstProgress, visited.ToArray(), completed.ToArray(), CurrentNode, PendingEntry, nextEntry, ancientCompleted.ToArray()) { IsShameAct = IsShameAct, IsJourneyAct = IsJourneyAct, JourneyHighAscension = JourneyHighAscension, OriginalPlayers = originalPlayers.ToArray(), StepRelicBonus = StepRelicBonus, Hunting = SaveHunting(), QuestMarkers = SaveQuestMarkers(), SoulGates = soulGates.Count == 0 ? null : soulGates.ToArray(), AutomaticWitness = AutomaticWitness is { } witness ? new(witness.Placements.ToArray(), witness.Edges.ToArray()) : null, AutomaticOperation = AutomaticOperation is { } operation ? operation with { CandidateOrder = operation.CandidateOrder.ToArray() } : null, GenerationRandomState = generationRandomState, DestinationRandomState = destinationRandomState, ResolvedRooms = resolvedRooms.Count == 0 ? null : new(resolvedRooms), ShameRegions = ShameRegions.Count == 0 ? null : new(ShameRegions), VaultZones = vaultZones.Count == 0 ? null : new(vaultZones), VipTreasureNodes = vipTreasureNodes?.Order().ToArray(), StaffPreviews = vaultStaffPreviews.Count == 0 ? null : new(vaultStaffPreviews), ShopStates = shopInventories.Count > 0 ? shopInventories.ToDictionary(kv => $"{kv.Key.nodeId}_{kv.Key.playerId}", kv => (object)kv.Value) : null };
     public static JigsawRun Restore(JigsawSave save, IEnumerable<ulong>? activePlayers = null)
         => RestoreCore(save, activePlayers, allowDeferredAncient: false);
 
@@ -577,7 +595,7 @@ public sealed partial class JigsawRun
     {
         save = JigsawHuntingMigration.FromLegacy(save);
         JigsawSaveValidation.Validate(save);
-        var run = new JigsawRun(save.Pool, save.Budget, save.OriginalPlayers ?? save.Players) { IsShameAct = save.IsShameAct, StepRelicBonus = save.StepRelicBonus, Phase = save.Phase, Steps = save.Steps, FirstProgress = save.FirstProgress, CurrentNode = save.CurrentNode, PendingEntry = save.PendingEntry, nextEntry = save.NextEntry, currentEntry = save.CurrentNode == null ? null : save.NextEntry };
+        var run = new JigsawRun(save.Pool, save.Budget, save.OriginalPlayers ?? save.Players, save.OriginalPlayers ?? save.Players, save.IsJourneyAct, save.JourneyHighAscension) { IsShameAct = save.IsShameAct, StepRelicBonus = save.StepRelicBonus, Phase = save.Phase, Steps = save.Steps, FirstProgress = save.FirstProgress, CurrentNode = save.CurrentNode, PendingEntry = save.PendingEntry, nextEntry = save.CurrentNode == null ? save.NextEntry : save.NextEntry, currentEntry = save.CurrentNode == null ? null : save.NextEntry };
         var savedVaultZones = save.VaultZones?.ToDictionary(pair => pair.Key, pair => pair.Value);
         run.players.IntersectWith(save.Players);
         run.RestoreHunting(save.Hunting!);

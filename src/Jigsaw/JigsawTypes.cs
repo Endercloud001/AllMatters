@@ -73,6 +73,8 @@ public sealed record JigsawSave(
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool IsShameAct { get; init; }
+    public bool IsJourneyAct { get; init; }
+    public bool JourneyHighAscension { get; init; }
 
     public int StepRelicBonus { get; init; }
     public ulong[]? OriginalPlayers { get; init; }

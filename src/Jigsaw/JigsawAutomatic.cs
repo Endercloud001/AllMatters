@@ -73,6 +73,13 @@ public static class JigsawAutomatic
     }
     public static JigsawLayout? Witness(JigsawRun original)
     {
+        if (original.IsJourneyAct)
+        {
+            JigsawPlacement[] journeyPlaces = [new(0, new(3, 0), 0), new(1, new(-3, 0), 2), new(2, new(-6, 2), 0), new(3, new(-5, -4), 0), new(4, new(3, 6), 3), new(5, new(8, -2), 2)];
+            JigsawEdge[] journeyEdges = [new(0, 1), new(0, 5), new(6, 9), new(5, 16), new(2, 22), new(1, 19)];
+            var journey = new JigsawLayout(journeyPlaces, journeyEdges);
+            return Validate(original, journey).Success ? journey : null;
+        }
         if (original.Bosses.Cross)
         {
             // The T trades piece 5 for a longer I. Keep both ordinary arms
@@ -106,7 +113,7 @@ public static class JigsawAutomatic
                 return JigsawResult.Reject("自动候选缺少完整布局或边。");
             if (layout.Placements.Any(p => p.Rotation < 0 || p.Rotation > 3) || layout.Placements.Select(p => p.PieceId).Distinct().Count() != layout.Placements.Length || layout.Edges.Select(e => (Math.Min(e.First, e.Second), Math.Max(e.First, e.Second))).Distinct().Count() != layout.Edges.Length)
                 return JigsawResult.Reject("自动候选含非法旋转、重复碎块或重复边。");
-            var candidate = new JigsawRun(original.Pool, original.Budget) { IsShameAct = original.IsShameAct };
+            var candidate = new JigsawRun(original.Pool, original.Budget, null, null, original.IsJourneyAct, original.JourneyHighAscension) { IsShameAct = original.IsShameAct };
             foreach (var p in layout.Placements)
             {
                 var take = candidate.Take(1, p.PieceId);

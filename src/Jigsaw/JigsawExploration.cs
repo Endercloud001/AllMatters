@@ -42,6 +42,18 @@ public sealed partial class JigsawRun
     {
         var nodes = Nodes.ToDictionary(n => n.Id);
         bool followUp = Bosses.First.Overlaps(completedNodes);
+        if (Bosses.Journey)
+        {
+            var won = Bosses.First.Concat(Bosses.Second).Where(completedNodes.Contains).ToArray();
+            if (!JourneyHighAscension && won.Length > 0 || won.Length >= 2)
+                return [];
+            if (JourneyHighAscension && won.Length == 1)
+            {
+                int winner = won[0];
+                return Bosses.First.Concat(Bosses.Second).Where(id => id != winner && (target == null || target == id))
+                    .ToDictionary(id => id, id => new JigsawEdge(winner, id, true));
+            }
+        }
         if (followUp && Bosses.Second.Count == 0 || Bosses.Second.Overlaps(completedNodes))
             return [];
         if (followUp && Bosses.Cross)

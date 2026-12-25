@@ -243,7 +243,10 @@ public sealed class JigsawNativeSession
     private bool actMasksPending;
     private void SetActMap(JigsawRun map, EncounterModel[]? order = null)
     {
-        JigsawShameBosses.Bind(map, order ?? JigsawShameBosses.Order(Native));
+        if (map.IsJourneyAct)
+            JigsawJourneyBosses.Bind(map, order ?? JigsawJourneyBosses.Order(Native));
+        else
+            JigsawShameBosses.Bind(map, order ?? JigsawShameBosses.Order(Native));
         act = Native.CurrentActIndex;
         Map = map;
         map.Settlement = JigsawSettlement.For(Native);
@@ -286,14 +289,17 @@ public sealed class JigsawNativeSession
             return false;
         int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
+        bool journey = JigsawJourneyBosses.IsJourney(Native);
+        var journeyOrder = journey ? JigsawJourneyBosses.Order(Native) : [];
         var order = JigsawShameBosses.Order(Native);
         int firstCount = JigsawShameBosses.FirstCount(order);
         var entries = order.Select(e => e.Id.Entry).ToArray();
         SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
-            order.Length == 4 || index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
+            journey ? true : order.Length == 4 || index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
             isShameAct: JigsawShameMachines.IsShameAct(Native.Acts.ElementAtOrDefault(index)?.GetType()),
-            firstEncounters: entries.Length == 0 ? null : entries[..firstCount],
-            secondEncounters: entries.Length == firstCount ? null : entries[firstCount..]), order);
+            firstEncounters: journey ? journeyOrder[..1].Select(e => e.Id.Entry).ToArray() : entries.Length == 0 ? null : entries[..firstCount],
+            secondEncounters: journey ? journeyOrder[1..].Select(e => e.Id.Entry).ToArray() : entries.Length == firstCount ? null : entries[firstCount..],
+            journey: journey, journeyHighAscension: journey && Native.AscensionLevel >= 10), journey ? journeyOrder : order);
         actMasksPending = true;
         return true;
     }
@@ -1991,7 +1997,7 @@ internal static class JigsawFirstBossReturnsToMap
             return true;
         if (session.Native.CurrentRoom?.RoomType != RoomType.Boss)
             return true;
-        if (!map.Bosses.ReturnsToMap(node))
+        if (!map.ShouldReturnToMapAfterBoss(node))
             return true;
 #if STS2_PUBLIC
         TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreen());
