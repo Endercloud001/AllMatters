@@ -25,6 +25,7 @@ internal static class JigsawHuntingVaultTests
         ("Jigsaw hunting vault real TreasureVault models and wax card are loaded", RealModels),
         ("Jigsaw hunting vault real ForgeryGallery and VaultStoreroom event combat flags restore", EventCombatFlags),
         ("Jigsaw hunting vault real elite opening applies per-player debuffs", EliteOpening),
+        ("Jigsaw hunting vault real Boss and non-hunted boundaries stay inactive", BossAndNonHunted),
         ("Jigsaw hunting vault real card pile API inserts wax cards before draw", RealPileApi)
     ];
 
@@ -100,6 +101,29 @@ internal static class JigsawHuntingVaultTests
         await Hook.BeforeCombatStart(run, battle.Combat);
         Check(players.All(p => p.Creature.GetPowerAmount<VulnerablePower>() == 1 && p.Creature.GetPowerAmount<WeakPower>() == 1), "Repeated elite opening does not stack debuffs.");
     }
+    private static async Task BossAndNonHunted()
+    {
+        var assembly = LoadVault();
+        if (assembly == null) return;
+        var vaultActType = assembly.GetType("TreasureVault.Core.Acts.TreasureVault", true)!;
+        var waxType = assembly.GetType("TreasureVault.Monsters.Cards.WaxCard", true)!;
+        using var models = Inject(assembly, "TreasureVault.Core.Acts.TreasureVault", "TreasureVault.Monsters.Cards.WaxCard");
+        foreach ((JigsawRoom root, bool hunted) in new[] { (JigsawRoom.Boss, true), (JigsawRoom.Combat, false), (JigsawRoom.Elite, false) })
+        {
+            var players = Enumerable.Range(1, 2).Select(id => Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, (ulong)id)).ToArray();
+            var run = RunState.CreateForTest([players[0]], acts: [ModelDb.Act<Hive>()], seed: "VAULT_BOUNDARY");
+            ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(vaultActType)).ToMutable();
+            var encounter = ModelDb.AllEncounters.First(e => e.RoomType == (root == JigsawRoom.Boss ? RoomType.Boss : root == JigsawRoom.Elite ? RoomType.Elite : RoomType.Monster)).ToMutable();
+            using var battle = new HeadlessTestSetup.EncounterCombatScope(run, encounter);
+            foreach (var player in players.Skip(1)) { player.RunState = run; battle.Combat.AddPlayer(player); player.ResetCombatState(); }
+            run.PushRoom(new CombatRoom(battle.Combat));
+            JigsawCheckpoint.Capture(run, BossRoot(hunted, players.Select(p => p.NetId), root));
+            JigsawNativeSession.Restore(run);
+            await Hook.BeforeCombatStart(run, battle.Combat);
+            foreach (var player in players)
+                Check(PileType.Draw.GetPile(player).Cards.All(c => c.GetType() != waxType) && player.Creature.GetPowerAmount<VulnerablePower>() == 0 && player.Creature.GetPowerAmount<WeakPower>() == 0, "Boss and non-hunted boundaries remain inactive.");
+        }
+    }
     private static async Task RealPileApi()
     {
         var assembly = LoadVault();
@@ -133,17 +157,37 @@ internal static class JigsawHuntingVaultTests
     private static JigsawRun BossRoot(bool hunted, IEnumerable<ulong> players, JigsawRoom targetRoom)
     {
         var map = JigsawRun.Create(75, players: players);
-        foreach (var player in map.ActivePlayers) NativeEventTests.Check(map.ChooseEnd(player, EndChoice.Automatic).Success, "choose end");
+        foreach (ulong player in map.ActivePlayers) NativeEventTests.Check(map.ChooseEnd(player, EndChoice.Automatic).Success, "choose end");
         NativeEventTests.Check(map.FinishAutomatic(map.AutomaticOperation!, JigsawAutomatic.Solve(map, 0)).Success, "finish map");
-        foreach (var player in map.ActivePlayers) NativeEventTests.Check(map.CompleteAncient(player).Success && map.Continue(player).Success, "continue map");
+        foreach (ulong player in map.ActivePlayers) NativeEventTests.Check(map.CompleteAncient(player).Success, "complete ancient");
+        foreach (ulong player in map.ActivePlayers) NativeEventTests.Check(map.Continue(player).Success, "continue map");
         NativeEventTests.Check(map.SetRemainingSteps(hunted ? 0 : 100).Success, "steps");
-        int target = map.Nodes.Where(n => n.Room == targetRoom).First().Id;
-        var entry = map.BeginEnter(target)!;
-        NativeEventTests.Check(map.ConfirmEnter(entry.Id).Success, "enter target");
+        var queue = new Queue<int>();
+        var previous = new Dictionary<int, int> { [0] = -1 };
+        queue.Enqueue(0);
+        while (queue.TryDequeue(out int current))
+            foreach (var edge in map.Edges.Where(edge => edge.Touches(current)))
+            {
+                int next = edge.First == current ? edge.Second : edge.First;
+                if (previous.TryAdd(next, current)) queue.Enqueue(next);
+            }
+        int target = map.Nodes.Where(node => node.Room == targetRoom).First(node => previous.ContainsKey(node.Id)).Id;
+        var path = new List<int>();
+        for (int node = target; node != 0; node = previous[node]) path.Add(node);
+        path.Reverse();
+        foreach (int node in path)
+        {
+            var entry = map.BeginEnter(node)!;
+            NativeEventTests.Check(map.ConfirmEnter(entry.Id).Success, "confirm enter");
+            if (node != target) NativeEventTests.Check(map.CompleteRoom(entry.Id).Success, "complete room");
+        }
         return map;
     }
     private static void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 }
+
+
+
 
 
 
