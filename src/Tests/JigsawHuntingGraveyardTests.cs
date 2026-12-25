@@ -100,6 +100,7 @@ internal static class JigsawHuntingGraveyardTests
 
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
+        yield return ("Jigsaw hunting Graveyard mist reinforcement keeps split clearance", MistReinforcementGap);
         if (System.Environment.GetEnvironmentVariable("ALLMATTERS_GRAVEYARD_DLL") is { Length: > 0 } path)
         {
             yield return ("Jigsaw hunting Graveyard ordinary combat appends one synchronized pool monster and counts its kill",
@@ -125,6 +126,15 @@ internal static class JigsawHuntingGraveyardTests
             yield return ("Jigsaw hunting Graveyard two same-seed single-player runs derive the same single addition",
                 () => SameSeedRuns(path));
         }
+    }
+
+    private static Task MistReinforcementGap()
+    {
+        Check(JigsawHuntingCombat.GraveMistGap(new Vector2(400, 0), new Vector2(80, 0)) >= 320f,
+            "A reinforcement 320 pixels from Grave Mist clears both split children.");
+        Check(JigsawHuntingCombat.GraveMistGap(new Vector2(400, 0), new Vector2(100, 0)) < 320f,
+            "A closer reinforcement remains detectable for corrective placement.");
+        return Task.CompletedTask;
     }
 
     private static Task PoolCoverage(string path)

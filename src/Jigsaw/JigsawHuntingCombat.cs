@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 using Godot;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace AllMatters.Jigsaw;
 
@@ -38,6 +39,10 @@ internal static class JigsawHuntingCombat
         int? nodeId = map.CurrentNode ?? map.PendingEntry?.NodeId;
         return nodeId != null && map.Nodes.Single(node => node.Id == nodeId).Room is JigsawRoom.Combat or JigsawRoom.Unknown;
     }
+
+    internal static bool IsGraveMist(MonsterModel monster) =>
+        monster.GetType().FullName == "Graveyard.Core.Monsters.GyGraveMist";
+    internal static float GraveMistGap(Vector2 mist, Vector2 addition) => MathF.Abs(addition.X - mist.X);
 }
 
 // Generate on the mutable encounter before native asset preloading and creature
@@ -93,6 +98,11 @@ internal static class JigsawHuntingEncounterLayout
         float left = originalMarkers.Length == 0 ? 1200 : originalMarkers.Min(marker => marker!.Position.X);
         float ground = originalMarkers.Length == 0 ? 740 : originalMarkers.Max(marker => marker!.Position.Y);
         var position = new Vector2(left - 260, ground);
+        var mistSlot = __instance.MonstersWithSlots
+            .Where(pair => pair.Item2 != null && IsGraveMist(pair.Item1))
+            .Select(pair => pair.Item2!).FirstOrDefault();
+        if (mistSlot != null && __result.GetNodeOrNull<Marker2D>(mistSlot) is { } mistMarker)
+            position.X = Mathf.Min(position.X, mistMarker.Position.X - 320f);
         if (additionMonster is Mystic mystic)
         {
             // Keep the Forest addition unchanged. Glory's scene markers are
@@ -136,4 +146,37 @@ internal static class JigsawHuntingEncounterLayout
         }
         __result.AddChild(new Marker2D { Name = JigsawHuntingCombat.AdditionSlot, Position = position });
     }
+
+    private static bool IsGraveMist(MonsterModel monster) => JigsawHuntingCombat.IsGraveMist(monster);
+}
+
+[HarmonyPatch(typeof(NCombatRoom), "CreateEnemyNodes")]
+internal static class JigsawHuntingGraveyardLayout
+{
+    private static readonly System.Reflection.MethodInfo updateNavigation =
+        AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation");
+
+    private static void Postfix(NCombatRoom __instance)
+    {
+        var enemies = __instance.CreatureNodes.Where(node => node.Entity.IsEnemy).ToArray();
+        var combat = enemies.FirstOrDefault()?.Entity.CombatState;
+        if (combat?.RunState is not RunState run || !JigsawHuntingGraveyard.IsAct(run) ||
+            !JigsawHuntingCombat.IsOrdinaryRoot(run) || combat.Encounter is not { HasScene: false } encounter ||
+            !JigsawHuntingCombat.HasLayout(encounter))
+            return;
+        var mist = enemies.FirstOrDefault(node => node.Entity.Monster is { } monster && JigsawHuntingCombat.IsGraveMist(monster));
+        var addition = enemies.FirstOrDefault(node => node.Entity.SlotName == null &&
+            !ReferenceEquals(node, mist) && Candidate(node.Entity.Monster));
+        if (mist == null || addition == null)
+            return;
+        float distance = JigsawHuntingCombat.GraveMistGap(mist.GlobalPosition, addition.GlobalPosition);
+        if (distance >= 320f)
+            return;
+        float direction = addition.GlobalPosition.X >= mist.GlobalPosition.X ? 1f : -1f;
+        addition.GlobalPosition += new Vector2(direction * (320f - distance), 0f);
+        updateNavigation.Invoke(__instance, null);
+    }
+
+    private static bool Candidate(MonsterModel? monster) => monster != null &&
+        !JigsawHuntingCombat.IsGraveMist(monster) && monster.GetType().FullName?.StartsWith("Graveyard.Core.Monsters.", StringComparison.Ordinal) == true;
 }

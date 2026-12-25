@@ -119,7 +119,7 @@ public partial class JigsawGraveyardTimeSlip : Control
             row = ui.Build(this);
             row.ShowBehindParent = false;
             row.MouseFilter = MouseFilterEnum.Pass;
-            row.Position = new(22, 12);
+            row.Position = new(22, 38);
             Size = new(334, 152);
             if (row.GetNodeOrNull<TextureRect>("Paper") is { Texture: { } texture } paper)
             {
@@ -134,8 +134,12 @@ public partial class JigsawGraveyardTimeSlip : Control
             var rule = row.GetNode<Label>("Rule");
             rule.Text = string.Empty;
             rule.Hide();
+            var icon = row.GetNode<Control>("Icon");
+            icon.Position = new(icon.Position.X, 18);
+            var title = row.GetNode<Label>("Title");
+            title.Position = new(title.Position.X, 14);
             var next = row.GetNode<Label>("Next");
-            next.Position = new(next.Position.X, 40);
+            next.Position = new(next.Position.X, 52);
             next.Visible = left > 0;
             if (left > 0)
             {

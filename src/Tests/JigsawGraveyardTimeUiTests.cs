@@ -139,6 +139,8 @@ internal static class JigsawGraveyardTimeUiTests
             var title = row.GetNode<Label>("Title");
             var rule = row.GetNode<Label>("Rule");
             var next = row.GetNode<Label>("Next");
+            Check(row.Position.Y >= 34f && title.Position.Y >= 10f && next.Position.Y >= 48f,
+                "The time slip row and its text stay inside the paper body.");
             Check(title.Text == "Dawn" && !rule.Visible && row.MouseFilter != Control.MouseFilterEnum.Ignore && next.Text.Contains("3 rooms"),
                 $"English Dawn text: {title.Text}, {rule.Text}, {next.Text}");
             Check(row.GetNode<TextureRect>("Paper").Texture != null && row.GetNode<TextureRect>("Icon").Texture != null,

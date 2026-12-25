@@ -32,7 +32,7 @@ public partial class JigsawScreen
 
     internal static Rect2 SoulGateTextureBounds(Rect2 centerBounds, Texture2D texture, float cell)
     {
-        float height = cell * 1.35f;
+        float height = cell * 1.08f;
         float width = height * texture.GetWidth() / Math.Max(1f, texture.GetHeight());
         var center = centerBounds.GetCenter();
         return new Rect2(center - new Vector2(width, height) / 2, new Vector2(width, height));
