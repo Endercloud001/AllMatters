@@ -91,10 +91,15 @@ public partial class JigsawScreen : Control
     private Vector2 panDirection;
     private int? hoveredNodeId;
     private JigsawGraveyardPaperMap? graveyardMap;
+    private JigsawGraveyardPaperMap? shamePaperMap;
     internal JigsawGraveyardPaperMap? GraveyardMap => graveyardMap;
+    internal JigsawGraveyardPaperMap? ShamePaperMap => shamePaperMap;
+    private JigsawGraveyardPaperMap? ActivePaperMap =>
+        graveyardMap ?? (shamePaperMap is { IsEnabled: true } activeShame ? activeShame : null);
     internal JigsawRun CurrentMap => map;
     internal MegaCrit.Sts2.Core.Models.ActModel? CurrentAct => nativeAct;
     internal bool IsGraveyardAct => JigsawGraveyardPaperMap.IsGraveyardAct(nativeAct);
+    internal bool IsShameAct => JigsawShamePaperMap.IsShameAct(nativeAct);
     internal bool IsReading => Reading;
     internal bool IsHelpOpen => helpOpen;
     internal bool IsInMapCanvas(Vector2 viewportPosition)
@@ -133,6 +138,7 @@ public partial class JigsawScreen : Control
     private void SetGraveyardMap(MegaCrit.Sts2.Core.Models.ActModel? currentAct)
     {
         graveyardMap = JigsawGraveyardPaperMap.TryCreate(currentAct);
+        shamePaperMap = JigsawShamePaperMap.TryCreate(currentAct);
         ApplyCanvasInset();
         if (paper != null)
             paper.QueueRedraw();
@@ -405,7 +411,7 @@ public partial class JigsawScreen : Control
             CancelMapGesture();
         }
         if (!ReferenceEquals(map, value))
-        { ClearRecent(); tips.Clear(); zoom = 1; pan = Vector2.Zero; graveyardMap?.InvalidateLayout(); CancelMapGesture(); }
+        { ClearRecent(); tips.Clear(); zoom = 1; pan = Vector2.Zero; graveyardMap?.InvalidateLayout(); shamePaperMap?.InvalidateLayout(); CancelMapGesture(); }
         map = value;
         drawingTools?.GraveyardFlags.SyncMap(map, nativeAct, Time.GetTicksMsec() / 1000f);
         Refresh();
@@ -725,6 +731,16 @@ public partial class JigsawScreen : Control
                 paper.QueueRedraw();
             graveyardMap.AdvanceAnimations((float)delta);
         }
+        if (shamePaperMap != null)
+        {
+            if (shamePaperMap.RefreshEnabled())
+            {
+                paper.QueueRedraw();
+                canvas.QueueRedraw();
+            }
+            if (shamePaperMap.IsEnabled)
+                shamePaperMap.AdvanceAnimations((float)delta);
+        }
         SyncSoulGateTags();
         canvas.QueueRedraw();
         overlay.QueueRedraw();
@@ -848,10 +864,13 @@ public partial class JigsawScreen : Control
     public Vector2 GridToCanvas(GridPoint p) => MapOrigin + new Vector2(p.X, -p.Y) * Cell;
     internal bool DrawGraveyardPaper(CanvasItem target, Vector2 size)
     {
-        if (graveyardMap == null)
+        if (ActivePaperMap is not { } active)
+        {
+            shamePaperMap?.MarkDisabledDraw();
             return false;
-        var drawn = graveyardMap.DrawPaperBackground(target, size, canvas.Position + MapOrigin, Cell);
-        paper.ApplyLighting(graveyardMap.CurrentLook, drawn);
+        }
+        var drawn = active.DrawPaperBackground(target, size, canvas.Position + MapOrigin, Cell);
+        paper.ApplyLighting(active.CurrentLook, drawn);
         return drawn;
     }
     private GridPoint CanvasToGrid(Vector2 p) => GridPoint.Snap((p.X - MapOrigin.X) / Cell, -(p.Y - MapOrigin.Y) / Cell);
@@ -1115,7 +1134,7 @@ public partial class JigsawScreen : Control
         JigsawVaultZoneVisuals.Draw(target, map, GridToCanvas, Cell);
         JigsawShameRegionVisuals.Draw(target, map, GridToCanvas, Cell);
         flags?.SyncMap(map, nativeAct, now);
-        if (graveyardMap is { HasPropsTable: true } gm)
+        if (ActivePaperMap is { HasPropsTable: true } gm)
         {
             gm.RefreshMood();
             gm.EnsureLayout(map, map.Phase is JigsawPhase.Ancient or JigsawPhase.Exploring);
@@ -1141,6 +1160,7 @@ public partial class JigsawScreen : Control
                 DrawNode(target, node, GridToCanvas(node.Center), true);
             return;
         }
+        shamePaperMap?.MarkDisabledDraw();
         var gates = map.SoulGates;
         foreach (var e in map.Edges)
         {
@@ -1271,7 +1291,7 @@ public partial class JigsawScreen : Control
             if (visual != null)
             {
                 JigsawNativeArt.FitBoss(visual, at, size * pulse);
-                var tint = graveyardMap != null ? graveyardMap.CurrentLook.StandeeTint : Colors.White;
+                var tint = ActivePaperMap != null ? ActivePaperMap.CurrentLook.StandeeTint : Colors.White;
                 visual.Modulate = new Color(tint.R, tint.G, tint.B, preview ? .55f : 1);
             }
             else
