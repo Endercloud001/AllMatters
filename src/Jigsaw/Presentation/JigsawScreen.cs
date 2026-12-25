@@ -1298,14 +1298,17 @@ public partial class JigsawScreen : Control
         if (effectiveRoom is JigsawRoom.Boss or JigsawRoom.SecondBoss)
         {
             if (shamePaperCutout)
-                DrawPaperCutoutBacking(target, at, size * pulse * .46f, isBoss: true);
+                JigsawShamePaperMap.DrawSpecialNodePaper(
+                    target, at, size * pulse * .46f, effectiveRoom,
+                    shamePaperMap!.Tex("plaza") ?? shamePaperMap.Tex("disc"),
+                    shamePaperMap.Tex("shadow"));
             if (!bossVisuals.TryGetValue(n.Id, out var visual) && art.Boss(effectiveRoom, n.Id) is { } created)
             { bossVisuals[n.Id] = visual = created; visual.Name = $"JigsawBoss{n.Id}"; target.AddChild(visual); }
             if (visual != null)
             {
                 JigsawNativeArt.FitBoss(visual, at, size * pulse);
                 var tint = shamePaperCutout
-                    ? new Color("2d2630")
+                    ? new Color(.95f, .92f, .86f, 1f)
                     : ActivePaperMap != null ? ActivePaperMap.CurrentLook.StandeeTint : Colors.White;
                 visual.Modulate = new Color(tint.R, tint.G, tint.B, preview ? .55f : 1);
             }
@@ -1315,7 +1318,10 @@ public partial class JigsawScreen : Control
         else
         {
             if (shamePaperCutout && effectiveRoom == JigsawRoom.Ancient)
-                DrawPaperCutoutBacking(target, at, size * pulse * .44f, isBoss: false);
+                JigsawShamePaperMap.DrawSpecialNodePaper(
+                    target, at, size * pulse * .46f, effectiveRoom,
+                    shamePaperMap!.Tex("disc") ?? shamePaperMap.Tex("plaza"),
+                    shamePaperMap.Tex("shadow"));
             if (!roomVisuals.TryGetValue(n.Id, out var icon))
             {
                 icon = new JigsawRoomPulse { Name = $"Room{n.Id}" };
@@ -1345,7 +1351,7 @@ public partial class JigsawScreen : Control
             icon.Modulate = shameMachine.HasValue ? new Color(JigsawShameMachineVisuals.Tint(shameMachine.Value), preview ? .55f : 1) :
                 map.IsVipTreasure(n.Id) ? new Color(.784f, .220f, .247f, preview ? .55f : 1) :
                 shamePaperCutout && effectiveRoom == JigsawRoom.Ancient
-                    ? new Color("2d2630")
+                    ? new Color(.95f, .92f, .86f, 1f)
                     : new Color(1, 1, 1, preview || map.Holdings.Values.Any(h => h.PieceId == n.PieceId) ? .55f : 1);
             var ring = icon.GetChild<Sprite2D>(0);
             ring.Visible = (!shameMachine.HasValue || gear != null) && !preview && map.Visited.Contains(n.Id) && n.Room is not (JigsawRoom.Shop or JigsawRoom.Ancient);
@@ -1355,20 +1361,6 @@ public partial class JigsawScreen : Control
                 target.DrawTextureRect(JigsawNativeArt.QuestMarker(), new Rect2(at + new Vector2(size * .15f, -size * .65f), Vector2.One * size * .55f), false);
         }
 
-    }
-
-    private static void DrawPaperCutoutBacking(CanvasItem target, Vector2 center, float radius, bool isBoss)
-    {
-        // Grounded contact shadow ellipse under the paper-cutout standee.
-        target.DrawSetTransform(center + new Vector2(0f, radius * .86f), 0f, new Vector2(1f, .32f));
-        target.DrawCircle(Vector2.Zero, radius * .88f, new Color(0f, 0f, 0f, .36f), antialiased: true);
-        target.DrawSetTransform(Vector2.Zero);
-
-        // Warm cream cardstock cutout backing with dark ink edge.
-        var cardColor = isBoss ? new Color(.84f, .80f, .73f, .96f) : new Color(.88f, .84f, .76f, .96f);
-        var rimColor = new Color(.19f, .16f, .20f, .92f);
-        target.DrawCircle(center, radius, cardColor, antialiased: true);
-        target.DrawArc(center, radius, 0f, Mathf.Tau, 48, rimColor, MathF.Max(2f, radius * .065f), antialiased: true);
     }
 }
 public partial class JigsawCanvas : Control

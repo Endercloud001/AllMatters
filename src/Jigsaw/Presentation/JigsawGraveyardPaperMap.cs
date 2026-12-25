@@ -522,7 +522,7 @@ internal sealed class JigsawGraveyardPaperMap
         }
     }
 
-    private Texture2D? Tex(string name)
+    internal Texture2D? Tex(string name)
     {
         if (string.IsNullOrEmpty(name))
             return null;
