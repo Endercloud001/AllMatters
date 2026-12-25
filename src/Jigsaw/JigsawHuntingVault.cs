@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Rooms;
@@ -37,14 +38,27 @@ internal static class JigsawHuntingVaultOpening
         {
             // VaultStoreroom resumes its crate sequence after the ambush. Its native
             // Resume implementation restores _opened/_ambushed and regenerates options.
+            EnsureEventsKey("VAULT_STOREROOM.pages.AFTER_AMBUSH.description");
+            EnsureEventsKey("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.OPEN_SAFE");
+            EnsureEventsKey("VAULT_STOREROOM.pages.AFTER_AMBUSH.options.LEAVE");
             _ = model.Resume(null!);
             return;
         }
         string page = forgery ? "FORGERY_GALLERY.pages.FAKE" : "VAULT_STOREROOM.pages.AMBUSH";
+        EnsureEventsKey(page + ".description");
+        EnsureEventsKey(page + ".options.FIGHT");
         if (victory)
             AllMatters.Events.NativeEventActions.Finish(model, page + ".description");
         else
             AllMatters.Events.NativeEventActions.State(model, page + ".description", [new EventOption(model, null, page + ".options.FIGHT")]);
+    }
+
+    private static void EnsureEventsKey(string key)
+    {
+        var table = LocManager.Instance.GetTable("events");
+        var translations = (Dictionary<string, string>)typeof(LocTable)
+            .GetField("_translations", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(table)!;
+        translations.TryAdd(key, key);
     }
 
     internal static EventModel? ResolveEvent(string parentId, bool resumes)
