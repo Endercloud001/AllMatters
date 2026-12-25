@@ -17,7 +17,8 @@ internal static class JigsawVaultZoneVisuals
         foreach (var group in map.VaultZones.GroupBy(e => e.Value))
         {
             var positions = group.Select(e => point(map.Nodes.First(n => n.Id == e.Key).Center)).ToArray();
-            if (positions.Any(at => new Rect2(at - Vector2.One * cell * .85f, Vector2.One * cell * 1.7f).HasPoint(mouse))) return group.Key;
+            if (positions.Any(at => new Rect2(at - Vector2.One * cell * .85f, Vector2.One * cell * 1.7f).HasPoint(mouse)))
+                return group.Key;
             foreach (var edge in map.Edges.Where(e => group.Any(n => n.Key == e.First) && group.Any(n => n.Key == e.Second)))
             {
                 var a = point(map.Nodes.First(n => n.Id == edge.First).Center);
@@ -25,7 +26,8 @@ internal static class JigsawVaultZoneVisuals
                 var delta = b - a;
                 var lengthSquared = delta.LengthSquared();
                 var t = lengthSquared == 0 ? 0f : Math.Clamp((mouse - a).Dot(delta) / lengthSquared, 0f, 1f);
-                if (mouse.DistanceSquaredTo(a + delta * t) <= cell * cell * .22f) return group.Key;
+                if (mouse.DistanceSquaredTo(a + delta * t) <= cell * cell * .22f)
+                    return group.Key;
             }
         }
         return null;
@@ -39,7 +41,7 @@ internal static class JigsawVaultZoneVisuals
         JigsawVaultZoneType.DarkArchive => "暗影档案室：敌我双方易受伤，战斗胜利获得额外金币。",
         _ => "警报走廊：敌人获得力量，玩家首回合额外抽牌。"
     };
-internal static void Draw(JigsawCanvas target, JigsawRun map, Func<GridPoint, Vector2> point, float cell)
+    internal static void Draw(JigsawCanvas target, JigsawRun map, Func<GridPoint, Vector2> point, float cell)
     {
         foreach (var group in map.VaultZones.GroupBy(e => e.Value))
         {
@@ -54,4 +56,5 @@ internal static void Draw(JigsawCanvas target, JigsawRun map, Func<GridPoint, Ve
                 target.DrawLine(a, b, color, cell * .16f, true);
             }
         }
-    }}
+    }
+}

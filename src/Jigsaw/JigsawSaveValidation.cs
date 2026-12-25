@@ -85,22 +85,28 @@ internal static class JigsawSaveValidation
     }
     private static bool ValidateVaultZones(JigsawSave save, HashSet<int> placedIds)
     {
-        if (save.VaultZones == null || save.VaultZones.Count == 0) return true;
+        if (save.VaultZones == null || save.VaultZones.Count == 0)
+            return true;
         var nodes = save.Pool.SelectMany(p => p.Nodes).Where(n => placedIds.Contains(n.Id)).ToDictionary(n => n.Id);
-        if (save.VaultZones.Keys.Any(id => !nodes.ContainsKey(id) || nodes[id].Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss)) return false;
+        if (save.VaultZones.Keys.Any(id => !nodes.ContainsKey(id) || nodes[id].Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss))
+            return false;
         var links = save.Pool.Where(p => save.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.InternalEdges).Concat(save.ExternalEdges).ToArray();
         foreach (var group in save.VaultZones.GroupBy(pair => pair.Value))
         {
-            if (group.Count() is < 3 or > 5) return false;
+            if (group.Count() is < 3 or > 5)
+                return false;
             var seen = new HashSet<int> { group.First().Key };
             var queue = new Queue<int>(seen);
             while (queue.TryDequeue(out int id))
                 foreach (var edge in links.Where(e => e.Touches(id)))
                 {
                     int next = edge.First == id ? edge.Second : edge.First;
-                    if (save.VaultZones.TryGetValue(next, out var type) && type == group.Key) seen.Add(next);
+                    if (save.VaultZones.TryGetValue(next, out var type) && type == group.Key)
+                        seen.Add(next);
                 }
-            if (seen.Count != group.Count()) return false;
+            if (seen.Count != group.Count())
+                return false;
         }
         return true;
-    }}
+    }
+}

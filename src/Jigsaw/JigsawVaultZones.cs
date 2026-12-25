@@ -70,18 +70,23 @@ public static class JigsawVaultZones
         }
         var result = new Dictionary<int, JigsawVaultZoneType>();
         for (int i = 0; i < selected.Count; i++)
-            foreach (int id in selected[i]) result[id] = types[i];
+            foreach (int id in selected[i])
+                result[id] = types[i];
         return new ReadOnlyDictionary<int, JigsawVaultZoneType>(result);
 
         bool FindDisjoint(IReadOnlyList<int[]> options, int count, int start, List<int[]> output)
         {
-            if (output.Count == count) return true;
-            if (options.Count - start < count - output.Count) return false;
+            if (output.Count == count)
+                return true;
+            if (options.Count - start < count - output.Count)
+                return false;
             for (int i = start; i < options.Count; i++)
             {
-                if (output.Any(previous => previous.Intersect(options[i]).Any())) continue;
+                if (output.Any(previous => previous.Intersect(options[i]).Any()))
+                    continue;
                 output.Add(options[i]);
-                if (FindDisjoint(options, count, i + 1, output)) return true;
+                if (FindDisjoint(options, count, i + 1, output))
+                    return true;
                 output.RemoveAt(output.Count - 1);
             }
             return false;
@@ -109,7 +114,8 @@ public static class JigsawVaultZones
                             int[] values = grown.Order().ToArray();
                             candidates.TryAdd(string.Join(',', values), values);
                         }
-                        if (grown.Count < 5) next.Add(grown);
+                        if (grown.Count < 5)
+                            next.Add(grown);
                     }
                 frontier = next;
             }
@@ -125,7 +131,8 @@ public static class JigsawVaultZones
         foreach (int removed in ordinary)
         {
             var reachable = Reachable(0, edges, removed);
-            if (boss >= 0 && !reachable.Contains(boss)) essential.Add(removed);
+            if (boss >= 0 && !reachable.Contains(boss))
+                essential.Add(removed);
         }
         return essential;
     }
@@ -138,16 +145,19 @@ public static class JigsawVaultZones
             foreach (var edge in edges.Where(e => e.Touches(current)))
             {
                 int next = edge.First == current ? edge.Second : edge.First;
-                if (next != blocked && seen.Add(next)) queue.Enqueue(next);
+                if (next != blocked && seen.Add(next))
+                    queue.Enqueue(next);
             }
         return seen;
     }
 
     public static bool Validate(IEnumerable<JigsawNode> nodes, IEnumerable<JigsawEdge> edges, IReadOnlyDictionary<int, JigsawVaultZoneType>? zones)
     {
-        if (zones == null || zones.Count == 0) return true;
+        if (zones == null || zones.Count == 0)
+            return true;
         var byId = nodes.ToDictionary(n => n.Id);
-        if (zones.Keys.Any(id => !byId.ContainsKey(id) || byId[id].Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss)) return false;
+        if (zones.Keys.Any(id => !byId.ContainsKey(id) || byId[id].Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss))
+            return false;
         var adjacency = zones.Keys.ToDictionary(id => id, _ => new HashSet<int>());
         foreach (var edge in edges)
             if (adjacency.ContainsKey(edge.First) && adjacency.ContainsKey(edge.Second))
@@ -157,13 +167,16 @@ public static class JigsawVaultZones
             }
         foreach (var group in zones.GroupBy(e => e.Value))
         {
-            if (group.Count() is < 3 or > 5) return false;
+            if (group.Count() is < 3 or > 5)
+                return false;
             var seen = new HashSet<int> { group.First().Key };
             Queue<int> queue = new(seen);
             while (queue.TryDequeue(out int id))
                 foreach (int next in adjacency[id].Where(n => zones[n] == group.Key))
-                    if (seen.Add(next)) queue.Enqueue(next);
-            if (seen.Count != group.Count()) return false;
+                    if (seen.Add(next))
+                        queue.Enqueue(next);
+            if (seen.Count != group.Count())
+                return false;
         }
         return true;
     }

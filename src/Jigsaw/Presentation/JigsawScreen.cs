@@ -1165,11 +1165,15 @@ public partial class JigsawScreen : Control
     }
     private void DrawVaultZoneHover(CanvasItem target)
     {
-        if (map.Phase != JigsawPhase.Exploring || drawingCapture || Reading || drawingTools?.IsDrawing == true || drawingTools?.IsSharing == true || drawingTools?.IsOverToolbar(GetViewport().GetMousePosition()) == true || mapGesture.IsPanning || IsBlockedByForegroundUi()) return;
+        if (map.Phase != JigsawPhase.Exploring || drawingCapture || Reading || drawingTools?.IsDrawing == true || drawingTools?.IsSharing == true || drawingTools?.IsOverToolbar(GetViewport().GetMousePosition()) == true || mapGesture.IsPanning || IsBlockedByForegroundUi())
+            return;
         var mouse = canvas.GetLocalMousePosition();
-        if (!new Rect2(Vector2.Zero, canvas.Size).HasPoint(mouse)) return;
-        if (HitSoulPrice(mouse) || Hit(mouse) != null) return;
-        if (JigsawVaultZoneVisuals.Hit(map, mouse, GridToCanvas, Cell) is not { } type) return;
+        if (!new Rect2(Vector2.Zero, canvas.Size).HasPoint(mouse))
+            return;
+        if (HitSoulPrice(mouse) || Hit(mouse) != null)
+            return;
+        if (JigsawVaultZoneVisuals.Hit(map, mouse, GridToCanvas, Cell) is not { } type)
+            return;
         var font = canvas.GetThemeDefaultFont();
         var text = JigsawVaultZoneVisuals.Description(type);
         var size = font.GetStringSize(text, fontSize: 16) + new Vector2(20, 12);

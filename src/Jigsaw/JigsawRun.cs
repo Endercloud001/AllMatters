@@ -565,7 +565,8 @@ public sealed partial class JigsawRun
             foreach (var (node, room) in save.ResolvedRooms)
                 run.resolvedRooms.Add(node, room);
         if (save.VaultZones != null)
-            foreach (var (node, zone) in save.VaultZones) run.vaultZones[node] = zone;
+            foreach (var (node, zone) in save.VaultZones)
+                run.vaultZones[node] = zone;
         run.AutomaticWitness = save.AutomaticWitness;
         run.AutomaticOperation = save.AutomaticOperation;
         if (run.AutomaticWitness is { } witness && !JigsawAutomatic.Validate(run, witness).Success)
