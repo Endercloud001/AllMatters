@@ -1113,6 +1113,7 @@ public partial class JigsawScreen : Control
         float now = Time.GetTicksMsec() / 1000f;
         var flags = drawingTools?.GraveyardFlags;
         JigsawVaultZoneVisuals.Draw(target, map, GridToCanvas, Cell);
+        JigsawShameRegionVisuals.Draw(target, map, GridToCanvas, Cell);
         flags?.SyncMap(map, nativeAct, now);
         if (graveyardMap is { HasPropsTable: true } gm)
         {

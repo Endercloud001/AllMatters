@@ -69,7 +69,7 @@ public partial class JigsawScreen
             return;
         }
         var soulGates = map.SoulGates.Where(g => g.Kind == JigsawGateKind.VaultToll || IsGraveyardAct && g.Kind == JigsawGateKind.Soul).ToArray();
-        if (soulGates.Length == 0 && map.Settlement != JigsawSettlement.Vault)
+        if (soulGates.Length == 0 && map.Settlement != JigsawSettlement.Vault && !map.IsShameAct)
         {
             ClearSoulGateTags();
             return;
@@ -145,8 +145,8 @@ public partial class JigsawScreen
             if (!tag.Visible)
                 NHoverTipSet.Remove(tag);
         }
-        if (!onToll && !(vaultHover && map.Phase == JigsawPhase.Exploring &&
-            map.Settlement == JigsawSettlement.Vault && TryShowVaultMapTip(mouse)))
+        if (!onToll && !(map.IsShameAct ? TryShowShameTip(mouse, vaultHover) :
+            vaultHover && map.Phase == JigsawPhase.Exploring && map.Settlement == JigsawSettlement.Vault && TryShowVaultMapTip(mouse)))
             ClearVaultTip();
         foreach (var (key, tag) in soulGateTags.ToArray())
             if (!current.Contains(key))

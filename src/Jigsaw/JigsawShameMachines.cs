@@ -54,8 +54,7 @@ internal static class JigsawShameMachines
             return new(false, $"缺少机房：{string.Join("、", missing)}。", JigsawFailure.ShameMachineRequirements);
         if (nodes.Count(node => node.ShameMachine != null) != Kinds.Count)
             return new(false, "机房标记重复。", JigsawFailure.ShameMachineRequirements);
-        int eligible = nodes.Count(node => node.ShameMachine == null &&
-            node.Room is not (JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss or JigsawRoom.Treasure));
+        int eligible = nodes.Count(JigsawShameRegions.Eligible);
         return eligible < RequiredNeighbors
             ? new(false, $"机房邻居还差 {RequiredNeighbors - eligible} 个。", JigsawFailure.ShameMachineRequirements)
             : JigsawResult.Ok;

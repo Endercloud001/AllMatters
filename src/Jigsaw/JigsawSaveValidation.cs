@@ -2,6 +2,24 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawSaveValidation
 {
+    internal static void ValidateShameRegions(JigsawSave save, IReadOnlyList<JigsawNode> nodes)
+    {
+        var regions = save.ShameRegions;
+        if (!save.IsShameAct || save.Phase is not (JigsawPhase.Ancient or JigsawPhase.Exploring))
+        {
+            if (regions != null)
+                throw new ArgumentException("Unexpected Shame regions.", nameof(save));
+            return;
+        }
+        int neighbors = Math.Min(12, nodes.Count(JigsawShameRegions.Eligible));
+        if (regions == null || regions.Count != neighbors + 3 ||
+            nodes.Any(n => n.ShameMachine is { } machine && regions.GetValueOrDefault(n.Id) != machine) ||
+            nodes.Count(n => JigsawShameRegions.Eligible(n) && regions.ContainsKey(n.Id)) != neighbors ||
+            JigsawShameMachines.Kinds.Any(kind => regions.Values.Count(value => value == kind) !=
+                1 + neighbors / 3 + ((int)kind <= neighbors % 3 ? 1 : 0)))
+            throw new ArgumentException("Invalid Shame regions.", nameof(save));
+    }
+
     public static void Validate(JigsawSave save)
     {
         void Require(bool condition, string reason)
