@@ -77,6 +77,13 @@ public partial class JigsawGraveyardTimeSlip : Control
             });
     }
 
+    public override void _ExitTree()
+    {
+        if (GodotObject.IsInstanceValid(row))
+            NHoverTipSet.Remove(row);
+        base._ExitTree();
+    }
+
     public override void _Process(double delta)
     {
         if (ui == null || JigsawNativeSession.Current is not { Map.Phase: JigsawPhase.Ancient or JigsawPhase.Exploring } session ||
@@ -132,3 +139,4 @@ public partial class JigsawGraveyardTimeSlip : Control
         Visible = true;
     }
 }
+

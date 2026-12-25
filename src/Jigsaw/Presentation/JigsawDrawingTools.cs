@@ -399,6 +399,7 @@ internal sealed class JigsawDrawingTools : IDisposable
         screen.VisibilityChanged -= OnScreenVisibilityChanged;
         if (GodotObject.IsInstanceValid(flagButton))
         {
+            MegaCrit.Sts2.Core.Nodes.HoverTips.NHoverTipSet.Remove(flagButton);
             flagButton.GetParent()?.RemoveChild(flagButton);
             flagButton.QueueFree();
         }
@@ -505,3 +506,4 @@ internal static class JigsawNativeMapShare
     }
 }
 #endif
+

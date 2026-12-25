@@ -24,6 +24,7 @@ internal static class JigsawSoulGateTests
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
         yield return ("Jigsaw soul gates overlay and overlapping click priority", PriceInput);
+        yield return ("Jigsaw soul gate tag lifecycle stays isolated by act", SoulGateTagLifecycle);
         yield return ("Jigsaw soul gates distance dead ends shared targets cap and exact budget", Selection);
         yield return ("Jigsaw soul gates two individually safe doors cannot block the last free path", Blockade);
         yield return ("Jigsaw soul gates manual automatic and free early ballot from another neighbor", Free);
@@ -48,6 +49,19 @@ internal static class JigsawSoulGateTests
         return JigsawRun.SelectSoulGates(nodes, edges, budget).ToArray();
     }
 
+    private static Task SoulGateTagLifecycle()
+    {
+        var texture = ImageTexture.CreateFromImage(Image.CreateEmpty(40, 80, false, Image.Format.Rgba8));
+        var bounds = JigsawScreen.SoulGateTextureBounds(new Rect2(10, 20, 80, 40), texture, 64);
+        Check(Math.Abs(bounds.Size.Y - 86.4f) < .1f && Math.Abs(bounds.Size.X - 43.2f) < .1f, "Soul gate drawing bounds preserve texture aspect ratio.");
+        var screen = JigsawScreen.Create(JigsawRun.Create(91), 1, () => { }, () => Task.CompletedTask, () => Task.CompletedTask, _ => Task.CompletedTask, () => { }, new MemoryJigsawTutorialProfile { Sentence = 6 }, nativeAct: ModelDb.Act<Overgrowth>());
+        var tags = (System.Collections.IDictionary)AccessTools.Field(typeof(JigsawScreen), "soulGateTags").GetValue(screen)!;
+        var stale = new Control(); tags["stale"] = stale; screen.AddChild(stale);
+        AccessTools.Method(typeof(JigsawScreen), "SyncSoulGateTags").Invoke(screen, null);
+        Check(tags.Count == 0, "Non-Graveyard sync clears every soul gate tag.");
+        screen.Free(); texture.Dispose();
+        return Task.CompletedTask;
+    }
     private static Task Selection()
     {
         JigsawEdge[] edges = [.. Trunk(), new(4, 99), new(5, 4), new(6, 5), new(6, 7), new(8, 4),
@@ -484,3 +498,4 @@ internal static class JigsawSoulGateTests
         }
     }
 }
+

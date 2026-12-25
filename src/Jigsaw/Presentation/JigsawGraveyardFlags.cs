@@ -522,9 +522,7 @@ internal sealed class JigsawGraveyardFlags
             Name = "GraveyardFlagButton",
             FocusMode = Control.FocusModeEnum.None,
             MouseFilter = Control.MouseFilterEnum.Stop,
-            TooltipText = LocManager.Instance.Language == "zhs"
-                ? "路线插旗：左键在房间插旗，右键或 Esc 退出"
-                : "Route flags: Left-click a room to flag, Right-click or Esc to exit",
+            CustomMinimumSize = new Vector2(60f, 60f),
             Visible = false
         };
         foreach (var state in new[] { "normal", "hover", "pressed", "focus", "disabled" })
@@ -883,3 +881,4 @@ internal sealed class JigsawGraveyardFlags
         }
     }
 }
+

@@ -79,6 +79,8 @@ internal static class JigsawDrawingToolsTests
         var map = new NMapScreen();
         var drawings = new NMapDrawings { Size = new(960, 1200) };
         var tools = new Control { Name = "DrawingTools", Size = new(180, 60) };
+        var flagRow = new HBoxContainer { Name = "HBoxContainer", Position = new(0, 0), Size = new(180, 60) };
+        tools.AddChild(flagRow);
         var draw = new NMapDrawButton { Name = "DrawButton", Position = new(-96, 0), Size = new(48, 48) };
         var erase = new NMapEraseButton { Name = "EraseButton", Position = new(-40, 0), Size = new(48, 48) };
         var clear = new NMapClearButton { Name = "ClearButton", Position = new(16, 0), Size = new(48, 48) };
@@ -950,3 +952,4 @@ internal sealed partial class FakeJigsawModal : Control, MegaCrit.Sts2.Core.Node
         }
     }
 }
+
