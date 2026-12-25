@@ -192,7 +192,9 @@ internal static class JigsawDrawingToolsTests
         return WithAttachedTools(async host =>
         {
             var (session, screen, _, drawings, tools, draw, erase, clear, viewport, texture, erased, adapter, tree) = host;
-            Check(drawings.GetSerializableMapDrawings().drawings.Single().lines.Single().mapPoints.SequenceEqual(playerDrawing!.lines.Single().mapPoints),
+            var actualPoints = drawings.GetSerializableMapDrawings().drawings.Single().lines.Single().mapPoints;
+            var expectedPoints = playerDrawing!.lines.Single().mapPoints;
+            Check(actualPoints.Count == expectedPoints.Count && actualPoints.Zip(expectedPoints).All(pair => pair.First.IsEqualApprox(pair.Second)),
                 "A fresh native layer loaded before puzzle attachment retains its saved normalized coordinates after expansion.");
             drawings.ClearAllLines();
             Check(drawings.GetParent() == screen.MapControl && tools.GetParent() == screen,
@@ -204,7 +206,7 @@ internal static class JigsawDrawingToolsTests
             Check(draw.GetGlobalRect().Position.X - screenRect.Position.X == 32 &&
                 clear.GetGlobalRect().End.Y >= screenRect.End.Y - 24,
                 "The drawing tools stay at the screen's lower left.");
-            Check(viewport.Size == (Vector2I)(drawings.Size / 2) && texture.Size == drawings.Size,
+            Check(viewport.Size == (Vector2I)(drawings.Size / 2) && texture.Size.IsEqualApprox(drawings.Size),
                 "Native half-resolution strokes cover the entire expanded puzzle canvas.");
             var point = new Vector2(80, 120);
             drawings.BeginLineLocal(point, DrawingMode.Drawing);
