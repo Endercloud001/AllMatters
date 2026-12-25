@@ -285,6 +285,7 @@ internal static class JigsawShamePaperMap
             return true;
 
         var harmony = new Harmony(ModEntry.ModId + ".ShamePaperBypass");
+        bool patched = false;
         try
         {
             const BindingFlags StaticPrivateExact = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.ExactBinding;
@@ -308,7 +309,7 @@ internal static class JigsawShamePaperMap
             var drawMovePrefix = drawMovePatch?.GetMethod("Prefix", StaticPrivateExact,
                 [typeof(NMapDrawings), typeof(Vector2).MakeByRefType()]);
 
-            detachPerspective = detach;
+            patched = true;
             harmony.Patch(attach, prefix: new HarmonyMethod(typeof(JigsawShamePaperMap), nameof(SkipPerspectiveInJigsaw)));
             harmony.Patch(refresh, prefix: new HarmonyMethod(typeof(JigsawShamePaperMap), nameof(SkipRefreshInJigsaw)));
             harmony.Patch(drawingPointToMap, prefix: new HarmonyMethod(typeof(JigsawShamePaperMap), nameof(KeepJigsawDrawingCoords)));
@@ -318,21 +319,26 @@ internal static class JigsawShamePaperMap
             if (drawMovePrefix != null)
                 harmony.Patch(drawMovePrefix, prefix: new HarmonyMethod(typeof(JigsawShamePaperMap), nameof(SkipDrawPatchInJigsaw)));
 
+            detachPerspective = detach;
             bypassedAct = actType;
             return true;
         }
         catch (Exception error)
         {
             Console.Error.WriteLine($"Jigsaw Shame perspective bypass unavailable: {error}");
-            try
+            if (patched)
             {
-                harmony.UnpatchAll(harmony.Id);
+                try
+                {
+                    harmony.UnpatchAll(harmony.Id);
+                }
+                catch (Exception cleanup)
+                {
+                    Console.Error.WriteLine($"Jigsaw Shame perspective bypass cleanup failed: {cleanup}");
+                }
+                detachPerspective = null;
+                bypassedAct = null;
             }
-            catch (Exception cleanup)
-            {
-                Console.Error.WriteLine($"Jigsaw Shame perspective bypass cleanup failed: {cleanup}");
-            }
-            detachPerspective = null;
             return false;
         }
     }
