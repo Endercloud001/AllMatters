@@ -268,7 +268,8 @@ public sealed partial class JigsawRun
             external.Clear();
             external.AddRange(result.Edges);
             ConfigureSoulGates();
-            ConfigureVaultZones();
+            if (Settlement == JigsawSettlement.Vault)
+                ConfigureVaultZones();
         }
         choices.Clear();
         holdings.Clear();
@@ -315,7 +316,8 @@ public sealed partial class JigsawRun
         {
             settlementNode = DirectRest();
             ConfigureSoulGates();
-            ConfigureVaultZones();
+            if (Settlement == JigsawSettlement.Vault)
+                ConfigureVaultZones();
         }
         choices.Clear();
         Phase = check.Success ? JigsawPhase.Ancient : JigsawPhase.Editing;
@@ -602,7 +604,7 @@ public sealed partial class JigsawRun
             run.Phase = save.Phase;
             if (run.AutomaticOperation != null && !JigsawAutomatic.Validate(run, new(save.Placements, save.ExternalEdges)).Success)
                 throw new ArgumentException("Finalized automatic checkpoint does not satisfy automatic requirements.", nameof(save));
-            if (save.VaultZones == null)
+            if (save.VaultZones == null && run.Settlement == JigsawSettlement.Vault)
                 run.ConfigureVaultZones();
         }
         if (!JigsawVaultZones.Validate(run.Nodes, run.Edges, run.vaultZones))

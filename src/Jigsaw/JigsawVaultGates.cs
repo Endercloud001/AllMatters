@@ -68,6 +68,8 @@ internal sealed class JigsawVaultGates(RunState run, Func<Player, int> getLedger
             }
         }
 
+        JigsawVaultZoneNative.Install(act);
+
         return new(
             native,
             player => (int)halfPoints.GetValue(getVaultState.Invoke(null, [player])!)!,
@@ -159,3 +161,4 @@ internal sealed class JigsawVaultGates(RunState run, Func<Player, int> getLedger
         }
     }
 }
+

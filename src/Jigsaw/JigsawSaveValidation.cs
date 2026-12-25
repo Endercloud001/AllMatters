@@ -68,6 +68,7 @@ internal static class JigsawSaveValidation
         Require(secondBoss == null ? bossEdges.Length == 1 : bossPiece.Nodes.Contains(secondBoss) && bossEdges.Length == 2 && bossEdges.Any(e => e.Touches(secondBoss.Id)) && bossPiece.InternalEdges.Count(e => e.Touches(secondBoss.Id)) == 1, "Boss pool must retain a terminal chain.");
         Require(save.Placements.All(p => save.Pool.Any(piece => piece.Id == p.PieceId) && p.Rotation >= 0 && p.Rotation < 4) && save.Placements.Select(p => p.PieceId).Distinct().Count() == save.Placements.Length, "Invalid placement.");
         var placedIds = save.Pool.Where(p => save.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.Nodes).Select(n => n.Id).Append(0).ToHashSet();
+        Require(ValidateVaultZones(save, placedIds), "Invalid Treasure Vault exhibit assignment.");
         Require(save.Steps >= 0 && save.FirstProgress >= 0 && save.FirstProgress <= save.Steps && save.NextEntry >= save.Steps, "Invalid exploration progress.");
         Require(save.Visited.Contains(0) && save.Completed.Contains(0) && save.Visited.All(placedIds.Contains) && save.Completed.All(save.Visited.Contains), "Invalid explored node IDs.");
         Require(save.Visited.Distinct().Count() == save.Visited.Length && save.Completed.Distinct().Count() == save.Completed.Length && save.FirstProgress == save.Visited.Length - 1, "Invalid first-entry progress.");
@@ -82,4 +83,25 @@ internal static class JigsawSaveValidation
         if (save.Phase is JigsawPhase.Editing or JigsawPhase.Inspecting or JigsawPhase.Generating or JigsawPhase.Ancient)
             Require(save.Steps == 0 && save.CurrentNode == null && save.PendingEntry == null, "Pre-exploration phase contains exploration state.");
     }
-}
+    private static bool ValidateVaultZones(JigsawSave save, HashSet<int> placedIds)
+    {
+        if (save.VaultZones == null || save.VaultZones.Count == 0) return true;
+        var nodes = save.Pool.SelectMany(p => p.Nodes).Where(n => placedIds.Contains(n.Id)).ToDictionary(n => n.Id);
+        if (save.VaultZones.Keys.Any(id => !nodes.ContainsKey(id) || nodes[id].Room is JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss)) return false;
+        var links = save.Pool.Where(p => save.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.InternalEdges).Concat(save.ExternalEdges).ToArray();
+        foreach (var group in save.VaultZones.GroupBy(pair => pair.Value))
+        {
+            if (group.Count() is < 3 or > 5) return false;
+            var seen = new HashSet<int> { group.First().Key };
+            var queue = new Queue<int>(seen);
+            while (queue.TryDequeue(out int id))
+                foreach (var edge in links.Where(e => e.Touches(id)))
+                {
+                    int next = edge.First == id ? edge.Second : edge.First;
+                    if (save.VaultZones.TryGetValue(next, out var type) && type == group.Key) seen.Add(next);
+                }
+            if (seen.Count != group.Count()) return false;
+        }
+        return true;
+    }}
+

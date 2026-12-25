@@ -12,23 +12,20 @@ internal static class JigsawVaultZoneVisuals
         new Color("7556a8", .20f), new Color("c44c45", .20f)
     ];
 
-    internal static void Draw(JigsawCanvas target, JigsawRun map, Func<GridPoint, Vector2> point, float cell)
+internal static void Draw(JigsawCanvas target, JigsawRun map, Func<GridPoint, Vector2> point, float cell)
     {
-        if (map.VaultZones.Count == 0) return;
         foreach (var group in map.VaultZones.GroupBy(e => e.Value))
         {
-            var nodes = group.Select(e => map.Nodes.First(n => n.Id == e.Key)).ToArray();
-            float pad = cell * .65f;
-            float minX = nodes.Min(n => point(n.Center).X) - pad, maxX = nodes.Max(n => point(n.Center).X) + pad;
-            float minY = nodes.Min(n => point(n.Center).Y) - pad, maxY = nodes.Max(n => point(n.Center).Y) + pad;
-            var polygon = new Vector2[]
+            var color = Colors[(int)group.Key % Colors.Length];
+            var positions = group.Select(e => point(map.Nodes.First(n => n.Id == e.Key).Center)).ToArray();
+            foreach (var at in positions)
+                target.DrawRect(new Rect2(at - Vector2.One * cell * .42f, Vector2.One * cell * .84f), color, true);
+            foreach (var edge in map.Edges.Where(e => group.Any(n => n.Key == e.First) && group.Any(n => n.Key == e.Second)))
             {
-                new(minX, minY), new(maxX, minY), new(maxX, maxY), new(minX, maxY)
-            };
-            target.DrawPolygon(polygon, [Colors[(int)group.Key % Colors.Length]]);
-            target.DrawPolyline(polygon, Colors[(int)group.Key % Colors.Length], 2f, true);
+                var a = point(map.Nodes.First(n => n.Id == edge.First).Center);
+                var b = point(map.Nodes.First(n => n.Id == edge.Second).Center);
+                target.DrawLine(a, b, color, cell * .16f, true);
+            }
         }
-    }
-}
-
+    }}
 

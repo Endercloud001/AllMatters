@@ -5,7 +5,9 @@ internal static class JigsawVaultZoneTests
     internal static readonly (string Name, Func<Task> Test)[] Cases =
     [
         ("Jigsaw Treasure Vault zones use connected roads and 31/32 thresholds", Thresholds),
-        ("Jigsaw Treasure Vault zones reject board adjacency without roads", NoRoads)
+        ("Jigsaw Treasure Vault zones reject board adjacency without roads", NoRoads),
+        ("Jigsaw Treasure Vault zones downgrade by one zone at a time", Downgrade),
+        ("Jigsaw Treasure Vault zones prefer bypass branches and remain deterministic", BranchesAndDeterminism)
     ];
 
     private static (JigsawNode[] Nodes, JigsawEdge[] Edges) Map(int count, bool roads)
@@ -33,8 +35,36 @@ internal static class JigsawVaultZoneTests
         return Task.CompletedTask;
     }
 
-    private static void Check(bool value, string message)
+
+    private static Task Downgrade()
+    {
+        var nodes = Map(32, false).Nodes;
+        var edges = Enumerable.Range(1, 6).Select(id => new JigsawEdge(id - 1, id)).ToArray();
+        var two = JigsawVaultZones.Generate(nodes, edges, 3);
+        Check(two.Values.Distinct().Count() == 2, "A 32-node map with room for two zones downgrades to two.");
+        var oneEdges = Enumerable.Range(1, 3).Select(id => new JigsawEdge(id - 1, id)).ToArray();
+        var one = JigsawVaultZones.Generate(nodes, oneEdges, 3);
+        Check(one.Values.Distinct().Count() == 1, "A map with room for one zone downgrades to one.");
+        Check(JigsawVaultZones.Generate(Map(2, true).Nodes, Map(2, true).Edges, 3).Count == 0, "A tiny map permits zero zones.");
+        return Task.CompletedTask;
+    }
+
+    private static Task BranchesAndDeterminism()
+    {
+        var nodes = Enumerable.Range(0, 12).Select(id => new JigsawNode(id, 1, id == 0 ? JigsawRoom.Ancient : JigsawRoom.Combat, new(id, 0))).Append(new JigsawNode(99, 1, JigsawRoom.Boss, new(99, 0))).ToArray();
+        var edges = new List<JigsawEdge>();
+        edges.AddRange(new[] { new JigsawEdge(0, 1), new JigsawEdge(1, 2), new JigsawEdge(2, 3), new JigsawEdge(3, 4), new JigsawEdge(4, 5), new JigsawEdge(5, 99) });
+        edges.AddRange(new[] { new JigsawEdge(2, 10), new JigsawEdge(10, 11) });
+        var first = JigsawVaultZones.Generate(nodes, edges, 55);
+        var second = JigsawVaultZones.Generate(nodes, edges, 55);
+        Check(first.SequenceEqual(second), "The same seed produces the same assignment.");
+        Check(first.Keys.Any(id => id is 10 or 11), "A bypass branch is selected before the main route.");
+        var types = Enumerable.Range(0, 20).SelectMany(seed => JigsawVaultZones.Generate(Map(32, true).Nodes, Map(32, true).Edges, (ulong)seed).Values).Distinct().Count();
+        Check(types == 5, "Seed variation eventually selects all five exhibit types.");
+        return Task.CompletedTask;
+    }    private static void Check(bool value, string message)
     {
         if (!value) throw new Exception(message);
     }
 }
+
