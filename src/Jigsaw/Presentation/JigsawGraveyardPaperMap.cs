@@ -358,7 +358,7 @@ internal sealed class JigsawGraveyardPaperMap
         float OuterStep = 2.45f,
         float OuterMinSpacing = 0f,
         float OuterHeightScale = 0.58f,
-        float OuterMinHeight = 0.55f,
+        float OuterMinHeight = 0.35f,
         float OuterMaxHeight = 2.5f,
         float BossPlazaScale = 1.15f,
         float AncientPlazaScale = 0.85f);
@@ -967,7 +967,10 @@ internal sealed class JigsawGraveyardPaperMap
             height = theme.InnerLargePropThreshold + excess * Math.Clamp(theme.InnerLargePropCompression, 0f, 1f);
         }
         return Math.Clamp(height,
-            outer ? theme.OuterMinHeight : 0.35f,
+            // Keep tiny props continuous at the map boundary. A theme may still
+            // request a larger outer floor for scenery, but small props use the
+            // same minimum as their inner counterparts.
+            outer ? MathF.Max(theme.OuterMinHeight, 0.35f) : 0.35f,
             outer ? theme.OuterMaxHeight : theme.InnerMaxHeight);
     }
 
