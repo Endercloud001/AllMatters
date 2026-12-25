@@ -6,6 +6,7 @@ using AllMatters.Jigsaw;
 using AllMatters.Jigsaw.Presentation;
 using Godot;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
@@ -100,7 +101,7 @@ internal static class JigsawShameTvTests
         return Task.CompletedTask;
     }
 
-    private static Task Workshop(string path)
+    private static async Task Workshop(string path)
     {
         var assembly = AssemblyLoadContext.GetLoadContext(typeof(ActModel).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
         Type Core(string name) => assembly.GetType("TheShame.Core.Shame" + name, true)!;
@@ -130,12 +131,13 @@ internal static class JigsawShameTvTests
             var p2 = Player.CreateForNewRun(ModelDb.Character<Silent>(), UnlockState.all, 2);
             var modifier = ModelDb.GetById<ModifierModel>(ModelDb.GetId(stateType)).ToMutable();
             var native = RunState.CreateForTest([p1, p2], [ModelDb.Act<Overgrowth>()], [modifier], seed: "SHAME_TV_128");
-            var hostProxy = DispatchProxy.Create<INetGameService, FakeNetService>();
-            var hostNet = (FakeNetService)(object)hostProxy;
+            var (host, client) = await JigsawHuntingGraveyardTests.ConnectOwners();
+            var voteProxy = DispatchProxy.Create<INetGameService, FakeNetService>();
+            var hostNet = (FakeNetService)(object)voteProxy;
             hostNet.GameType = NetGameType.Host;
             hostNet.LocalId = 1;
 
-            RunManager.Instance.SetUpTest(native, hostProxy);
+            RunManager.Instance.SetUpTest(native, host);
             var acts = (IList<ActModel>)native.Acts;
             var vanilla = acts[0];
             JigsawScreen? screen = null;
@@ -201,7 +203,7 @@ internal static class JigsawShameTvTests
                     "Editing suppresses TV FullTime, Enabled and SuppressPaperMap.");
                 Check(!CanSwitch(native) && !Apply(native, 1) && TvChannelOf(modifier) == 0,
                     "Editing blocks channel switching.");
-                BindVote(hostProxy);
+                BindVote(voteProxy);
                 Check(!Propose(native, 1) && TvChannelOf(modifier) == 0,
                     "Editing blocks TV vote proposals.");
 
@@ -364,6 +366,8 @@ internal static class JigsawShameTvTests
                 }
                 acts[0] = vanilla;
                 RunManager.Instance.CleanUp(false);
+                if (client.IsConnected) client.Disconnect(NetError.Quit);
+                if (host.IsConnected) host.Disconnect(NetError.Quit);
             }
         }
         finally
@@ -373,7 +377,6 @@ internal static class JigsawShameTvTests
             foreach (var type in injected)
                 ModelDb.Remove(type);
         }
-        return Task.CompletedTask;
     }
 
     private static void Check(bool condition, string message)
