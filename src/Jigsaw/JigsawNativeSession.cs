@@ -247,6 +247,8 @@ public sealed class JigsawNativeSession
         Map = map;
         map.Settlement = JigsawSettlement.For(Native);
         map.Settlement?.Install(Native.Act.GetType());
+        if (map.IsShameAct)
+            JigsawShameRegionNative.Install(Native.Act.GetType());
         EnsureVaultPreviews();
         var party = JigsawGraveyardGates.Bind(Native) ?? (IJigsawSoulParty?)JigsawVaultGates.Bind(Native);
         if (party != null && map.SoulGates.Any(g => g.Kind != party.GateKind) ||

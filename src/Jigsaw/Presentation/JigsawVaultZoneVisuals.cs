@@ -93,16 +93,22 @@ internal static class JigsawVaultZoneVisuals
         {
             var color = Tint(group.Key);
             var cells = Cells(group.ToDictionary(e => e.Key, e => nodes[e.Key]), map.Edges);
-            float half = cell * .5f;
-            foreach (var center in cells)
-                target.DrawRect(new Rect2(point(center) - Vector2.One * half, Vector2.One * cell), new Color(color, .22f));
-            foreach (var (center, normal) in Outline(cells))
-            {
-                var outward = new Vector2(normal.X, -normal.Y);
-                var middle = point(center) + outward * half;
-                var along = outward.Orthogonal() * half;
-                target.DrawLine(middle - along, middle + along, color, Math.Max(1.5f, cell * .04f), true);
-            }
+            DrawCells(target, point, cell, color, cells, Outline(cells));
+        }
+    }
+
+    internal static void DrawCells(JigsawCanvas target, Func<GridPoint, Vector2> point, float cell, Color color,
+        HashSet<GridPoint> cells, IEnumerable<(GridPoint Center, GridPoint Normal)> outline)
+    {
+        float half = cell * .5f;
+        foreach (var center in cells)
+            target.DrawRect(new Rect2(point(center) - Vector2.One * half, Vector2.One * cell), new Color(color, .22f));
+        foreach (var (center, normal) in outline)
+        {
+            var outward = new Vector2(normal.X, -normal.Y);
+            var middle = point(center) + outward * half;
+            var along = outward.Orthogonal() * half;
+            target.DrawLine(middle - along, middle + along, color, Math.Max(1.5f, cell * .04f), true);
         }
     }
 }

@@ -116,7 +116,7 @@ public static class JigsawAutomatic
                     return added;
             }
             candidate.ChooseEnd(1, EndChoice.Manual);
-            var inspect = candidate.Inspect(out settlementNode);
+            var inspect = candidate.Inspect(out settlementNode, assignShameRegions: false);
             if (!inspect.Success)
                 return inspect;
             if (candidate.Placements.Count != layout.Placements.Length)

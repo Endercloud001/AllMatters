@@ -87,6 +87,7 @@ internal static class HelloWorldTests
                 .Concat(NativeMuseumOfTortureTests.Cases)
 #endif
                 .Concat(JigsawShameMachineRoomTests.Cases())
+                .Concat(JigsawShameRegionsTests.Cases())
                 .Concat(JigsawHuntingRestRelicTests.Cases)
                 .Concat(JigsawMapDrawingSaveTests.Cases)
                 .Concat(JigsawDrawingToolsTests.Cases)

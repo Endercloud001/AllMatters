@@ -18,7 +18,10 @@ public partial class JigsawScreen
         vaultTipKey = null;
     }
 
-    private void ShowVaultTip(Control owner, string key, Func<HoverTip> create)
+    private void ShowVaultTip(Control owner, string key, Func<HoverTip> create) =>
+        ShowMapTips(owner, key, () => [create()]);
+
+    private void ShowMapTips(Control owner, string key, Func<IEnumerable<IHoverTip>> create)
     {
         if (vaultTipOwner == owner && vaultTipKey == key)
             return;
@@ -42,16 +45,39 @@ public partial class JigsawScreen
 
         bool ShowAt(Vector2 center, string key, Func<HoverTip> create)
         {
-            if (vaultMapAnchor == null)
-            {
-                vaultMapAnchor = new Control { Name = "VaultMapTip", MouseFilter = MouseFilterEnum.Ignore };
-                canvas.AddChild(vaultMapAnchor);
-            }
-            vaultMapAnchor.Size = Vector2.One * Cell;
-            vaultMapAnchor.Position = center - vaultMapAnchor.Size / 2;
-            ShowVaultTip(vaultMapAnchor, key, create);
+            ShowVaultTip(MapAnchor(center), key, create);
             return true;
         }
+    }
+
+    private Control MapAnchor(Vector2 center)
+    {
+        if (vaultMapAnchor == null)
+        {
+            vaultMapAnchor = new Control { Name = "RegionMapTip", MouseFilter = MouseFilterEnum.Ignore };
+            canvas.AddChild(vaultMapAnchor);
+        }
+        vaultMapAnchor.Size = Vector2.One * Cell;
+        vaultMapAnchor.Position = center - vaultMapAnchor.Size / 2;
+        return vaultMapAnchor;
+    }
+
+    private bool TryShowShameTip(Vector2 mouse, bool enabled)
+    {
+        var node = enabled ? Hit(mouse) : null;
+        if (JigsawShameRegionVisuals.Hit(map, CanvasToGrid(mouse), enabled, node) is not { } kind)
+            return false;
+        string name = JigsawShameMachines.Name(kind);
+        ShowMapTips(MapAnchor(node == null ? mouse : GridToCanvas(node.Center)), $"Shame_{kind}_{node?.Id}", () =>
+        {
+            var localized = new LocString("modifiers", JigsawShameMachines.TitleKey(kind));
+            var tips = (localized.Exists() ? JigsawShameRegionNative.Tips(map, kind) : null) ??
+                [new HoverTip(FallbackTitle($"{name}工业区"), $"摧毁{name}机房的设施可使本区停机，解除区域效果并削弱首领。")];
+            if (node != null)
+                tips.Insert(0, new HoverTip(FallbackTitle($"{name}机房"), JigsawShameMachineVisuals.Tooltip(kind)));
+            return tips;
+        });
+        return true;
     }
 
     private static LocString FallbackTitle(string title)

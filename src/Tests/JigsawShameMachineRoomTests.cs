@@ -107,7 +107,7 @@ internal static class JigsawShameMachineRoomTests
 
         // A valid marked pool cannot rescue a finalized save with only the connected Boss piece placed.
         var bossPieceOnly = save with { Placements = [save.Placements.Single(p => p.PieceId == 0)], ExternalEdges = [new(0, 1)] };
-        Check(JigsawRun.Restore(bossPieceOnly with { Phase = JigsawPhase.Editing }).Phase == JigsawPhase.Editing,
+        Check(JigsawRun.Restore(bossPieceOnly with { Phase = JigsawPhase.Editing, ShameRegions = null }).Phase == JigsawPhase.Editing,
             "Incomplete editing checkpoints may keep machines in the pool.");
         RejectSave(bossPieceOnly, "缺少机房：熔炉、牵引、档案。");
         return Task.CompletedTask;
