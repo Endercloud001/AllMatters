@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
 using System.Text.Json;
+using AllMatters.Monsters;
 using AllMatters.Jigsaw;
 using Godot;
 using HarmonyLib;
@@ -134,6 +135,13 @@ internal static class JigsawHuntingGraveyardTests
             "A reinforcement 320 pixels from Grave Mist clears both split children.");
         Check(JigsawHuntingCombat.GraveMistGap(new Vector2(400, 0), new Vector2(100, 0)) < 320f,
             "A closer reinforcement remains detectable for corrective placement.");
+        var encounter = ModelDb.AllEncounters.First().ToMutable();
+        var recorded = ModelDb.Monster<FungusBeast>().ToMutable();
+        var native = ModelDb.Monster<FungusBeast>().ToMutable();
+        JigsawHuntingCombat.RecordGraveyardAddition(encounter, recorded);
+        Check(JigsawHuntingCombat.IsRecordedGraveyardAddition(encounter, recorded) &&
+            !JigsawHuntingCombat.IsRecordedGraveyardAddition(encounter, native),
+            "Only the exact recorded Grave Mist reinforcement instance is eligible for movement.");
         return Task.CompletedTask;
     }
 

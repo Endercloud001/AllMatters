@@ -18,8 +18,16 @@ internal static class JigsawHuntingCombat
 {
     internal const string AdditionSlot = "all_matters_hunting_addition";
     private static readonly ConditionalWeakTable<EncounterModel, object> layouts = new();
+    private static readonly ConditionalWeakTable<EncounterModel, MonsterModel> graveyardAdditions = new();
     internal static void RegisterLayout(EncounterModel encounter) => layouts.GetValue(encounter, _ => new object());
     internal static bool HasLayout(EncounterModel encounter) => layouts.TryGetValue(encounter, out _);
+    internal static void RecordGraveyardAddition(EncounterModel encounter, MonsterModel addition)
+    {
+        graveyardAdditions.Remove(encounter);
+        graveyardAdditions.Add(encounter, addition);
+    }
+    internal static bool IsRecordedGraveyardAddition(EncounterModel encounter, MonsterModel monster) =>
+        graveyardAdditions.TryGetValue(encounter, out var addition) && ReferenceEquals(addition, monster);
     internal static bool IsVantomBossRoot(IRunState native, EncounterModel encounter)
     {
         if (encounter is not VantomBoss || native is not RunState run ||
@@ -73,6 +81,7 @@ internal static class JigsawHuntingOpeningEnemies
             JigsawHuntingGraveyard.CreateAddition(__instance, runState) is { } graveyardAddition)
         {
             JigsawHuntingCombat.RegisterLayout(__instance);
+            JigsawHuntingCombat.RecordGraveyardAddition(__instance, graveyardAddition);
             ____monstersWithSlots = [.. ____monstersWithSlots, (graveyardAddition,
                 __instance.HasScene ? JigsawHuntingCombat.AdditionSlot : null)];
         }
@@ -166,7 +175,8 @@ internal static class JigsawHuntingGraveyardLayout
             return;
         var mist = enemies.FirstOrDefault(node => node.Entity.Monster is { } monster && JigsawHuntingCombat.IsGraveMist(monster));
         var addition = enemies.FirstOrDefault(node => node.Entity.SlotName == null &&
-            !ReferenceEquals(node, mist) && Candidate(node.Entity.Monster));
+            !ReferenceEquals(node, mist) && node.Entity.Monster is { } monster &&
+            JigsawHuntingCombat.IsRecordedGraveyardAddition(encounter, monster));
         if (mist == null || addition == null)
             return;
         float distance = JigsawHuntingCombat.GraveMistGap(mist.GlobalPosition, addition.GlobalPosition);
@@ -177,6 +187,4 @@ internal static class JigsawHuntingGraveyardLayout
         updateNavigation.Invoke(__instance, null);
     }
 
-    private static bool Candidate(MonsterModel? monster) => monster != null &&
-        !JigsawHuntingCombat.IsGraveMist(monster) && monster.GetType().FullName?.StartsWith("Graveyard.Core.Monsters.", StringComparison.Ordinal) == true;
 }
