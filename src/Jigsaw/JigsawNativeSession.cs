@@ -256,6 +256,22 @@ public sealed class JigsawNativeSession
         JigsawGraveyardTime.Install(Native);
     }
 
+    private void EnsureVaultPreviews()
+    {
+        if (Map?.Settlement != JigsawSettlement.Vault)
+            return;
+        bool staff = Native.Players.Any(JigsawVaultStaff.HasStaffTicket);
+        int revealUntil = 0;
+        foreach (var relic in Native.Players.SelectMany(player => player.Relics))
+        {
+            if (relic.GetType().FullName != "TreasureVault.Core.VaultAdmissionTicket")
+                continue;
+            if (relic.GetType().GetProperty("VaultRevealUntilFloor")?.GetValue(relic) is int value)
+                revealUntil = Math.Max(revealUntil, value);
+        }
+        Map.EnsureVaultPreviews(staff, revealUntil);
+    }
+
     private bool EnsureActMap()
     {
         if (act == Native.CurrentActIndex && Map != null)
@@ -272,6 +288,7 @@ public sealed class JigsawNativeSession
     {
         AttachLobby();
         EnsureActMap();
+        EnsureVaultPreviews();
         if (actMasksPending)
         {
             await JigsawHuntingNative.SynchronizeMasks(this);
@@ -1314,6 +1331,7 @@ public sealed class JigsawNativeSession
             if (!CanEnter())
                 throw new OperationCanceledException("进入目标或会话已改变。");
             entryCheckpoint ??= JigsawSaveSource.Copy(RunManager.Instance.ToSave(null));
+            EnsureVaultPreviews();
             var projection = JigsawEntryProjection.Append(Native.Map, NextProjectionRow, Map.ResolvedRoom(node));
             JigsawCheckpoint.Capture(Native, Map);
 
@@ -1641,7 +1659,10 @@ public sealed class JigsawNativeSession
         foreach (var inventory in JigsawNativeShopPersistence.Inventories(room))
         {
             nativeShops[(nodeId, inventory.Player.NetId)] = inventory;
-            Map.RecordShopInventory(nodeId, inventory.Player.NetId, JigsawNativeShopPersistence.Capture(inventory));
+            var captured = JigsawNativeShopPersistence.Capture(inventory);
+            if (JigsawVaultStaff.HasStaffTicket(inventory.Player) && captured.NativeStock is { } stock)
+                captured = captured with { NativeStock = JigsawVaultStaff.RestrictStaffStock(stock) };
+            Map.RecordShopInventory(nodeId, inventory.Player.NetId, captured);
         }
         Map.CommitShopTransaction();
     }

@@ -35,6 +35,11 @@ internal static class JigsawVaultZoneNative
             var refresh = visuals?.GetMethod("Refresh", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static, [typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen)]);
             if (refresh != null)
                 harmony.Patch(refresh, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipVisuals)));
+            var normalPoint = typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NNormalMapPoint);
+            var mapScreen = typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen);
+            foreach (var method in new[] { normalPoint.GetMethod("OnFocus", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), normalPoint.GetMethod("RefreshState", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), mapScreen.GetMethod("SetMap", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) })
+                if (method != null)
+                    harmony.Patch(method, prefix: new HarmonyMethod(typeof(JigsawVaultZoneNative), nameof(SkipRevealedMapPatch)));
             installedAct = act;
         }
         catch
@@ -104,6 +109,19 @@ internal static class JigsawVaultZoneNative
         if (__0 is not MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen || GetRunState(screen) is not { } run)
             return true;
         return JigsawNativeSession.TryGet(run)?.Map?.Settlement != JigsawSettlement.Vault;
+    }
+
+    private static bool SkipRevealedMapPatch(object? __0 = null, object? __instance = null)
+    {
+        var candidate = __0 ?? __instance;
+        RunState? run = candidate switch
+        {
+            RunState state => state,
+            MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen => GetRunState(screen),
+            MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapPoint point => AccessTools.Field(typeof(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapPoint), "_runState")?.GetValue(point) as RunState,
+            _ => null
+        };
+        return run == null || !Owns(run);
     }
 
     private static RunState? GetRunState(MegaCrit.Sts2.Core.Nodes.Screens.Map.NMapScreen screen)

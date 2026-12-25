@@ -37,6 +37,16 @@ public static class JigsawVaultStaff
         return result;
     }
 
+    public static Dictionary<int, JigsawRoom> BuildPreviews(
+        IEnumerable<JigsawNode> nodes, bool staff, int revealUntil, ulong seed)
+    {
+        var all = BuildPreviews(nodes, staff, seed);
+        if (staff || revealUntil <= 0)
+            return all;
+        return all.Where(pair => nodes.First(n => n.Id == pair.Key).Center.Y <= revealUntil)
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
+    }
+
     public static JigsawRoom PreviewRoom(JigsawRoom declared, IReadOnlyDictionary<int, JigsawRoom>? previews, int nodeId) =>
         declared == JigsawRoom.Unknown && previews?.TryGetValue(nodeId, out var room) == true ? room : declared;
 
