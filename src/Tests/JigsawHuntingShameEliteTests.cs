@@ -122,6 +122,7 @@ internal static class JigsawHuntingShameEliteTests
             "The funeral frame body itself receives neither Barricade, Buffer, nor full-HP Block.");
         CheckNoStall(fixture.Players, stallType);
 
+        await Hook.BeforeCombatStart(fixture.Run, fixture.Combat);
         foreach (var member in members)
             await member.AfterAddedToRoom();
         foreach (var hand in hands)
@@ -129,7 +130,7 @@ internal static class JigsawHuntingShameEliteTests
             NativeEventTests.Check(hand.Creature.GetPowerInstances<BarricadePower>().Count() == 1 &&
                 hand.Creature.GetPowerAmount<BarricadePower>() == 1 &&
                 hand.Creature.Block == hand.Creature.MaxHp,
-                "Re-running AfterAddedToRoom on lifting hands is idempotent.");
+                "Re-running BeforeCombatStart and AfterAddedToRoom on lifting hands is idempotent.");
         }
     }
 
@@ -164,13 +165,14 @@ internal static class JigsawHuntingShameEliteTests
         }
         CheckNoStall(fixture.Players, stallType);
 
+        await Hook.BeforeCombatStart(fixture.Run, fixture.Combat);
         foreach (var member in members)
             await member.AfterAddedToRoom();
         foreach (var member in new[] { knight, attendant })
         {
             NativeEventTests.Check(member.Creature.GetPowerAmount<BufferPower>() == 1 &&
                 !member.Creature.HasPower<BarricadePower>(),
-                $"Re-running AfterAddedToRoom on {member.GetType().Name} keeps BufferPower at 1.");
+                $"Re-running BeforeCombatStart and AfterAddedToRoom on {member.GetType().Name} keeps BufferPower at 1.");
         }
     }
 
@@ -234,11 +236,12 @@ internal static class JigsawHuntingShameEliteTests
             fixture.Encounter.MonstersWithSlots.Count(pair => pair.Item1.GetType().FullName == BlankCast) == 1,
             "Restoring the two-player checkpoint preserves a single Blank Cast without duplicating it.");
 
+        await Hook.BeforeCombatStart(fixture.Run, fixture.Combat);
         foreach (var (monster, _) in fixture.Encounter.MonstersWithSlots)
             await monster.AfterAddedToRoom();
         NativeEventTests.Check(fixture.Encounter.MonstersWithSlots.All(pair =>
             !pair.Item1.Creature.HasPower<BarricadePower>() && !pair.Item1.Creature.HasPower<BufferPower>()),
-            "Re-running AfterAddedToRoom on unsigned overseer enemies stays unbuffed.");
+            "Re-running BeforeCombatStart and AfterAddedToRoom on unsigned overseer enemies stays unbuffed.");
     }
 
     private static async Task RealBoundaries()

@@ -1,8 +1,10 @@
 using System.Runtime.CompilerServices;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Rooms;
@@ -34,8 +36,12 @@ internal static class JigsawHuntingShameElites
         return true;
     }
 
-    internal static bool IsHuntedElite(MonsterModel monster) =>
-        monster.CombatState is { RunState: { } state, Encounter: { } encounter } && IsHuntedElite(state, encounter);
+    internal static bool IsCurrent(IRunState state, ICombatState? combatState) =>
+        combatState?.Encounter is { } encounter &&
+        IsHuntedElite(state, encounter) &&
+        state is RunState run &&
+        run.CurrentRoom is CombatRoom room &&
+        ReferenceEquals(room.CombatState, combatState);
 
     internal static bool IsEliteEncounter(EncounterModel encounter) =>
         encounter.GetType().FullName is Funeral or Dimensions or OverseerEncounter;
@@ -54,33 +60,35 @@ internal static class JigsawHuntingShameElites
         return ModelDb.GetById<MonsterModel>(ModelDb.GetId(type)).ToMutable();
     }
 
-    internal static async Task ApplyOpening(MonsterModel monster, Task original)
+    internal static async Task ApplyOpening(ICombatState combatState, Task original)
     {
         await original;
-        if (!IsHuntedElite(monster) || Applied.TryGetValue(monster.Creature, out _))
+        if (!IsCurrent(combatState.RunState, combatState) || combatState.Encounter is not { } encounter)
             return;
-        string encounterType = monster.CombatState?.Encounter?.GetType().FullName ?? string.Empty;
-        string type = monster.GetType().FullName ?? string.Empty;
+        string encounterType = encounter.GetType().FullName ?? string.Empty;
         var context = new ThrowingPlayerChoiceContext();
-        if (encounterType == Funeral && type == LiftingHand)
+        foreach (var creature in combatState.Enemies.ToArray())
         {
-            Applied.Add(monster.Creature, new object());
-            if (!monster.Creature.HasPower<BarricadePower>())
-                await PowerCmd.Apply<BarricadePower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
-            if (monster.Creature.Block < monster.Creature.MaxHp)
-                await CreatureCmd.GainBlock(monster.Creature, monster.Creature.MaxHp - monster.Creature.Block,
-                    ValueProp.Unpowered, null, fast: true);
-        }
-        else if (encounterType == Dimensions && type is MeasuringKnight or Counterweight)
-        {
-            Applied.Add(monster.Creature, new object());
-            if (!monster.Creature.HasPower<BufferPower>())
-                await PowerCmd.Apply<BufferPower>(context, monster.Creature, 1, monster.Creature, null, silent: true);
+            if (creature.Monster is not { } monster || Applied.TryGetValue(creature, out _))
+                continue;
+            string type = monster.GetType().FullName ?? string.Empty;
+            if (encounterType == Funeral && type == LiftingHand)
+            {
+                Applied.Add(creature, new object());
+                if (!creature.HasPower<BarricadePower>())
+                    await PowerCmd.Apply<BarricadePower>(context, creature, 1, creature, null, silent: true);
+                if (creature.Block < creature.MaxHp)
+                    await CreatureCmd.GainBlock(creature, creature.MaxHp - creature.Block,
+                        ValueProp.Unpowered, null, fast: true);
+            }
+            else if (encounterType == Dimensions && type is MeasuringKnight or Counterweight)
+            {
+                Applied.Add(creature, new object());
+                if (!creature.HasPower<BufferPower>())
+                    await PowerCmd.Apply<BufferPower>(context, creature, 1, creature, null, silent: true);
+            }
         }
     }
-
-    internal static bool IsTarget(MonsterModel monster) =>
-        monster.GetType().FullName is LiftingHand or MeasuringKnight or Counterweight;
 }
 
 [HarmonyPatch(typeof(EncounterModel), nameof(EncounterModel.GenerateMonstersWithSlots))]
@@ -103,12 +111,12 @@ internal static class JigsawHuntingShameEliteReinforcement
     }
 }
 
-[HarmonyPatch(typeof(MonsterModel), nameof(MonsterModel.AfterAddedToRoom))]
+[HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCombatStart))]
 internal static class JigsawHuntingShameEliteOpening
 {
-    private static void Postfix(MonsterModel __instance, ref Task __result)
+    private static void Postfix(IRunState runState, ICombatState? combatState, ref Task __result)
     {
-        if (JigsawHuntingShameElites.IsTarget(__instance))
-            __result = JigsawHuntingShameElites.ApplyOpening(__instance, __result);
+        if (combatState != null && JigsawHuntingShameElites.IsCurrent(runState, combatState))
+            __result = JigsawHuntingShameElites.ApplyOpening(combatState, __result);
     }
 }
