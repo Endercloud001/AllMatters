@@ -32,11 +32,22 @@ internal static class JigsawSaveValidation
         Require(JigsawShameMachines.ValidPool(save.Pool, save.IsShameAct), "Invalid Shame machine rooms.");
         var bosses = new JigsawBossPlan(all);
         Require(bosses.First.Count == 1 && bosses.Second.Count <= 1 ||
-            bosses.First.Count == 2 && bosses.Second.Count == 0, "Invalid Boss count.");
+            bosses.First.Count == 2 && bosses.Second.Count == 0 ||
+            bosses.First.Count is 2 or 3 && bosses.First.Count + bosses.Second.Count == 4, "Invalid Boss count.");
         if (bosses.Parallel || bosses.Encounters.Count > 0)
         {
-            Require(bosses.Second.Count == 0 && bosses.First.SetEquals(bosses.Encounters.Keys) && bosses.Encounters.Values.All(id => !string.IsNullOrWhiteSpace(id)) &&
-                bosses.Encounters.Values.Distinct().Count() == bosses.First.Count, "Invalid Boss encounter bindings.");
+            var slots = bosses.First.Concat(bosses.Second).ToHashSet();
+            Require((bosses.Second.Count == 0 || bosses.Cross) && slots.SetEquals(bosses.Encounters.Keys) && bosses.Encounters.Values.All(id => !string.IsNullOrWhiteSpace(id)) &&
+                bosses.Encounters.Values.Distinct().Count() == slots.Count, "Invalid Boss encounter bindings.");
+            if (bosses.Cross)
+            {
+                Require(save.Hunting.BossChecked == bosses.First.Overlaps(save.Visited) &&
+                    save.Visited.Count(bosses.Second.Contains) <= 1 &&
+                    (!bosses.Second.Overlaps(save.Visited) || bosses.First.Overlaps(save.Completed)) &&
+                    slots.Where(save.Visited.Contains).All(id => save.Completed.Contains(id) != (save.CurrentNode == id)) &&
+                    (!bosses.First.Overlaps(save.Completed) || save.CurrentNode == null || bosses.Second.Contains(save.CurrentNode.Value)),
+                    "Invalid four-boss victory sequence.");
+            }
             Require(save.Visited.Count(bosses.First.Contains) <= 1 && save.SoulGates is not { Length: > 0 }, "Invalid parallel Boss progress.");
         }
         foreach (var piece in save.Pool)
@@ -67,11 +78,25 @@ internal static class JigsawSaveValidation
             {
                 var a = piece.Nodes.Single(n => n.Id == e.First).Offset;
                 var b = piece.Nodes.Single(n => n.Id == e.Second).Offset;
-                int gap = bosses.Parallel && bosses.First.Contains(e.First) != bosses.First.Contains(e.Second) ? 3 : spacing;
+                int gap = bossCount == 2 && bosses.Parallel && bosses.First.Contains(e.First) != bosses.First.Contains(e.Second) ? 3 : spacing;
                 return (a.X == b.X || a.Y == b.Y) && Math.Abs((long)a.X - b.X) + Math.Abs((long)a.Y - b.Y) == gap;
             }), "Internal paths must follow adjacent skeleton cells at the required room spacing.");
         }
-        if (bosses.Parallel)
+        if (bosses.Cross)
+        {
+            var piece = save.Pool.SingleOrDefault(p => p.Id == 0);
+            bool funnel = bosses.First.Count == 3;
+            GridPoint[] expected = funnel
+                ? [new(0, 0), new(4, 4), new(8, 0), new(4, 0)]
+                : [new(0, 0), new(4, 0), new(0, 4), new(4, 4)];
+            Require(piece != null && piece.Shape == (funnel ? JigsawShape.T : JigsawShape.O) &&
+                piece.Nodes.Select(n => n.Id).SequenceEqual([1, 2, 3, 4]) &&
+                piece.Nodes.Select(n => n.Offset).SequenceEqual(expected) &&
+                bosses.First.SetEquals(Enumerable.Range(1, funnel ? 3 : 2)) &&
+                bosses.Second.SetEquals(funnel ? [4] : [3, 4]) && piece.InternalEdges.Count == (funnel ? 3 : 4),
+                "Invalid four-boss piece.");
+        }
+        else if (bosses.Parallel)
         {
             var pair = save.Pool.FirstOrDefault(p => p.Id == 0);
             Require(pair != null && pair.Shape == JigsawShape.I && bosses.First.SetEquals([3, 4]) &&

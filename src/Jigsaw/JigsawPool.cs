@@ -2,12 +2,15 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawPool
 {
-    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null)
+    public static IReadOnlyList<JigsawPiece> Create(int seed, bool doubleBoss, bool directRest = false, bool isShameAct = false, IReadOnlyList<string>? firstEncounters = null, IReadOnlyList<string>? secondEncounters = null)
     {
-        if (firstEncounters != null && (doubleBoss || firstEncounters.Count is not (1 or 2)))
-            throw new ArgumentException("Expected one or two alternative first encounters.", nameof(firstEncounters));
-        bool pair = firstEncounters?.Count == 2;
-        bool twoSlots = doubleBoss || pair;
+        bool cross = secondEncounters != null;
+        bool funnel = cross && firstEncounters?.Count == 3;
+        if (cross ? !doubleBoss || firstEncounters?.Count is not (2 or 3) || firstEncounters.Count + secondEncounters!.Count != 4
+            : firstEncounters != null && (doubleBoss || firstEncounters.Count is not (1 or 2)))
+            throw new ArgumentException("Invalid first and second boss encounter counts.", nameof(firstEncounters));
+        bool pair = !cross && firstEncounters?.Count == 2;
+        int firstSlot = cross ? 0 : doubleBoss || pair ? 2 : 3;
         GridPoint[][] shapes =
         [
             [new(0,0), new(1,0), new(2,0), new(3,0)],
@@ -18,6 +21,16 @@ internal static class JigsawPool
             [new(0,0), new(0,1), new(1,1), new(2,1)],
             [new(0,0), new(1,0), new(2,0), new(2,1)]
         ];
+        var shapeIds = Enumerable.Range(0, 14).Select(p => p / 2).ToArray();
+        if (cross)
+        {
+            // Trade an ordinary O/T for the boss I, retaining two of each shape.
+            int donor = funnel ? 5 : 3;
+            (shapeIds[0], shapeIds[donor]) = (shapeIds[donor], shapeIds[0]);
+        }
+        GridPoint[] Cells(int p) => p == 0 && funnel
+            ? [new(0, 0), new(1, 1), new(2, 0), new(1, 0)] // Three leaves in Order, then the center.
+            : shapes[shapeIds[p]];
         var random = new Random(seed);
         var counts = new[] { 20, 16, 6, 4, 6, 4 };
         JigsawRoom[] kinds = [JigsawRoom.Combat, JigsawRoom.Unknown, JigsawRoom.Elite, JigsawRoom.Shop, JigsawRoom.Rest, JigsawRoom.Treasure];
@@ -25,14 +38,14 @@ internal static class JigsawPool
         var edges = new List<(int A, int B)>[14];
         for (int p = 0; p < 14; p++)
         {
-            var s = shapes[p / 2];
+            var s = Cells(p);
             edges[p] = [];
             for (int a = 0; a < 4; a++)
                 for (int b = a + 1; b < 4; b++)
                     if (Math.Abs(s[a].X - s[b].X) + Math.Abs(s[a].Y - s[b].Y) == 1)
                         edges[p].Add((a, b));
         }
-        bool swap = directRest && !twoSlots;
+        bool swap = directRest && firstSlot == 3;
         bool Fill(int index, int machineCandidates)
         {
             // Pieces 1–5 reserve node zero for Rest and supply the machines in the fixed witness.
@@ -49,10 +62,11 @@ internal static class JigsawPool
                     continue;
                 var room = kinds[k];
                 // Construct the pool with six distinct rest-bearing pieces. The
-                // accompanying six-piece spatial witness uses these identities.
-                if ((p < 6 && n == (p == 0 ? 1 : 0)) != (room == JigsawRoom.Rest))
+                // automatic witness uses these identities.
+                bool rest = cross ? p is >= 1 and <= 6 && n == 0 : p < 6 && n == (p == 0 ? 1 : 0);
+                if (rest != (room == JigsawRoom.Rest))
                     continue;
-                if (p == 0 && n >= (twoSlots ? 2 : 3) && room is JigsawRoom.Shop or JigsawRoom.Rest or JigsawRoom.Treasure)
+                if (p == 0 && n >= firstSlot && room is JigsawRoom.Shop or JigsawRoom.Rest or JigsawRoom.Treasure)
                     continue;
                 if (room == JigsawRoom.Rest && Enumerable.Range(p * 4, n).Any(i => rooms[i] == room))
                     continue;
@@ -79,23 +93,26 @@ internal static class JigsawPool
         var result = new List<JigsawPiece>();
         for (int p = 0; p < 14; p++)
         {
-            int spacing = p == 0 ? twoSlots ? 4 : 3 : 2;
-            var nodes = shapes[p / 2].Select((v, n) =>
+            int spacing = p == 0 ? firstSlot == 3 ? 3 : 4 : 2;
+            var cells = Cells(p);
+            var nodes = cells.Select((v, n) =>
             {
-                var offset = new GridPoint((v.X - shapes[p / 2][0].X) * spacing, (v.Y - shapes[p / 2][0].Y) * spacing);
+                var offset = new GridPoint((v.X - cells[0].X) * spacing, (v.Y - cells[0].Y) * spacing);
                 // Ordinary paths advance two cells, but a boss approach needs
                 // three. Shift both bosses together to keep external ports reachable.
                 if (pair && p == 0 && n >= 2)
                     offset = new(offset.X - 1, offset.Y);
                 var original = rooms[p * 4 + n];
-                int slot = n - (twoSlots ? 2 : 3);
-                var room = p != 0 || slot < 0 ? original : doubleBoss && slot == 1 ? JigsawRoom.SecondBoss : JigsawRoom.Boss;
+                int slot = n - firstSlot;
+                int firstCount = firstEncounters?.Count ?? 1;
+                var room = p != 0 || slot < 0 ? original : doubleBoss && slot >= firstCount ? JigsawRoom.SecondBoss : JigsawRoom.Boss;
                 return new JigsawPieceNode(p * 4 + n + 1, offset, room, original)
                 {
-                    EncounterEntry = room == JigsawRoom.Boss ? firstEncounters?[slot] : null
+                    EncounterEntry = room == JigsawRoom.Boss ? firstEncounters?[slot] :
+                        room == JigsawRoom.SecondBoss ? secondEncounters?[slot - firstCount] : null
                 };
             }).ToArray();
-            result.Add(new(p, (JigsawShape)(p / 2), Array.AsReadOnly(nodes), Array.AsReadOnly(edges[p].Select(e => new JigsawEdge(nodes[e.A].Id, nodes[e.B].Id, true)).ToArray())));
+            result.Add(new(p, (JigsawShape)shapeIds[p], Array.AsReadOnly(nodes), Array.AsReadOnly(edges[p].Select(e => new JigsawEdge(nodes[e.A].Id, nodes[e.B].Id, true)).ToArray())));
         }
         return isShameAct ? JigsawShameMachines.Mark(result) : result.AsReadOnly();
     }

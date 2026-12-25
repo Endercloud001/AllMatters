@@ -73,6 +73,17 @@ public static class JigsawAutomatic
     }
     public static JigsawLayout? Witness(JigsawRun original)
     {
+        if (original.Bosses.Cross)
+        {
+            // The T trades piece 5 for a longer I. Keep both ordinary arms
+            // independent of the boss piece, with a single approach from 20.
+            bool funnel = original.Bosses.First.Count == 3;
+            var cross = new JigsawLayout(
+                [new(0, new(5, 5), 0), new(1, new(-3, 0), 2), new(2, new(-13, 0), 0),
+                 new(3, new(-15, 0), 2), new(4, new(3, 0), 0), new(5, new(9, 0), 0), new(6, new(funnel ? 17 : 15, 0), 0)],
+                [new(0, 5), new(8, 10), new(9, 13), new(0, 17), new(19, 21), new(funnel ? 24 : 23, 25), new(20, 1)]);
+            return Validate(original, cross).Success ? cross : null;
+        }
         bool doubled = original.Bosses.Parallel || original.Bosses.Second.Count != 0;
         JigsawPlacement[] places = doubled
             ? [new(0, new(3, 0), 0), new(1, new(-3, 0), 2), new(2, new(-11, 0), 1), new(3, new(-15, 0), 2), new(4, new(7, 2), 1), new(5, new(3, -2), 3)]

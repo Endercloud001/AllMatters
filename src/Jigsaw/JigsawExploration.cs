@@ -33,6 +33,8 @@ public sealed partial class JigsawRun
     {
         if (Phase != JigsawPhase.Exploring || HasDeferredAncient || PendingEntry != null)
             return [];
+        if (Bosses.Cross && CurrentNode is int boss && Bosses.First.Contains(boss) && roomCompleted.Count == 0)
+            return [];
         return DestinationsAfter(CurrentNode is int current ? completed.Append(current).ToHashSet() : completed, target);
     }
 
@@ -42,6 +44,14 @@ public sealed partial class JigsawRun
         bool followUp = Bosses.First.Overlaps(completedNodes);
         if (followUp && Bosses.Second.Count == 0 || Bosses.Second.Overlaps(completedNodes))
             return [];
+        if (followUp && Bosses.Cross)
+        {
+            // A stage transition can cross the diagonal of the square. Its
+            // source records the winner without adding an edge to the layout.
+            int winner = Bosses.First.Single(completedNodes.Contains);
+            return Bosses.Second.Where(id => target == null || target == id)
+                .ToDictionary(id => id, id => new JigsawEdge(winner, id, true));
+        }
         var routes = new Dictionary<int, JigsawEdge>();
         foreach (var edge in Edges)
         {
