@@ -9,10 +9,13 @@ using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Characters;
 using MegaCrit.Sts2.Core.Models.Encounters;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Unlocks;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Multiplayer.Game;
 
 internal static class JigsawHuntingShameStallTests
 {
@@ -38,16 +41,17 @@ internal static class JigsawHuntingShameStallTests
             : AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly)!.LoadFromAssemblyPath(Path.GetFullPath(path));
     }
 
-    private static Task RealModelsAndEventCombat()
+    private static async Task RealModelsAndEventCombat()
     {
         var assembly = LoadShame();
         if (assembly == null)
-            return Task.CompletedTask;
+            return;
         var actType = assembly.GetType(JigsawHuntingShame.ActType, true)!;
         var stallType = assembly.GetType(JigsawHuntingShame.StallType, true)!;
         var eventType = assembly.GetType(JigsawHuntingShame.EventType, true)!;
         var encounterType = assembly.GetType(JigsawHuntingShame.EventEncounterType, true)!;
-        var added = new[] { actType, stallType, eventType, encounterType }.Where(type => !ModelDb.Contains(type)).ToArray();
+        var monsterType = assembly.GetType("TheShame.Monsters.ShameBedfootHound", true)!;
+        var added = new[] { actType, stallType, eventType, monsterType, encounterType }.Where(type => !ModelDb.Contains(type)).ToArray();
         foreach (var type in added)
             ModelDb.Inject(type);
         try
@@ -55,16 +59,41 @@ internal static class JigsawHuntingShameStallTests
             NativeEventTests.Check(ModelDb.Contains(stallType), "TheShame ShameStall is available when the Workshop DLL is loaded.");
             var parent = ModelDb.GetById<EventModel>(ModelDb.GetId(eventType)).ToMutable();
             var run = RunState.CreateForTest([Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1)], [ModelDb.Act<Hive>()], seed: "SHAME_STALL_EVENT");
+            ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(actType)).ToMutable();
             var encounter = ModelDb.GetById<EncounterModel>(ModelDb.GetId(encounterType)).ToMutable();
-            var combat = new CombatRoom(encounter, run) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = true };
-            NativeEventTests.Check(JigsawHuntingShame.IsEventCombat(parent, combat), "The Shame toolbox event combat is recognized only with its native encounter and resume flag.");
-            var nonResuming = new CombatRoom(encounter, run) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = false };
-            NativeEventTests.Check(!JigsawHuntingShame.IsEventCombat(parent, nonResuming), "A non-resuming Shame event combat is excluded.");
-            NativeEventTests.Check(JigsawHuntingShame.ResolveEventCombat(parent.Id, encounter.Id, true)?.Id == parent.Id,
-                "The Shame event combat checkpoint resolves its parent from serialized IDs.");
-            JigsawHuntingShame.RestoreEventPhase(parent, victory: false);
-            NativeEventTests.Check(!parent.IsFinished, "The Shame event combat checkpoint restores its WAIT page without finishing the parent event.");
-            return Task.CompletedTask;
+            using var battle = new HeadlessTestSetup.EncounterCombatScope(run, encounter);
+            var combat = new CombatRoom(battle.Combat) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = true };
+            run.PushRoom(new EventRoom(parent));
+            run.PushRoom(combat);
+            var (host, client) = await JigsawHuntingGraveyardTests.ConnectOwners();
+            try
+            {
+                RunManager.Instance.SetUpTest(run, host);
+                var player = run.Players[0];
+                var map = ShameRoot(true, [player.NetId], JigsawRoom.Unknown);
+                JigsawCheckpoint.Capture(run, map);
+                JigsawNativeSession.Restore(run);
+                NativeEventTests.Check(JigsawHuntingShame.IsEventCombat(parent, combat), "The Shame toolbox event combat is recognized only with its native encounter and resume flag.");
+                var nonResuming = new CombatRoom(encounter, run) { ParentEventId = parent.Id, ShouldResumeParentEventAfterCombat = false };
+                NativeEventTests.Check(!JigsawHuntingShame.IsEventCombat(parent, nonResuming), "A non-resuming Shame event combat is excluded.");
+                NativeEventTests.Check(JigsawHuntingShame.ResolveEventCombat(parent.Id, encounter.Id, true)?.Id == parent.Id,
+                    "The Shame event combat checkpoint resolves its parent from serialized IDs.");
+                JigsawHuntingShame.RestoreEventPhase(parent, victory: false);
+                NativeEventTests.Check(!parent.IsFinished, "The Shame event combat checkpoint restores its WAIT page without finishing the parent event.");
+                await Hook.BeforeCombatStart(run, battle.Combat);
+                await Hook.BeforeCombatStart(run, battle.Combat);
+                int stalls = PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
+                    PileType.Draw.GetPile(player).Cards.Count(card => card.GetType() == stallType) +
+                    PileType.Discard.GetPile(player).Cards.Count(card => card.GetType() == stallType);
+                NativeEventTests.Check(stalls == 3, "The hunted Shame toolbox event combat inserts exactly three transient stalls across repeated hooks.");
+                NativeEventTests.Check(PileType.Deck.GetPile(player).Cards.All(card => card.GetType() != stallType), "Event combat stalls never enter the permanent deck.");
+            }
+            finally
+            {
+                RunManager.Instance.CleanUp(false);
+                if (client.IsConnected) client.Disconnect(NetError.Quit);
+                if (host.IsConnected) host.Disconnect(NetError.Quit);
+            }
         }
         finally
         {
@@ -84,28 +113,39 @@ internal static class JigsawHuntingShameStallTests
         var run = RunState.CreateForTest(players, [ModelDb.Act<Hive>()], seed: "SHAME_STALL_OPENING");
         ((IList<ActModel>)run.Acts)[0] = ModelDb.GetById<ActModel>(ModelDb.GetId(actType)).ToMutable();
         using var battle = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.AllEncounters.First(e => e.RoomType == RoomType.Monster).ToMutable());
-        run.PushRoom(new CombatRoom(battle.Combat));
-        // Keep both native owners in the map checkpoint. Restore validates the
-        // original and active roster before replacing player instances.
-        var map = ShameRoot(true, players.Select(player => player.NetId), JigsawRoom.Combat);
-        JigsawCheckpoint.Capture(run, map);
-        JigsawNativeSession.Restore(run);
-        var deckCounts = players.ToDictionary(p => p, p => PileType.Deck.GetPile(p).Cards.Count);
-        foreach (var player in players)
-            while (PileType.Draw.GetPile(player).Cards.Count < 5)
-                await CardPileCmd.Add(battle.Combat.CreateCard(player.Deck.Cards[0].CanonicalInstance, player), PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
-        await Hook.BeforeCombatStart(run, battle.Combat);
-        await Hook.BeforeCombatStart(run, battle.Combat);
-        var counts = players.Select(player =>
-            PileType.Hand.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
-            PileType.Draw.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
-            PileType.Discard.GetPile(player).Cards.Count(c => c.GetType() == stallType)).ToArray();
-        NativeEventTests.Check(counts.SequenceEqual([3, 3]), "Hunted Shame ordinary combat gives each player exactly three stalls and repeated hooks do not duplicate them.");
-        NativeEventTests.Check(players.All(player => PileType.Deck.GetPile(player).Cards.Count == deckCounts[player] &&
-            PileType.Deck.GetPile(player).Cards.All(card => card.GetType() != stallType)), "Stalls remain transient and never enter permanent decks.");
-        foreach (var player in players) await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 5, player);
-        var handStalls = players.Select(player => PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType)).ToArray();
-        NativeEventTests.Check(handStalls.All(count => count > 0) && handStalls.All(count => count < 3), "The fixed ordinary opening sequence draws some, but not all, stalls on turn one.");
+        var (host, client) = await JigsawHuntingGraveyardTests.ConnectOwners();
+        try
+        {
+            RunManager.Instance.SetUpTest(run, host);
+            run.PushRoom(new CombatRoom(battle.Combat));
+            // Keep both native owners in the map checkpoint. Restore validates the
+            // original and active roster before replacing player instances.
+            var map = ShameRoot(true, players.Select(player => player.NetId), JigsawRoom.Combat);
+            JigsawCheckpoint.Capture(run, map);
+            JigsawNativeSession.Restore(run);
+            var deckCounts = players.ToDictionary(p => p, p => PileType.Deck.GetPile(p).Cards.Count);
+            foreach (var player in players)
+                while (PileType.Draw.GetPile(player).Cards.Count < 5)
+                    await CardPileCmd.Add(battle.Combat.CreateCard(player.Deck.Cards[0].CanonicalInstance, player), PileType.Draw, CardPilePosition.Random, null, skipVisuals: true);
+            await Hook.BeforeCombatStart(run, battle.Combat);
+            await Hook.BeforeCombatStart(run, battle.Combat);
+            var counts = players.Select(player =>
+                PileType.Hand.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
+                PileType.Draw.GetPile(player).Cards.Count(c => c.GetType() == stallType) +
+                PileType.Discard.GetPile(player).Cards.Count(c => c.GetType() == stallType)).ToArray();
+            NativeEventTests.Check(counts.SequenceEqual([3, 3]), "Hunted Shame ordinary combat gives each player exactly three stalls and repeated hooks do not duplicate them.");
+            NativeEventTests.Check(players.All(player => PileType.Deck.GetPile(player).Cards.Count == deckCounts[player] &&
+                PileType.Deck.GetPile(player).Cards.All(card => card.GetType() != stallType)), "Stalls remain transient and never enter permanent decks.");
+            foreach (var player in players) await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), 5, player);
+            var handStalls = players.Select(player => PileType.Hand.GetPile(player).Cards.Count(card => card.GetType() == stallType)).ToArray();
+            NativeEventTests.Check(handStalls.All(count => count > 0) && handStalls.All(count => count < 3), "The fixed ordinary opening sequence draws some, but not all, stalls on turn one.");
+        }
+        finally
+        {
+            RunManager.Instance.CleanUp(false);
+            if (client.IsConnected) client.Disconnect(NetError.Quit);
+            if (host.IsConnected) host.Disconnect(NetError.Quit);
+        }
     }
 
     private static async Task RealMissOpening()
