@@ -7,6 +7,8 @@ internal static class JigsawVaultStaffTests
         yield return ("Jigsaw Vault staff node previews are stable and preserve events", StablePreviews);
         yield return ("Jigsaw Vault staff blank channel has no previews", BlankChannel);
         yield return ("Jigsaw Vault staff stock clears cards and relics only", StaffStock);
+        yield return ("Jigsaw Vault staff closing announcement uses BFS distance", ClosingAnnouncementBfs);
+        yield return ("Jigsaw Vault staff resolved room wins over question mark", ResolvedRoomPreview);
     }
 
     private static Task StablePreviews()
@@ -39,6 +41,22 @@ internal static class JigsawVaultStaffTests
         Check(staff.CharacterCards[0].Original == null && staff.ColorlessCards[0].Modified == null && staff.Relics[0].Model == null,
             "Staff stock must clear card and relic offers.");
         Check(staff.Potions.Length == 1 && staff.Removal?.Cost == 30, "Staff stock must retain potion and removal offers.");
+        return Task.CompletedTask;
+    }
+
+    private static Task ClosingAnnouncementBfs()
+    {
+        var nodes = new[] { new JigsawNode(1, 1, JigsawRoom.Unknown, new(0, 0)), new JigsawNode(2, 1, JigsawRoom.Unknown, new(0, 0)), new JigsawNode(3, 1, JigsawRoom.Unknown, new(0, 0)) };
+        var edges = new[] { new JigsawEdge(0, 1), new JigsawEdge(1, 2), new JigsawEdge(2, 3) };
+        var previews = JigsawVaultStaff.BuildPreviews(nodes, edges, false, 2, 7);
+        Check(previews.ContainsKey(1) && previews.ContainsKey(2) && !previews.ContainsKey(3), "Closing announcement must reveal only nodes within BFS distance.");
+        return Task.CompletedTask;
+    }
+
+    private static Task ResolvedRoomPreview()
+    {
+        var previews = new Dictionary<int, JigsawRoom> { [4] = JigsawRoom.Shop };
+        Check(JigsawVaultStaff.PreviewRoom(JigsawRoom.Unknown, previews, 4) == JigsawRoom.Shop, "A resolved room must retain its concrete room icon.");
         return Task.CompletedTask;
     }
 

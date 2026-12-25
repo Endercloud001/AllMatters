@@ -128,7 +128,10 @@ internal static class JigsawVaultZoneNative
             return false;
         var room = map.VaultPreviewRoom(id);
         if (room == JigsawRoom.Unknown)
+        {
+            __result = MegaCrit.Sts2.Core.Rooms.RoomType.Event;
             return false;
+        }
         __result = room switch
         {
             JigsawRoom.Treasure => MegaCrit.Sts2.Core.Rooms.RoomType.Treasure,
