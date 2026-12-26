@@ -31,8 +31,15 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
     private readonly Texture2D paperMiddle = Background(act, "middle");
     private readonly Texture2D paperBottom = Background(act, "bottom");
     private readonly Texture2D? rest = Mounted(act, JourneyIcons + "map_rest_things_journey.png");
+    private readonly Texture2D? restOutline = Mounted(act, JourneyIcons + "map_rest_things_journey_outline.png");
     private readonly Texture2D? question = Mounted(act, JourneyIcons + "map_unknown_things_journey.png");
+    private readonly Texture2D? questionOutline = Mounted(act, JourneyIcons + "map_unknown_things_journey_outline.png");
     internal Texture2D? JourneyCorridorPath { get; } = Mounted(act, JourneyIcons + "map_dot_things_journey.png");
+
+    internal Texture2D? JourneyNodeOutline(JigsawRoom room, JigsawRoom? resolved = null) =>
+        room == JigsawRoom.Rest && rest != null ? restOutline :
+        room == JigsawRoom.Unknown && resolved is null or JigsawRoom.Unknown && question != null ? questionOutline :
+        null;
 
     internal Texture2D Icon(JigsawRoom room, JigsawRoom? resolved = null) =>
         room == JigsawRoom.Rest && rest != null ? rest :
@@ -128,6 +135,56 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
     }
     private readonly Dictionary<Texture2D, Rect2> paperRegions = [];
 
+    private Rect2 PaperRegion(Texture2D texture)
+    {
+        if (paperRegions.TryGetValue(texture, out var cached))
+            return cached;
+        var size = texture.GetSize();
+        var source = new Rect2(size.X * .15f, 0, size.X * .7f, size.Y);
+        try
+        {
+            using var image = texture.GetImage();
+            if (image != null && !image.IsEmpty() && (!image.IsCompressed() || image.Decompress() == Error.Ok))
+            {
+                int width = image.GetWidth();
+                int height = image.GetHeight();
+                int left = width;
+                int right = -1;
+                foreach (float ratio in new[] { .2f, .35f, .5f, .65f, .8f })
+                {
+                    int y = Math.Clamp((int)(height * ratio), 0, height - 1);
+                    for (int x = 0; x < width; x++)
+                    {
+                        if (image.GetPixel(x, y).A < .5f)
+                            continue;
+                        if (x < left)
+                            left = x;
+                        if (x > right)
+                            right = x;
+                    }
+                }
+                if (right > left)
+                {
+                    float pad = width * .015f;
+                    float x0 = Math.Max(0f, left - pad);
+                    float x1 = Math.Min(width, right + 1 + pad);
+                    float scale = size.X / width;
+                    source = new Rect2(x0 * scale, 0, (x1 - x0) * scale, size.Y);
+                }
+                else
+                {
+                    var used = image.GetUsedRect();
+                    float scale = size.X / width;
+                    if (used.Size.X > 0)
+                        source = new Rect2(used.Position.X * scale, 0, used.Size.X * scale, size.Y);
+                }
+            }
+        }
+        catch (Exception) { /* GPU readback unavailable. Keep the fallback inset. */ }
+        paperRegions[texture] = source;
+        return source;
+    }
+
     private void DrawSection(CanvasItem target, Texture2D texture, Rect2 destination)
     {
         if (act?.GetType().FullName != "TreasureVault.Core.Acts.TreasureVault")
@@ -135,58 +192,73 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
             target.DrawTextureRect(texture, destination, false);
             return;
         }
-        if (!paperRegions.TryGetValue(texture, out var source))
+        target.DrawTextureRectRegion(texture, destination, PaperRegion(texture));
+    }
+
+    // Preserve Journey's side borders, corner ornaments, ruler ticks, and center sun/moon crest
+    // at natural aspect ratio while stretching only the plain interior parchment to fill the width.
+    private static void DrawJourneySection(CanvasItem target, Texture2D texture, Rect2 source, Rect2 destination, float uniformScale, bool preserveCenterCrest)
+    {
+        float sideSrc = source.Size.X * .18f;
+        float sideDest = Math.Min(destination.Size.X * .28f, sideSrc * uniformScale);
+        float srcLeftEnd = source.Position.X + sideSrc;
+        float srcRightStart = source.End.X - sideSrc;
+        float dstLeftEnd = destination.Position.X + sideDest;
+        float dstRightStart = destination.End.X - sideDest;
+
+        target.DrawTextureRectRegion(texture,
+            new Rect2(destination.Position.X, destination.Position.Y, sideDest, destination.Size.Y),
+            new Rect2(source.Position.X, source.Position.Y, sideSrc, source.Size.Y));
+        target.DrawTextureRectRegion(texture,
+            new Rect2(dstRightStart, destination.Position.Y, sideDest, destination.Size.Y),
+            new Rect2(srcRightStart, source.Position.Y, sideSrc, source.Size.Y));
+
+        float innerDstW = dstRightStart - dstLeftEnd;
+        if (innerDstW <= .5f)
+            return;
+        if (preserveCenterCrest)
         {
-            var size = texture.GetSize();
-            source = new Rect2(size.X * .15f, 0, size.X * .7f, size.Y);
-            try
-            {
-                using var image = texture.GetImage();
-                if (image != null && !image.IsEmpty() && (!image.IsCompressed() || image.Decompress() == Error.Ok))
-                {
-                    int width = image.GetWidth();
-                    int height = image.GetHeight();
-                    int left = width;
-                    int right = -1;
-                    foreach (float ratio in new[] { .2f, .35f, .5f, .65f, .8f })
-                    {
-                        int y = Math.Clamp((int)(height * ratio), 0, height - 1);
-                        for (int x = 0; x < width; x++)
-                        {
-                            if (image.GetPixel(x, y).A < .5f)
-                                continue;
-                            if (x < left)
-                                left = x;
-                            if (x > right)
-                                right = x;
-                        }
-                    }
-                    if (right > left)
-                    {
-                        float pad = width * .015f;
-                        float x0 = Math.Max(0f, left - pad);
-                        float x1 = Math.Min(width, right + 1 + pad);
-                        float scale = size.X / width;
-                        source = new Rect2(x0 * scale, 0, (x1 - x0) * scale, size.Y);
-                    }
-                    else
-                    {
-                        var used = image.GetUsedRect();
-                        float scale = size.X / width;
-                        if (used.Size.X > 0)
-                            source = new Rect2(used.Position.X * scale, 0, used.Size.X * scale, size.Y);
-                    }
-                }
-            }
-            catch (Exception) { /* GPU readback unavailable. Keep the fallback inset. */ }
-            paperRegions[texture] = source;
+            float crestSrc = source.Size.X * .22f;
+            float crestDest = Math.Min(innerDstW * .42f, crestSrc * uniformScale);
+            float srcMid = source.Position.X + source.Size.X * .5f;
+            float srcCrestStart = srcMid - crestSrc * .5f;
+            float srcCrestEnd = srcMid + crestSrc * .5f;
+            float dstMid = destination.Position.X + destination.Size.X * .5f;
+            float dstCrestStart = dstMid - crestDest * .5f;
+            float dstCrestEnd = dstMid + crestDest * .5f;
+
+            if (dstCrestStart > dstLeftEnd + .5f)
+                target.DrawTextureRectRegion(texture,
+                    new Rect2(dstLeftEnd, destination.Position.Y, dstCrestStart - dstLeftEnd, destination.Size.Y),
+                    new Rect2(srcLeftEnd, source.Position.Y, srcCrestStart - srcLeftEnd, source.Size.Y));
+            target.DrawTextureRectRegion(texture,
+                new Rect2(dstCrestStart, destination.Position.Y, crestDest, destination.Size.Y),
+                new Rect2(srcCrestStart, source.Position.Y, crestSrc, source.Size.Y));
+            if (dstRightStart > dstCrestEnd + .5f)
+                target.DrawTextureRectRegion(texture,
+                    new Rect2(dstCrestEnd, destination.Position.Y, dstRightStart - dstCrestEnd, destination.Size.Y),
+                    new Rect2(srcCrestEnd, source.Position.Y, srcRightStart - srcCrestEnd, source.Size.Y));
+            return;
         }
-        target.DrawTextureRectRegion(texture, destination, source);
+        target.DrawTextureRectRegion(texture,
+            new Rect2(dstLeftEnd, destination.Position.Y, innerDstW, destination.Size.Y),
+            new Rect2(srcLeftEnd, source.Position.Y, srcRightStart - srcLeftEnd, source.Size.Y));
     }
 
     internal void DrawPaper(CanvasItem target, Vector2 size)
     {
         float cap = size.Y * .38f;
+        if (Journey(act))
+        {
+            var topRegion = PaperRegion(paperTop);
+            var midRegion = PaperRegion(paperMiddle);
+            var botRegion = PaperRegion(paperBottom);
+            float uniformScale = cap / Math.Max(1f, topRegion.Size.Y);
+            DrawJourneySection(target, paperTop, topRegion, new Rect2(0, 0, size.X, cap), uniformScale, preserveCenterCrest: true);
+            DrawJourneySection(target, paperMiddle, midRegion, new Rect2(0, cap, size.X, size.Y * .24f), uniformScale, preserveCenterCrest: false);
+            DrawJourneySection(target, paperBottom, botRegion, new Rect2(0, size.Y - cap, size.X, cap), uniformScale, preserveCenterCrest: true);
+            return;
+        }
         DrawSection(target, paperTop, new Rect2(0, 0, size.X, cap));
         DrawSection(target, paperMiddle, new Rect2(0, cap, size.X, size.Y * .24f));
         DrawSection(target, paperBottom, new Rect2(0, size.Y - cap, size.X, cap));
@@ -235,9 +307,9 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
             if (Mounted(act, path + ".png") is not { } texture)
                 return null;
             var emblem = new Node2D();
-            var sprite = new Sprite2D { Texture = texture };
+            var sprite = new Sprite2D { Texture = texture, SelfModulate = MapInkColor };
             if (Mounted(act, path + "_outline.png") is { } outline)
-                sprite.AddChild(new Sprite2D { Texture = outline, ShowBehindParent = true, Modulate = MapBgColor });
+                sprite.AddChild(new Sprite2D { Texture = outline, ShowBehindParent = true, SelfModulate = MapBgColor });
             emblem.AddChild(sprite);
             return emblem;
         }
@@ -290,4 +362,5 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
     internal Texture2D? AncientOutline() => act?.Ancient?.MapIconOutline;
     internal Color MapBgColor => act?.MapBgColor ?? Colors.White;
     internal Color MapInkColor => act?.MapUntraveledColor ?? Colors.White;
+    internal Color MapTraveledColor => act?.MapTraveledColor ?? new Color("241d2a");
 }

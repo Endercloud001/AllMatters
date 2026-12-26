@@ -132,10 +132,11 @@ public partial class JigsawScreen : Control
         // Clip TreasureVault maps to the inner parchment bounds so zoomed or
         // panned nodes and roads cannot render over the burnt paper margin.
         bool vault = IsVaultAct;
-        canvas.AnchorLeft = vault ? .055f : .01f;
-        canvas.AnchorTop = vault ? .065f : .01f;
-        canvas.AnchorRight = vault ? .945f : .99f;
-        canvas.AnchorBottom = vault ? .935f : .99f;
+        bool journey = nativeAct?.GetType().FullName == JigsawJourneyBosses.ActType;
+        canvas.AnchorLeft = vault ? .055f : journey ? .045f : .01f;
+        canvas.AnchorTop = vault ? .065f : journey ? .055f : .01f;
+        canvas.AnchorRight = vault ? .945f : journey ? .955f : .99f;
+        canvas.AnchorBottom = vault ? .935f : journey ? .945f : .99f;
     }
     private void SetGraveyardMap(MegaCrit.Sts2.Core.Models.ActModel? currentAct)
     {
@@ -1190,7 +1191,12 @@ public partial class JigsawScreen : Control
                 continue;
             var toll = gates.FirstOrDefault(g => g.Kind == JigsawGateKind.VaultToll && g.Connects(e.First, e.Second));
             var dot = toll == null ? art.JourneyCorridorPath : LoadTollDot(CanPassToll(toll));
-            JigsawNativeArt.DrawPath(target, start, end, Cell, dot == null ? new Color("554637") : Colors.White, dot);
+            var pathColor = toll != null
+                ? Colors.White
+                : dot != null
+                    ? (map.Visited.Contains(e.First) && map.Visited.Contains(e.Second) ? art.MapTraveledColor : art.MapInkColor)
+                    : new Color("554637");
+            JigsawNativeArt.DrawPath(target, start, end, Cell, pathColor, dot);
         }
         JigsawJourneyRailwayDraw.Draw(target, map, GridToCanvas, Cell);
         flags?.DrawRoutes(target, map.Nodes, GridToCanvas, Cell, now);
@@ -1336,7 +1342,7 @@ public partial class JigsawScreen : Control
                 target.AddChild(icon);
             }
             var ancientOutline = icon.GetNodeOrNull<Sprite2D>("AncientOutline");
-            if (shamePaperCutout && effectiveRoom == JigsawRoom.Ancient && art.AncientOutline() is { } outline)
+            if ((shamePaperCutout || map.IsJourneyAct) && effectiveRoom == JigsawRoom.Ancient && art.AncientOutline() is { } outline)
             {
                 ancientOutline ??= new Sprite2D { Name = "AncientOutline", ShowBehindParent = true };
                 if (ancientOutline.GetParent() == null)
@@ -1345,6 +1351,16 @@ public partial class JigsawScreen : Control
                 ancientOutline.SelfModulate = art.MapBgColor;
                 ancientOutline.Visible = true;
                 icon.SelfModulate = art.MapInkColor;
+            }
+            else if (map.IsJourneyAct && art.JourneyNodeOutline(effectiveRoom, resolved) is { } journeyOutline)
+            {
+                ancientOutline ??= new Sprite2D { Name = "AncientOutline", ShowBehindParent = true };
+                if (ancientOutline.GetParent() == null)
+                    icon.AddChild(ancientOutline);
+                ancientOutline.Texture = journeyOutline;
+                ancientOutline.SelfModulate = art.MapBgColor;
+                ancientOutline.Visible = true;
+                icon.SelfModulate = Colors.White;
             }
             else
             {
