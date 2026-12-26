@@ -94,25 +94,30 @@ internal sealed class RoseSaltCombatState
 /// Replaces the native batch prefetch for Rose Salt holders with a sequential
 /// draw/play loop. Cards beyond the available budget are never moved from draw.
 /// </summary>
-[HarmonyPatch(typeof(CardPileCmd), nameof(CardPileCmd.AutoPlayFromDrawPile),
-    [typeof(PlayerChoiceContext), typeof(Player), typeof(int), typeof(CardPilePosition), typeof(bool), typeof(Action<CardModel>)])]
+[HarmonyPatch]
 internal static class RoseSaltAutoPlayFromDrawPilePatch
 {
     private static bool Prefix(PlayerChoiceContext choiceContext, Player player, int count,
-        CardPilePosition position, bool forceExhaust, Action<CardModel> cardModification, ref Task __result)
+        CardPilePosition position, bool forceExhaust, ref Task __result, object[] __args)
     {
         if (!HasRoseSalt(player))
             return true;
 
+        var cardModification = __args.Length > 5 ? __args[5] as Action<CardModel> : null;
         __result = PlaySequentially(choiceContext, player, count, position, forceExhaust, cardModification);
         return false;
     }
+
+    private static IEnumerable<System.Reflection.MethodBase> TargetMethods() =>
+        AccessTools.GetDeclaredMethods(typeof(CardPileCmd)).Where(method =>
+            method.Name == nameof(CardPileCmd.AutoPlayFromDrawPile) &&
+            method.GetParameters().Length is 5 or 6);
 
     private static bool HasRoseSalt(Player player) =>
         player.Relics.Any(relic => relic.GetType().Name is "RoseSalt" or "RoseSaltRelic");
 
     private static async Task PlaySequentially(PlayerChoiceContext context, Player player, int count,
-        CardPilePosition position, bool forceExhaust, Action<CardModel> cardModification)
+        CardPilePosition position, bool forceExhaust, Action<CardModel>? cardModification)
     {
         var state = RoseSaltCombatState.For(player);
         var drawPile = PileType.Draw.GetPile(player);
@@ -122,6 +127,9 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
                 break;
 
             bool needsShuffle = drawPile.Cards.Count == 0 && PileType.Discard.GetPile(player).Cards.Count > 0;
+            var sourceCards = drawPile.Cards.Count > 0 ? drawPile.Cards : PileType.Discard.GetPile(player).Cards;
+            if (!sourceCards.Any(card => IsLegalCandidate(player, card)))
+                break;
             if (needsShuffle)
                 state.RecordShuffle();
             await CardPileCmd.ShuffleIfNecessary(context, player);
@@ -139,25 +147,31 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             };
             // Unplayable cards stay at the top of the draw pile. Native autoplay
             // would move them to a result pile before the Rose Salt budget check.
-            if (card == null || card.Keywords.Contains(CardKeyword.Unplayable))
+            if (card == null || !IsLegalCandidate(player, card))
                 break;
             // Query the same play gate before moving the card. This keeps cards
             // blocked by a hook in their original draw-pile position as well.
-            if (!Hook.ShouldPlay(player.Creature.CombatState, card, out _, AutoPlayType.Default))
-                break;
-            var combatState = player.Creature.CombatState;
-            if (card.TargetType == TargetType.AnyEnemy && !combatState.HittableEnemies.Any())
-                break;
-            if (card.TargetType == TargetType.AnyAlly && !combatState.Allies.Any(creature => creature.IsAlive && creature.IsPlayer && creature != player.Creature))
-                break;
-
-            cardModification(card);
+            cardModification?.Invoke(card);
             if (!state.Start(card))
                 break;
             await CardPileCmd.Add(card, PileType.Play);
             card.ExhaustOnNextPlay = forceExhaust;
             await CardCmd.AutoPlay(context, card, null);
         }
+    }
+
+    private static bool IsLegalCandidate(Player player, CardModel card)
+    {
+        if (card.Keywords.Contains(CardKeyword.Unplayable))
+            return false;
+        var combatState = player.Creature.CombatState;
+        if (combatState == null)
+            return false;
+        if (card.TargetType == TargetType.AnyEnemy && !combatState.HittableEnemies.Any())
+            return false;
+        if (card.TargetType == TargetType.AnyAlly && !combatState.Allies.Any(creature => creature.IsAlive && creature.IsPlayer && creature != player.Creature))
+            return false;
+        return Hook.ShouldPlay(combatState, card, out _, AutoPlayType.Default);
     }
 }
 
