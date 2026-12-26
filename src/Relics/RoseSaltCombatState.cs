@@ -32,7 +32,7 @@ internal sealed class RoseSaltCombatState
     internal bool Active { get; private set; }
     internal bool ForcedEndRequested { get; private set; }
     internal CardModel? PendingDrawPileAutoPlayCard { get; set; }
-    internal CardPilePosition? PendingShufflePosition { get; set; }
+    internal Action<List<CardModel>>? CheckShuffleOrder { get; set; }
     internal int Remaining { get; private set; }
     internal int DrawAttempts { get; private set; }
     internal int RandomSamples { get; private set; }
@@ -42,7 +42,7 @@ internal sealed class RoseSaltCombatState
     internal void BeginTurn(int amount = 6)
     {
         Active = true;
-        PendingShufflePosition = null;
+        CheckShuffleOrder = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
         Remaining = Math.Max(0, amount);
@@ -55,7 +55,7 @@ internal sealed class RoseSaltCombatState
     internal void Clear()
     {
         Active = false;
-        PendingShufflePosition = null;
+        CheckShuffleOrder = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
         Remaining = 0;
@@ -152,15 +152,15 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             return false;
         var preview = discard.ToList();
         preview.StableShuffle(CopyRng(player.RunState.Rng.Shuffle));
-        return IsPlayableOrder(player, position, preview);
+        var candidate = PreviewCandidate(player, position, preview);
+        return candidate != null && IsLegalCandidate(player, candidate);
     }
 
-    private static bool IsPlayableOrder(Player player, CardPilePosition position, List<CardModel> preview)
+    private static CardModel? PreviewCandidate(Player player, CardPilePosition position, List<CardModel> preview)
     {
         if (CombatManager.Instance.DebugForcedTopCardOnNextShuffle is { } forced && preview.Remove(forced))
             preview.Insert(0, forced);
-        var candidate = SelectCandidate(preview, position, CopyRng(player.RunState.Rng.CombatCardSelection));
-        return candidate != null && IsLegalCandidate(player, candidate);
+        return SelectCandidate(preview, position, CopyRng(player.RunState.Rng.CombatCardSelection));
     }
 
     private sealed class RejectedShuffle : Exception { }
@@ -176,12 +176,9 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             if (isInitialShuffle || !player.Relics.OfType<RoseSalt>().Any())
                 return;
             var state = RoseSaltCombatState.For(player);
-            if (state.PendingShufflePosition is not { } position)
-                return;
-            state.PendingShufflePosition = null;
-            if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
-                !IsPlayableOrder(player, position, cards.ToList()))
-                throw new RejectedShuffle();
+            var check = state.CheckShuffleOrder;
+            state.CheckShuffleOrder = null;
+            check?.Invoke(cards);
         }
     }
 
@@ -195,11 +192,27 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
                 break;
 
+            CardModel? modified = null;
             if (drawPile.Cards.Count == 0)
             {
                 if (!CanPlayAfterShuffle(player, position))
                     break;
-                state.PendingShufflePosition = position;
+                state.CheckShuffleOrder = cards =>
+                {
+                    var candidate = PreviewCandidate(player, position, cards.ToList());
+                    if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
+                        candidate == null || !IsLegalCandidate(player, candidate))
+                        throw new RejectedShuffle();
+                    // Beta's modifier can veto the card. Apply it once, after shuffle
+                    // listeners have picked the real order but before discard moves.
+                    if (cardModification == null)
+                        return;
+                    cardModification(candidate);
+                    modified = candidate;
+                    if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
+                        candidate.Pile?.Type != PileType.Discard || !IsLegalCandidate(player, candidate))
+                        throw new RejectedShuffle();
+                };
                 try
                 {
                     await CardPileCmd.ShuffleIfNecessary(context, player);
@@ -211,7 +224,7 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
                 }
                 finally
                 {
-                    state.PendingShufflePosition = null;
+                    state.CheckShuffleOrder = null;
                 }
             }
 
@@ -226,7 +239,10 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             // would move them to a result pile before the Rose Salt budget check.
             if (card == null || !IsLegalCandidate(player, card))
                 break;
-            cardModification?.Invoke(card);
+            if (modified == null)
+                cardModification?.Invoke(card);
+            else if (modified != card)
+                break;
             if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
                 card.Pile != drawPile || (cardModification != null && !IsLegalCandidate(player, card)))
                 break;

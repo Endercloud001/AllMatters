@@ -25,9 +25,12 @@ internal static class RoseSaltCombatTests
         ("Rose Salt combat six of eight resolve without moving either excess instance", SixOfEight),
         ("Rose Salt combat blocked, ended and empty-budget draws leave piles and RNG untouched", Blocked),
         ("Rose Salt combat mixed discard rejects the predicted Wound before shuffle or random sampling", MixedDiscard),
+#if !STS2_PUBLIC
+        ("Rose Salt combat beta modifies a shuffled candidate once before movement and preserves vetoed discards", ModifyAtShuffle),
+#endif
         ("Rose Salt combat one shuffle listener can veto the final candidate before movement", ModifiedShuffle),
         ("Rose Salt combat rejection inside native autoplay keeps the draw slot and exhaust flag", LateRejection),
-        ("Rose Salt combat last layer requests one end and victory cancels it", ForcedEnd),
+        ("Rose Salt combat last layer requests one end and the combatWon flag discards it", ForcedEnd),
         ("Rose Salt combat final Havoc finishes without moving the following top card", LastHavoc),
         ("Rose Salt combat nested draw changes the second autoplay candidate", NestedDraw),
         ("Rose Salt combat random selection consumes exactly two native samples", RandomSelection),
@@ -174,11 +177,42 @@ internal static class RoseSaltCombatTests
         }
     }
 
+#if !STS2_PUBLIC
+    private static async Task ModifyAtShuffle()
+    {
+        foreach (bool reject in new[] { true, false })
+        {
+            using var b = new Battle();
+            await b.Begin();
+            var card = b.Defends(1, PileType.Discard).Single();
+            var modified = new List<CardModel>();
+            await CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), b.Owner, 1,
+                CardPilePosition.Top, false, candidate =>
+                {
+                    modified.Add(candidate);
+                    if (reject)
+                        candidate.AddKeyword(CardKeyword.Unplayable);
+                });
+            Check(modified.SequenceEqual(new[] { card }) && b.Discard.Cards.SequenceEqual(new[] { card }) && b.Draw.Cards.Count == 0,
+                "Exactly the chosen instance is modified once and ends in discard.");
+            if (reject)
+                Check(b.Moves.Count == 0 && b.Salt.Remaining == 6 && b.Owner.Creature.Block == 0,
+                    "A vetoed candidate must never leave discard or spend a layer.");
+            else
+                Check(b.Moves.Contains(card) && b.Salt.Remaining == 5 && b.Owner.Creature.Block == 5,
+                    "The accepted candidate must complete one native play.");
+        }
+    }
+#endif
+
     private static async Task ModifiedShuffle()
     {
         using var b = new Battle();
         await b.Begin();
         var original = PrepareMixedDiscard(b, CardPilePosition.Top, selectWound: false);
+        var shuffle = b.Owner.RunState.Rng.Shuffle;
+        var expectedShuffle = Copy(shuffle);
+        original.ToList().StableShuffle(expectedShuffle);
         ShuffleListener.WoundToTop = original.OfType<Wound>().Single();
         ShuffleListener.Changes = 0;
         try
@@ -189,11 +223,13 @@ internal static class RoseSaltCombatTests
         {
             ShuffleListener.WoundToTop = null;
         }
+        Check(HeadlessTestSetup.RngPosition(shuffle) == HeadlessTestSetup.RngPosition(expectedShuffle),
+            "The native shuffle advances its stream exactly once before a listener rejects the candidate.");
         Check(ShuffleListener.Changes == 1 && b.Draw.Cards.Count == 0 && b.Discard.Cards.SequenceEqual(original) &&
             b.Moves.Count == 0 && b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0,
             "One real shuffle listener changing the top to Wound must stop movement before any card leaves discard.");
         await b.Play(1, CardPilePosition.Top);
-        Check(ShuffleListener.Changes == 1 && b.Salt.PendingShufflePosition == null,
+        Check(ShuffleListener.Changes == 1 && b.Salt.CheckShuffleOrder == null,
             "The rejected shuffle must not leave a pending guard on a later command.");
     }
 
