@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Relics;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
@@ -125,6 +126,9 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
                 state.RecordShuffle();
             await CardPileCmd.ShuffleIfNecessary(context, player);
 
+            if (CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
+                break;
+
             state.RecordAttempt(position);
             CardModel? card = position switch
             {
@@ -141,11 +145,16 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             // blocked by a hook in their original draw-pile position as well.
             if (!Hook.ShouldPlay(player.Creature.CombatState, card, out _, AutoPlayType.Default))
                 break;
+            var combatState = player.Creature.CombatState;
+            if (card.TargetType == TargetType.AnyEnemy && !combatState.HittableEnemies.Any())
+                break;
+            if (card.TargetType == TargetType.AnyAlly && !combatState.Allies.Any(creature => creature.IsAlive && creature.IsPlayer && creature != player.Creature))
+                break;
 
             cardModification(card);
-            await CardPileCmd.Add(card, PileType.Play);
             if (!state.Start(card))
                 break;
+            await CardPileCmd.Add(card, PileType.Play);
             card.ExhaustOnNextPlay = forceExhaust;
             await CardCmd.AutoPlay(context, card, null);
         }
@@ -184,4 +193,14 @@ internal static class RoseSaltCombatEndPatch
 internal static class RoseSaltEnemyTurnPatch
 {
     private static void Prefix() => RoseSaltCombatState.ClearAll();
+}
+
+[HarmonyPatch(typeof(RelicCmd), nameof(RelicCmd.Remove))]
+internal static class RoseSaltRelicRemovedPatch
+{
+    private static void Prefix(RelicModel relic)
+    {
+        if (relic.GetType().Name is "RoseSalt" or "RoseSaltRelic" && relic.Owner != null)
+            RoseSaltCombatState.For(relic.Owner).Clear();
+    }
 }
