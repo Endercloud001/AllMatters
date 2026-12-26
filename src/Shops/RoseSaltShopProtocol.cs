@@ -270,17 +270,24 @@ public static class RoseSaltShopProtocol
         if (sender.NetId != receipt.SenderNetId || senderSlot != receipt.PlayerSlot)
             return new(false, RoseSaltPurchaseRejection.WrongPlayerSlot, "Sender does not match receipt player slot.");
 
-        if (inventory != null && inventory.Player.NetId != sender.NetId)
+        if (inventory == null)
+            return new(false, RoseSaltPurchaseRejection.MissingEntry, "Shop inventory is missing for the receipt owner.");
+
+        if (inventory.Player.NetId != sender.NetId || runState.GetPlayerSlotIndex(inventory.Player) != receipt.PlayerSlot)
             return new(false, RoseSaltPurchaseRejection.WrongPlayerSlot, "Inventory owner does not match receipt sender.");
 
         if (RoseSaltShopState.HasAppliedTrade(sender, receipt.TradeKey))
             return new(false, RoseSaltPurchaseRejection.DuplicateDelivery, "Trade receipt was already applied.");
 
+        if (runState.CurrentRoom is not MerchantRoom)
+            return new(false, RoseSaltPurchaseRejection.WrongRoom, "Receipt cannot be applied outside a merchant room.");
+
         if (runState.CurrentActIndex != receipt.ActIndex || runState.TotalFloor != receipt.TotalFloor)
             return new(false, RoseSaltPurchaseRejection.WrongRoom, "Receipt does not match current shop location.");
 
-        if (!TryParseRelicModelId(receipt.ModelId, out var parsedModelId))
-            return new(false, RoseSaltPurchaseRejection.WrongItem, "Receipt model ID is not a valid relic.");
+        var roseSaltId = ModelDb.Relic<RoseSalt>().Id;
+        if (!TryParseRelicModelId(receipt.ModelId, out var parsedModelId) || parsedModelId != roseSaltId)
+            return new(false, RoseSaltPurchaseRejection.WrongItem, "Public Rose Salt receipt must reference Rose Salt.");
 
         if (receipt.FinalPrice < RoseSalt.MinShopPrice)
             return new(false, RoseSaltPurchaseRejection.WrongFinalPrice, "Receipt final price is below the minimum price.");
@@ -288,31 +295,29 @@ public static class RoseSaltShopProtocol
         if (receipt.Refilled && !string.IsNullOrEmpty(receipt.RefillModelId) && !TryParseRelicModelId(receipt.RefillModelId, out _))
             return new(false, RoseSaltPurchaseRejection.WrongItem, "Receipt refill model ID is not a valid relic.");
 
-        if (inventory != null)
-        {
-            if (receipt.EntrySlot < 0 || receipt.EntrySlot >= inventory.RelicEntries.Count)
-                return new(false, RoseSaltPurchaseRejection.MissingEntry, "Relic slot does not exist.");
+        if (receipt.EntrySlot < 0 || receipt.EntrySlot >= inventory.RelicEntries.Count)
+            return new(false, RoseSaltPurchaseRejection.MissingEntry, "Relic slot does not exist.");
 
-            var entry = inventory.RelicEntries[receipt.EntrySlot];
-            if (!entry.IsStocked)
-                return new(false, RoseSaltPurchaseRejection.OutOfStock, "Relic slot is already sold out.");
+#if STS2_PUBLIC
+        if (receipt.EntryId != (uint)receipt.EntrySlot)
+            return new(false, RoseSaltPurchaseRejection.MissingEntry, "Entry ID does not match relic slot.");
+#endif
 
-            if (entry.Model!.Id != parsedModelId)
-                return new(false, RoseSaltPurchaseRejection.WrongItem, "Relic slot contains a different item.");
+        var entry = inventory.RelicEntries[receipt.EntrySlot];
+        if (!entry.IsStocked)
+            return new(false, RoseSaltPurchaseRejection.OutOfStock, "Relic slot is already sold out.");
 
-            if (RoseSaltShopState.GetBaseCost(entry) != receipt.BasePrice)
-                return new(false, RoseSaltPurchaseRejection.WrongBasePrice, "Relic slot base price disagrees with receipt.");
+        if (entry.Model is not RoseSalt || entry.Model.Id != roseSaltId)
+            return new(false, RoseSaltPurchaseRejection.WrongItem, "Relic slot does not contain Rose Salt.");
 
-            if (entry.Cost != receipt.FinalPrice)
-                return new(false, RoseSaltPurchaseRejection.WrongFinalPrice, "Relic slot final price disagrees with receipt.");
+        if (RoseSaltShopState.GetBaseCost(entry) != receipt.BasePrice)
+            return new(false, RoseSaltPurchaseRejection.WrongBasePrice, "Relic slot base price disagrees with receipt.");
 
-            if (entry.Model is RoseSalt && RoseSaltShopState.HasPurchased(sender))
-                return new(false, RoseSaltPurchaseRejection.AlreadyPurchased, "Player already purchased Rose Salt this run.");
-        }
-        else if (parsedModelId == ModelDb.Relic<RoseSalt>().Id && RoseSaltShopState.HasPurchased(sender))
-        {
+        if (entry.Cost != receipt.FinalPrice)
+            return new(false, RoseSaltPurchaseRejection.WrongFinalPrice, "Relic slot final price disagrees with receipt.");
+
+        if (RoseSaltShopState.HasPurchased(sender))
             return new(false, RoseSaltPurchaseRejection.AlreadyPurchased, "Player already purchased Rose Salt this run.");
-        }
 
         return new(true, RoseSaltPurchaseRejection.None);
     }
@@ -333,16 +338,13 @@ public static class RoseSaltShopProtocol
 
         // Public RewardSynchronizer already transfers gold and relic separately;
         // this path only backfills purchase history, purchase limit, and slot state
-        // after validating slot, model, base price, final price, and receipt idempotency.
-        TryParseRelicModelId(receipt.ModelId, out var modelId);
-        RoseSaltShopState.EnsurePurchasedHistory(sender, modelId!);
+        // after confirming inventory presence, slot, Rose Salt identity, base/final price, and idempotency.
+        var roseSaltId = ModelDb.Relic<RoseSalt>().Id;
+        RoseSaltShopState.EnsurePurchasedHistory(sender, roseSaltId);
         RoseSaltShopState.TryRecordPurchase(sender, receipt.TradeKey, RoseSaltShopState.BuildLocationKey(runState), receipt.FinalPrice);
 
-        if (inventory != null && receipt.EntrySlot >= 0 && receipt.EntrySlot < inventory.RelicEntries.Count)
-        {
-            var entry = inventory.RelicEntries[receipt.EntrySlot];
-            ApplySettledSlot(entry, receipt);
-        }
+        var entry = inventory!.RelicEntries[receipt.EntrySlot];
+        ApplySettledSlot(entry, receipt);
 
         return new(true, RoseSaltPurchaseRejection.None);
     }

@@ -376,6 +376,39 @@ internal static class RoseSaltShopTests
             var salt1 = inv1.RelicEntries[2];
             var receipt = RoseSaltShopProtocol.CaptureReceipt(p1, inv1, salt1);
 
+            // Missing inventory must fail before mutating history, purchase limit, stock, or gold.
+            var missingInventory = RoseSaltShopProtocol.ValidatePublicRemoteReceipt(run, p1, null, receipt);
+            Check(!missingInventory.Accepted && missingInventory.Rejection == RoseSaltPurchaseRejection.MissingEntry
+                && !RoseSaltShopState.HasPurchased(p1) && p1.Gold == 500
+                && !run.CurrentMapPointHistoryEntry!.GetEntry(p1.NetId).BoughtRelics.Contains(ModelDb.Relic<RoseSalt>().Id),
+                "Missing inventory must fail without mutating history, limit, or gold.");
+
+            // Out-of-range slot must fail before mutating any state.
+            var outOfRangeSlot = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, receipt with { EntrySlot = 99 }, inv1);
+            Check(!outOfRangeSlot.Accepted && outOfRangeSlot.Rejection == RoseSaltPurchaseRejection.MissingEntry
+                && salt1.IsStocked && !RoseSaltShopState.HasPurchased(p1) && p1.Gold == 500
+                && !run.CurrentMapPointHistoryEntry!.GetEntry(p1.NetId).BoughtRelics.Contains(ModelDb.Relic<RoseSalt>().Id),
+                "Out-of-range relic slot must fail without mutating history, limit, stock, or gold.");
+
+            // Same-ID non-Rose-Salt item (receipt and slot both reference slot 0's non-Rose-Salt relic) must be rejected.
+            var nonSaltEntry = inv1.RelicEntries[0];
+            var nonSaltReceipt = RoseSaltShopProtocol.CaptureReceipt(p1, inv1, nonSaltEntry, "public-non-salt-same-id");
+            var nonSaltAttempt = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, nonSaltReceipt, inv1);
+            Check(!nonSaltAttempt.Accepted && nonSaltAttempt.Rejection == RoseSaltPurchaseRejection.WrongItem
+                && nonSaltEntry.IsStocked && !RoseSaltShopState.HasPurchased(p1) && p1.Gold == 500
+                && run.CurrentMapPointHistoryEntry!.GetEntry(p1.NetId).BoughtRelics.Count == 0,
+                "Public Rose Salt receipt matching a non-Rose-Salt item must be rejected without writing state.");
+
+            // Rose Salt receipt targeting a non-Rose-Salt slot must be rejected before mutating any state.
+            var wrongSlotItem = RoseSaltShopProtocol.ApplyPublicRemotePurchase(
+                p1,
+                receipt with { EntrySlot = 0, EntryId = nonSaltReceipt.EntryId, TradeKey = "public-salt-wrong-slot" },
+                inv1);
+            Check(!wrongSlotItem.Accepted && wrongSlotItem.Rejection == RoseSaltPurchaseRejection.WrongItem
+                && nonSaltEntry.IsStocked && salt1.IsStocked && !RoseSaltShopState.HasPurchased(p1) && p1.Gold == 500
+                && run.CurrentMapPointHistoryEntry!.GetEntry(p1.NetId).BoughtRelics.Count == 0,
+                "Rose Salt receipt pointing at a non-Rose-Salt slot must be rejected without writing state.");
+
             // Wrong player slot must be rejected before mutating history or stock.
             var wrongSlot = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p2, receipt, inv2);
             Check(!wrongSlot.Accepted && wrongSlot.Rejection == RoseSaltPurchaseRejection.WrongPlayerSlot,
@@ -461,6 +494,24 @@ internal static class RoseSaltShopTests
             }
             finally { RoseSaltShopProtocol.PublicRequestOverride = null; }
 #endif
+
+            // Calling ApplyPublicRemotePurchase outside a MerchantRoom (missing live inventory) must reject without writing state.
+            int p2GoldBefore = p2.Gold;
+            bool p2PurchasedBefore = RoseSaltShopState.HasPurchased(p2);
+            int p2HistoryBefore = run.CurrentMapPointHistoryEntry!.GetEntry(p2.NetId).BoughtRelics.Count;
+            await RunManager.Instance.EnterRoom(new MapRoom());
+            var outsideReceipt = receipt with
+            {
+                SenderNetId = p2.NetId,
+                PlayerSlot = run.GetPlayerSlotIndex(p2),
+                TradeKey = "public-outside-merchant"
+            };
+            var outsideShop = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p2, outsideReceipt);
+            Check(!outsideShop.Accepted && outsideShop.Rejection == RoseSaltPurchaseRejection.MissingEntry
+                && RoseSaltShopState.HasPurchased(p2) == p2PurchasedBefore
+                && p2.Gold == p2GoldBefore
+                && run.CurrentMapPointHistoryEntry!.GetEntry(p2.NetId).BoughtRelics.Count == p2HistoryBefore,
+                "Applying public remote receipt outside a MerchantRoom must fail without mutating history, limit, or gold.");
         }
         finally
         {
