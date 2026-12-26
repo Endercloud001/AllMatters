@@ -2,9 +2,12 @@ using System.Reflection;
 using Godot;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Localization;
+using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
+using MegaCrit.Sts2.Core.Nodes.Screens.Capstones;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
+using MegaCrit.Sts2.Core.Nodes.Screens.Overlays;
 using MegaCrit.Sts2.Core.Runs;
 
 namespace AllMatters.Jigsaw.Presentation;
@@ -87,6 +90,53 @@ public partial class JigsawGraveyardTimeSlip : Control
         return new Rect2(Vector2.Zero, slip.Size).HasPoint(local);
     }
 
+    internal readonly record struct UiState(
+        bool CapstoneInUse = false,
+        bool SubmenuOpen = false,
+        bool ModalOpen = false,
+        bool InspectRelicVisible = false,
+        bool InspectCardVisible = false,
+        bool MapOpen = false,
+        bool EventRoomVisible = false,
+        bool EventRoomInEmbeddedCombat = false,
+        bool OverlayVisible = false);
+
+    internal Func<UiState>? UiStateProvider { get; set; }
+
+    internal static bool ShouldHideForUiState(in UiState state)
+    {
+        if (state.CapstoneInUse || state.SubmenuOpen || state.ModalOpen ||
+            state.InspectRelicVisible || state.InspectCardVisible)
+            return true;
+        if (state.MapOpen)
+            return false;
+        if (state.EventRoomVisible && !state.EventRoomInEmbeddedCombat)
+            return true;
+        return state.OverlayVisible;
+    }
+
+    internal static UiState CaptureUiState()
+    {
+        var game = NGame.Instance;
+        var run = NRun.Instance;
+        var global = run?.GlobalUi;
+        var eventRoom = run?.EventRoom;
+        var overlay = NOverlayStack.Instance?.Peek();
+        return new UiState(
+            CapstoneInUse: NCapstoneContainer.Instance?.InUse == true,
+            SubmenuOpen: global?.SubmenuStack?.Stack?.SubmenusOpen == true,
+            ModalOpen: NModalContainer.Instance?.OpenModal != null,
+            InspectRelicVisible: VisibleInTree(game?.InspectRelicScreen),
+            InspectCardVisible: VisibleInTree(game?.InspectCardScreen),
+            MapOpen: global?.MapScreen?.IsOpen == true,
+            EventRoomVisible: VisibleInTree(eventRoom),
+            EventRoomInEmbeddedCombat: eventRoom?.EmbeddedCombatRoom != null,
+            OverlayVisible: overlay is Control overlayControl && VisibleInTree(overlayControl));
+    }
+
+    private static bool VisibleInTree(CanvasItem? node) =>
+        node is { } value && GodotObject.IsInstanceValid(value) && value.IsVisibleInTree();
+
     public override void _ExitTree()
     {
         if (ReferenceEquals(active, this))
@@ -102,6 +152,14 @@ public partial class JigsawGraveyardTimeSlip : Control
         if (ui == null || JigsawNativeSession.Current is not { Map.Phase: JigsawPhase.Ancient or JigsawPhase.Exploring } session ||
             !Applies(session.Native) || GetParent() is not NTopBar bar ||
             bar.Map == null || bar.Deck == null || bar.Pause == null)
+        {
+            Visible = false;
+            if (GodotObject.IsInstanceValid(row))
+                NHoverTipSet.Remove(row);
+            return;
+        }
+
+        if (ShouldHideForUiState(UiStateProvider?.Invoke() ?? CaptureUiState()))
         {
             Visible = false;
             if (GodotObject.IsInstanceValid(row))
@@ -156,4 +214,3 @@ public partial class JigsawGraveyardTimeSlip : Control
         Visible = true;
     }
 }
-
