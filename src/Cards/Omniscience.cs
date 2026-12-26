@@ -211,6 +211,7 @@ internal sealed class OmniscienceResolution
 [HarmonyLib.HarmonyPatch(typeof(CardModel), nameof(CardModel.OnPlayWrapper))]
 internal static class OmniscienceAfterNativePlay
 {
+    [HarmonyLib.HarmonyPriority(HarmonyLib.Priority.First)]
     private static void Prefix(CardModel __instance)
     {
         if (__instance is Omniscience source)

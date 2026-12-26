@@ -32,6 +32,11 @@ internal static class RoseSaltReplayTests
         ("Rose Salt replay two layers selected Omniscience plays Power once and removes it from combat", TwoLayersSelectedOmnisciencePower),
         ("Rose Salt replay one layer selected Omniscience blocks Power and preserves combat removal", OneLayerSelectedOmnisciencePower),
         ("Rose Salt replay selected AutoPlayFromDrawPile charges round zero once and gates replay", SelectedAutoPlayFromDrawPile),
+        ("Rose Salt replay nested autoplay inside BeforeCardAutoPlayed charges round zero once", NestedAutoPlayInBeforeCardAutoPlayed),
+        ("Rose Salt replay blocked round zero skips modifiers play count cleanup and Played event", BlockedRoundZeroSkipsSideEffects),
+        ("Rose Salt replay mutual kill and IsAboutToLose are not treated as victory", MutualKillAndAboutToLoseNotVictory),
+        ("Rose Salt replay non-counted outer card nesting last layer waits before ending turn", NonCountedOuterWaitsBeforeEnd),
+        ("Rose Salt replay nested ordinary draw does not spend outer layer", OrdinaryDrawDoesNotSpendOuterLayer),
         ("Rose Salt replay nested draw autoplay consumes budget and blocks outer second round", NestedDrawBlocksOuterReplay),
         ("Rose Salt replay non-counted hand card neither spends budget nor gets blocked at zero", NonCountedCardIgnored),
         ("Rose Salt replay lethal victory skips second round cancels forced end and clears selection", LethalVictoryCancelsForcedEnd),
@@ -64,10 +69,41 @@ internal static class RoseSaltReplayTests
     {
         internal static CardModel? Target;
         internal static int ExtraPlays;
+        internal static List<CardModel>? Seen;
         private static void Postfix(CardModel card, ref int __result)
         {
+            Seen?.Add(card);
             if (Target != null && ReferenceEquals(card, Target))
                 __result += ExtraPlays;
+        }
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterModifyingCardPlayCount))]
+    private static class AfterModifyingPlayCountObserver
+    {
+        internal static List<CardModel>? Seen;
+        private static void Prefix(CardModel card) => Seen?.Add(card);
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardAutoPlayed))]
+    private static class NestedBeforeAutoPlayObserver
+    {
+        internal static CardModel? Trigger;
+        internal static Func<Task>? Action;
+        private static void Postfix(CardModel card, ref Task __result)
+        {
+            if (Trigger != null && ReferenceEquals(card, Trigger) && Action != null)
+            {
+                var action = Action;
+                Action = null;
+                __result = Chain(__result, action);
+            }
+        }
+
+        private static async Task Chain(Task original, Func<Task> action)
+        {
+            await original;
+            await action();
         }
     }
 
@@ -211,6 +247,12 @@ internal static class RoseSaltReplayTests
             AfterCardPlayedObserver.Seen = null;
             ForcedReplayObserver.Target = null;
             ForcedReplayObserver.ExtraPlays = 0;
+            ForcedReplayObserver.Seen = null;
+            AfterModifyingPlayCountObserver.Seen = null;
+            NestedBeforeAutoPlayObserver.Trigger = null;
+            NestedBeforeAutoPlayObserver.Action = null;
+            NestedDrawCard.Trigger = null;
+            NestedDrawCard.Action = null;
             if (_scope != null)
             {
                 _scope.Dispose();
@@ -406,7 +448,7 @@ internal static class RoseSaltReplayTests
         }
     }
 
-    private sealed class NestedDrawCard(Func<PlayerChoiceContext, Task> onPlay)
+    private static class NestedDrawCard
     {
         internal static Func<PlayerChoiceContext, Task>? Action;
         internal static CardModel? Trigger;
@@ -430,6 +472,198 @@ internal static class RoseSaltReplayTests
             await original;
             await action(context);
         }
+    }
+
+    private static async Task NestedAutoPlayInBeforeCardAutoPlayed()
+    {
+        static string Names(IEnumerable<CardModel> cards) => string.Join(",", cards.Select(c => c.Id.Entry));
+
+        using (var b = new Battle(holderBudget: 2))
+        {
+            var cardA = b.State.CreateCard<StrikeIronclad>(b.Holder);
+            var cardB = b.State.CreateCard<DefendIronclad>(b.Holder);
+            PileType.Draw.GetPile(b.Holder).AddInternal(cardA);
+            PileType.Draw.GetPile(b.Holder).AddInternal(cardB);
+            NestedBeforeAutoPlayObserver.Trigger = cardA;
+            // cardA is still at Top of Draw during BeforeCardAutoPlayed; pick Bottom so the nested play targets cardB.
+            NestedBeforeAutoPlayObserver.Action = () =>
+                CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), b.Holder, 1, CardPilePosition.Bottom, false);
+            int hpBefore = b.Enemy.CurrentHp;
+            await CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), b.Holder, 1, CardPilePosition.Top, false);
+
+            int dmg = hpBefore - b.Enemy.CurrentHp;
+            var started = b.Salt.StartedCards;
+            var history = CombatManager.Instance.History.CardPlaysStarted.Select(e => e.CardPlay.Card).ToList();
+            Check(dmg == 6 && b.Holder.Creature.Block == 5,
+                  $"With two layers, both cardA and nested cardB resolve once without double-charging cardA (dmg={dmg}, block={b.Holder.Creature.Block}, rem={b.Salt.Remaining}, started=[{Names(started)}], history=[{Names(history)}]).");
+            Check(b.Salt.Remaining == 0 && started.SequenceEqual(new CardModel[] { cardA, cardB }),
+                  $"StartedCards records cardA and cardB once each (rem={b.Salt.Remaining}, started=[{Names(started)}]).");
+            Check(history.SequenceEqual(new CardModel[] { cardB, cardA }),
+                  $"History records nested cardB and outer cardA once each (history=[{Names(history)}]).");
+        }
+
+        using (var single = new Battle(holderBudget: 1))
+        {
+            var cardA = single.State.CreateCard<StrikeIronclad>(single.Holder);
+            var cardB = single.State.CreateCard<DefendIronclad>(single.Holder);
+            PileType.Draw.GetPile(single.Holder).AddInternal(cardA);
+            PileType.Draw.GetPile(single.Holder).AddInternal(cardB);
+            NestedBeforeAutoPlayObserver.Trigger = cardA;
+            NestedBeforeAutoPlayObserver.Action = () =>
+                CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), single.Holder, 1, CardPilePosition.Bottom, false);
+            int hpBefore = single.Enemy.CurrentHp;
+            await CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), single.Holder, 1, CardPilePosition.Top, false);
+
+            int dmg = hpBefore - single.Enemy.CurrentHp;
+            var started = single.Salt.StartedCards;
+            var draw = PileType.Draw.GetPile(single.Holder).Cards;
+            Check(dmg == 6 && single.Holder.Creature.Block == 0,
+                  $"With one layer, nested cardB is blocked while already-charged cardA still completes round 0 (dmg={dmg}, block={single.Holder.Creature.Block}, rem={single.Salt.Remaining}, started=[{Names(started)}], draw=[{Names(draw)}]).");
+            Check(draw.SequenceEqual(new CardModel[] { cardB }),
+                  $"Blocked nested cardB stays in Draw (draw=[{Names(draw)}]).");
+            Check(single.Salt.Remaining == 0 && started.SequenceEqual(new CardModel[] { cardA }),
+                  $"Only cardA is charged (rem={single.Salt.Remaining}, started=[{Names(started)}]).");
+        }
+    }
+
+    private static async Task BlockedRoundZeroSkipsSideEffects()
+    {
+        foreach (bool isPower in new[] { false, true })
+        {
+            using var b = new Battle(holderBudget: 1);
+            var omni = b.State.CreateCard<Omniscience>(b.Holder);
+            CardModel target = isPower
+                ? b.State.CreateCard<Inflame>(b.Holder)
+                : b.State.CreateCard<StrikeIronclad>(b.Holder);
+            var decoy = b.State.CreateCard<DefendIronclad>(b.Holder);
+            PileType.Hand.GetPile(b.Holder).AddInternal(omni);
+            PileType.Draw.GetPile(b.Holder).AddInternal(target);
+            PileType.Draw.GetPile(b.Holder).AddInternal(decoy);
+            b.Salt.SelectedCards.Add(omni);
+
+            int playedEvents = 0;
+            target.Played += () => playedEvents++;
+            var modifyCountSeen = new List<CardModel>();
+            var afterModifySeen = new List<CardModel>();
+            ForcedReplayObserver.Seen = modifyCountSeen;
+            AfterModifyingPlayCountObserver.Seen = afterModifySeen;
+
+            var selector = new OneShotSelector([target]);
+            using (HeadlessNativeApi.UseSelector(b.Run, selector))
+                await b.Play(omni);
+
+            Check(selector.Calls == 1 && PileType.Draw.GetPile(b.Holder).Cards.SequenceEqual(new CardModel[] { decoy }),
+                  "Target selection still completes and decoy stays in Draw.");
+            Check(isPower ? target.Pile == null : PileType.Exhaust.GetPile(b.Holder).Cards.Contains(target),
+                  "Blocked target preserves Power removal or Omniscience Exhaust destination.");
+            Check(playedEvents == 0, "Blocked round 0 must not invoke CardModel.Played.");
+            Check(!modifyCountSeen.Contains(target) && !afterModifySeen.Contains(target),
+                  "Blocked round 0 must not run ModifyCardPlayCount or AfterModifyingCardPlayCount.");
+            Check(!b.BeforeSeen.Contains(target) && !b.AfterSeen.Contains(target) &&
+                  CombatManager.Instance.History.CardPlaysStarted.Select(e => e.CardPlay.Card).SequenceEqual(new CardModel[] { omni }) &&
+                  CombatManager.Instance.History.CardPlaysFinished.Select(e => e.CardPlay.Card).SequenceEqual(new CardModel[] { omni }),
+                  "Blocked round 0 fires no round hooks or history.");
+        }
+    }
+
+    private static async Task MutualKillAndAboutToLoseNotVictory()
+    {
+        using (var b = new Battle(holderBudget: 1))
+        {
+            b.EnterRealPlayPhase();
+            b.Enemy.SetCurrentHpInternal(1);
+            var strike = b.State.CreateCard<StrikeIronclad>(b.Holder);
+            PileType.Hand.GetPile(b.Holder).AddInternal(strike);
+            b.Salt.SelectedCards.Add(strike);
+            NestedDrawCard.Trigger = strike;
+            NestedDrawCard.Action = _ =>
+            {
+                b.Holder.Creature.SetCurrentHpInternal(0);
+                return Task.CompletedTask;
+            };
+
+            await b.Play(strike, b.Enemy);
+
+            Check(!b.Enemy.IsAlive && b.Holder.Creature.IsDead, "Both enemy and holder are dead.");
+            Check(!RoseSaltReplay.IsCombatWon(b.State), "Mutual kill must not be classified as victory.");
+            Check(b.Salt.Active && b.Salt.SelectedCards.Contains(strike) && !CombatManager.Instance.IsPlayerReadyToEndTurn(b.Holder),
+                  "Mutual kill must neither clear state as victory nor trigger forced end.");
+        }
+
+        using (var b = new Battle(holderBudget: 1))
+        {
+            b.EnterRealPlayPhase();
+            b.Enemy.SetCurrentHpInternal(1);
+            var strike = b.State.CreateCard<StrikeIronclad>(b.Holder);
+            PileType.Hand.GetPile(b.Holder).AddInternal(strike);
+            b.Salt.SelectedCards.Add(strike);
+            CombatManager.Instance.LoseCombat();
+            Check(CombatManager.Instance.IsAboutToLose, "Fixture must set IsAboutToLose.");
+
+            await b.Play(strike, b.Enemy);
+
+            Check(!RoseSaltReplay.IsCombatWon(b.State), "IsAboutToLose must prevent victory classification.");
+            Check(b.Salt.Active && b.Salt.SelectedCards.Contains(strike) && !CombatManager.Instance.IsPlayerReadyToEndTurn(b.Holder),
+                  "IsAboutToLose must not call ClearOnVictory or force end turn.");
+        }
+    }
+
+    private static async Task NonCountedOuterWaitsBeforeEnd()
+    {
+        using var b = new Battle(players: 2, holderAtSecondSlot: true, holderBudget: 1);
+        b.EnterRealPlayPhase();
+        var teammate = b.Run.Players[0];
+        var holder = b.Run.Players[1];
+        var salt = RoseSaltCombatState.For(holder);
+        var outer = b.State.CreateCard<DefendIronclad>(holder);
+        var inner = b.State.CreateCard<DefendIronclad>(holder);
+        PileType.Hand.GetPile(holder).AddInternal(outer);
+        PileType.Draw.GetPile(holder).AddInternal(inner);
+
+        bool? readyRightAfterNested = null;
+        bool? requestedRightAfterNested = null;
+        bool? readyAtOuterPlayed = null;
+        outer.Played += () => readyAtOuterPlayed = CombatManager.Instance.IsPlayerReadyToEndTurn(holder);
+        NestedDrawCard.Trigger = outer;
+        NestedDrawCard.Action = async ctx =>
+        {
+            await CardPileCmd.AutoPlayFromDrawPile(ctx, holder, 1, CardPilePosition.Top, false);
+            readyRightAfterNested = CombatManager.Instance.IsPlayerReadyToEndTurn(holder);
+            requestedRightAfterNested = salt.ForcedEndRequested;
+        };
+
+        await b.Play(outer);
+
+        Check(readyRightAfterNested == false && requestedRightAfterNested == true,
+              "Non-counted outer card must hold forced end pending after nested last-layer play finishes.");
+        Check(readyAtOuterPlayed == false, "Forced end must not fire before the outer card completes.");
+        Check(salt.Remaining == 0 && !salt.ForcedEndRequested &&
+              CombatManager.Instance.IsPlayerReadyToEndTurn(holder) &&
+              !CombatManager.Instance.IsPlayerReadyToEndTurn(teammate) &&
+              !CombatManager.Instance.AllPlayersReadyToEndTurn(),
+              "After the outer non-counted card finishes, only the holder turn ends.");
+    }
+
+    private static async Task OrdinaryDrawDoesNotSpendOuterLayer()
+    {
+        using var b = new Battle(holderBudget: 2);
+        var outer = b.State.CreateCard<ShrugItOff>(b.Holder);
+        var draw1 = b.State.CreateCard<DefendIronclad>(b.Holder);
+        var draw2 = b.State.CreateCard<StrikeIronclad>(b.Holder);
+        PileType.Hand.GetPile(b.Holder).AddInternal(outer);
+        PileType.Draw.GetPile(b.Holder).AddInternal(draw1);
+        PileType.Draw.GetPile(b.Holder).AddInternal(draw2);
+        b.Salt.SelectedCards.Add(outer);
+        ForcedReplayObserver.Target = outer;
+        ForcedReplayObserver.ExtraPlays = 1;
+
+        await b.Play(outer);
+
+        Check(b.Holder.Creature.Block == 16 &&
+              PileType.Hand.GetPile(b.Holder).Cards.SequenceEqual(new CardModel[] { draw1, draw2 }) &&
+              b.Salt.Remaining == 0 &&
+              CombatManager.Instance.History.CardPlaysStarted.Count() == 2,
+              "Nested ordinary draws do not consume extra layers; both replay rounds complete.");
     }
 
     private static async Task NestedDrawBlocksOuterReplay()

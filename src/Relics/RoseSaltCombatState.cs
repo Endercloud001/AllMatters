@@ -322,7 +322,8 @@ internal static class RoseSaltAutoPlayStartPatch
         if (state.PendingDrawPileAutoPlayCard != card)
             return;
         state.PendingDrawPileAutoPlayCard = null;
-        state.Start(card);
+        if (state.Start(card))
+            RoseSaltReplay.MarkPrecharged(card);
     }
 }
 

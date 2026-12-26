@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 
@@ -23,7 +24,7 @@ internal static class RoseSaltReplay
 {
     private sealed class OwnerDepth
     {
-        internal int CountedDepth;
+        internal int ActiveDepth;
     }
 
     internal sealed class PrechargeBox
@@ -36,12 +37,14 @@ internal static class RoseSaltReplay
         Player owner,
         bool counted,
         bool firstRoundAlreadyCharged,
+        bool trackDepth,
         PlayFrame? parent)
     {
         internal CardModel Card { get; } = card;
         internal Player Owner { get; } = owner;
         internal bool Counted { get; } = counted;
         internal bool FirstRoundAlreadyCharged { get; } = firstRoundAlreadyCharged;
+        internal bool TrackDepth { get; } = trackDepth;
         internal PlayFrame? Parent { get; } = parent;
     }
 
@@ -61,14 +64,20 @@ internal static class RoseSaltReplay
             CombatTrackers.GetOrCreateValue(combatState).SawPrimaryEnemy = true;
     }
 
+    internal static void MarkPrecharged(CardModel card)
+    {
+        if (CurrentPrecharge.Value is { } box)
+            box.PrechargedCard = card;
+    }
+
     internal static bool HasActivePlay(Player owner)
-        => Depths.TryGetValue(owner, out var depth) && depth.CountedDepth > 0;
+        => Depths.TryGetValue(owner, out var depth) && depth.ActiveDepth > 0;
 
     internal static void EnterPlay(PlayFrame frame)
     {
         ObserveEnemies(frame.Card.CombatState ?? frame.Owner.Creature.CombatState);
-        if (frame.Counted)
-            Depths.GetOrCreateValue(frame.Owner).CountedDepth++;
+        if (frame.TrackDepth)
+            Depths.GetOrCreateValue(frame.Owner).ActiveDepth++;
     }
 
     internal static async Task CompletePlay(Task nativePlay, PlayFrame frame)
@@ -79,9 +88,29 @@ internal static class RoseSaltReplay
         }
         finally
         {
-            if (frame.Counted && Depths.TryGetValue(frame.Owner, out var depth))
-                depth.CountedDepth = Math.Max(0, depth.CountedDepth - 1);
+            if (frame.TrackDepth && Depths.TryGetValue(frame.Owner, out var depth))
+                depth.ActiveDepth = Math.Max(0, depth.ActiveDepth - 1);
             TryConsumeForcedEndIfIdle(frame.Owner);
+        }
+    }
+
+    internal static async Task SkipBlockedCard(
+        CardModel card,
+        PlayerChoiceContext choiceContext,
+        bool fromOmniscience,
+        bool skipCardPileVisuals)
+    {
+        if (card.Type == CardType.Power)
+        {
+            if (fromOmniscience || card.Pile?.Type == PileType.Play)
+                await CardPileCmd.RemoveFromCombat(card, skipCardPileVisuals);
+            return;
+        }
+
+        if (fromOmniscience || (card.Pile?.Type == PileType.Play && card.Keywords.Contains(CardKeyword.Exhaust)))
+        {
+            if (card.Pile != null && card.Pile.Type != PileType.Exhaust)
+                await CardCmd.Exhaust(choiceContext, card, causedByEthereal: false, skipCardPileVisuals);
         }
     }
 
@@ -116,11 +145,11 @@ internal static class RoseSaltReplay
 
     internal static bool IsCombatWon(ICombatState? combatState)
     {
-        if (combatState != null && CombatManager.Instance.IsEnding &&
-            !combatState.Players.All(player => player.Creature.IsDead))
-            return true;
-        if (combatState == null)
+        if (combatState == null || CombatManager.Instance.IsAboutToLose ||
+            combatState.Players.All(player => player.Creature.IsDead))
             return false;
+        if (CombatManager.Instance.IsEnding)
+            return true;
 
         ObserveEnemies(combatState);
         if (combatState.Enemies.Any(enemy => enemy != null && enemy.IsPrimaryEnemy && enemy.IsAlive))
@@ -162,6 +191,7 @@ internal static class RoseSaltReplay
         // Only consume and dispatch EndTurn during a real active player turn.
         // Headless P0 tests keep Phase == PlayerTurnPhase.None so they can inspect ForcedEndRequested.
         if (!CombatManager.Instance.IsInProgress || CombatManager.Instance.IsOverOrEnding ||
+            CombatManager.Instance.IsAboutToLose ||
             combatState == null || combatState.CurrentSide != CombatSide.Player ||
             owner.PlayerCombatState?.Phase != PlayerTurnPhase.Play)
             return;
@@ -213,47 +243,15 @@ internal static class RoseSaltAutoPlayPrechargeScope
     }
 }
 
-[HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardAutoPlayed))]
-internal static class RoseSaltBeforeAutoPlayPrecharge
-{
-    internal readonly struct PrechargeSnapshot(RoseSaltCombatState state, int startedCount, RoseSaltReplay.PrechargeBox box)
-    {
-        internal RoseSaltCombatState State { get; } = state;
-        internal int StartedCount { get; } = startedCount;
-        internal RoseSaltReplay.PrechargeBox Box { get; } = box;
-    }
-
-    [HarmonyPriority(Priority.First)]
-    private static void Prefix(CardModel card, out PrechargeSnapshot? __state)
-    {
-        __state = null;
-        if (RoseSaltReplay.CurrentPrecharge.Value is not { } box)
-            return;
-        if (!card.Owner.Relics.OfType<RoseSalt>().Any())
-            return;
-        var state = RoseSaltCombatState.For(card.Owner);
-        if (ReferenceEquals(state.PendingDrawPileAutoPlayCard, card))
-            __state = new PrechargeSnapshot(state, state.StartedCards.Count, box);
-    }
-
-    [HarmonyPriority(Priority.Last)]
-    private static void Postfix(CardModel card, PrechargeSnapshot? __state)
-    {
-        if (__state is not { } before)
-            return;
-        if (before.State.PendingDrawPileAutoPlayCard == null &&
-            before.State.StartedCards.Count == before.StartedCount + 1 &&
-            ReferenceEquals(before.State.StartedCards[^1], card))
-        {
-            before.Box.PrechargedCard = card;
-        }
-    }
-}
-
 [HarmonyPatch(typeof(CardModel), nameof(CardModel.OnPlayWrapper))]
 internal static class RoseSaltOnPlayTracker
 {
-    private static void Prefix(CardModel __instance, out RoseSaltReplay.PlayFrame __state)
+    private static bool Prefix(
+        CardModel __instance,
+        PlayerChoiceContext choiceContext,
+        bool skipCardPileVisuals,
+        out RoseSaltReplay.PlayFrame __state,
+        ref Task __result)
     {
         bool precharged = false;
         if (RoseSaltReplay.CurrentPrecharge.Value is { } box && ReferenceEquals(box.PrechargedCard, __instance))
@@ -265,10 +263,12 @@ internal static class RoseSaltOnPlayTracker
         var owner = __instance.Owner;
         bool hasRoseSalt = owner.Relics.OfType<RoseSalt>().Any();
         var state = hasRoseSalt ? RoseSaltCombatState.For(owner) : null;
-        bool counted = state is { Active: true } &&
+        bool active = state is { Active: true };
+        bool fromOmniscience = OmniscienceResolution.IsRepeating(__instance);
+        bool counted = active &&
             (precharged ||
-             state.SelectedCards.Contains(__instance) ||
-             OmniscienceResolution.IsRepeating(__instance) ||
+             state!.SelectedCards.Contains(__instance) ||
+             fromOmniscience ||
              __instance.Pile?.Type == PileType.Draw);
 
         var frame = new RoseSaltReplay.PlayFrame(
@@ -276,16 +276,32 @@ internal static class RoseSaltOnPlayTracker
             owner,
             counted,
             precharged,
+            active,
             RoseSaltReplay.CurrentFrame.Value);
         RoseSaltReplay.CurrentFrame.Value = frame;
         RoseSaltReplay.EnterPlay(frame);
         __state = frame;
+
+        if (counted && !precharged)
+        {
+            var combatState = __instance.CombatState ?? owner.Creature.CombatState;
+            bool won = RoseSaltReplay.IsCombatWon(combatState);
+            if (won)
+                RoseSaltReplay.ClearOnVictory(owner);
+            if (won || !CombatManager.Instance.IsInProgress || owner.Creature.IsDead || !state!.CanStart)
+            {
+                __result = RoseSaltReplay.SkipBlockedCard(__instance, choiceContext, fromOmniscience, skipCardPileVisuals);
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private static void Postfix(RoseSaltReplay.PlayFrame __state, ref Task __result)
     {
         RoseSaltReplay.CurrentFrame.Value = __state.Parent;
-        if (__state.Counted)
+        if (__state.TrackDepth)
             __result = RoseSaltReplay.CompletePlay(__result, __state);
     }
 }
