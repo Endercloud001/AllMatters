@@ -5,6 +5,7 @@ using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
 
 namespace AllMatters.Relics;
@@ -16,8 +17,25 @@ namespace AllMatters.Relics;
 internal sealed class RoseSaltCombatState
 {
     private static readonly ConditionalWeakTable<Player, RoseSaltCombatState> States = new();
+    private static readonly List<WeakReference<Player>> KnownPlayers = [];
 
-    internal static RoseSaltCombatState For(Player player) => States.GetValue(player, _ => new());
+    internal static RoseSaltCombatState For(Player player)
+    {
+        var state = States.GetValue(player, _ =>
+        {
+            KnownPlayers.Add(new WeakReference<Player>(player));
+            return new RoseSaltCombatState();
+        });
+        return state;
+    }
+
+    internal static void ClearAll()
+    {
+        foreach (var reference in KnownPlayers.ToArray())
+            if (reference.TryGetTarget(out var player) && States.TryGetValue(player, out var state))
+                state.Clear();
+        KnownPlayers.RemoveAll(reference => !reference.TryGetTarget(out _));
+    }
 
     internal int Remaining { get; private set; }
     internal int DrawAttempts { get; private set; }
@@ -47,10 +65,17 @@ internal sealed class RoseSaltCombatState
 
     internal bool Start(CardModel card)
     {
+        if (!TryStart())
+            return false;
+        StartedCards.Add(card);
+        return true;
+    }
+
+    internal bool TryStart()
+    {
         if (!CanStart)
             return false;
         Remaining--;
-        StartedCards.Add(card);
         return true;
     }
 
@@ -112,6 +137,10 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             // would move them to a result pile before the Rose Salt budget check.
             if (card == null || card.Keywords.Contains(CardKeyword.Unplayable))
                 break;
+            // Query the same play gate before moving the card. This keeps cards
+            // blocked by a hook in their original draw-pile position as well.
+            if (!Hook.ShouldPlay(player.Creature.CombatState, card, out _, AutoPlayType.Default))
+                break;
 
             cardModification(card);
             await CardPileCmd.Add(card, PileType.Play);
@@ -121,4 +150,38 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             await CardCmd.AutoPlay(context, card, null);
         }
     }
+}
+
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.AfterAutoPostPlayPhaseEntered))]
+internal static class RoseSaltTurnStartPatch
+{
+    private static void Postfix(Player player, ref Task __result)
+    {
+        if (!HasRoseSalt(player))
+            return;
+        __result = ResetAfterAutoPlay(__result, player);
+    }
+
+    private static async Task ResetAfterAutoPlay(Task original, Player player)
+    {
+        await original;
+        RoseSaltCombatState.For(player).BeginTurn();
+    }
+
+    private static bool HasRoseSalt(Player player) =>
+        player.Relics.Any(relic => relic.GetType().Name is "RoseSalt" or "RoseSaltRelic");
+}
+
+[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.AfterCombatEnd))]
+internal static class RoseSaltCombatEndPatch
+{
+    private static void Postfix() => RoseSaltCombatState.ClearAll();
+}
+
+// Both game branches retain this private transition method, while its parameter
+// list differs. A parameterless prefix therefore works against both assemblies.
+[HarmonyPatch(typeof(CombatManager), "AfterAllPlayersReadyToBeginEnemyTurn")]
+internal static class RoseSaltEnemyTurnPatch
+{
+    private static void Prefix() => RoseSaltCombatState.ClearAll();
 }
