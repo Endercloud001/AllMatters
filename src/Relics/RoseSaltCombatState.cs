@@ -33,6 +33,11 @@ internal sealed class RoseSaltCombatState
     internal bool ForcedEndRequested { get; private set; }
     internal CardModel? PendingDrawPileAutoPlayCard { get; set; }
     internal Action<List<CardModel>>? PendingShuffleCheck { get; set; }
+    // A selected instance stays eligible across pile changes. Membership is independent
+    // of the ordered choice result used for movement and synchronization.
+    internal HashSet<CardModel> SelectedCards { get; } = new(ReferenceEqualityComparer.Instance);
+    internal HashSet<CardModel> LockedCards { get; } = new(ReferenceEqualityComparer.Instance);
+    internal bool SelectionConfirmed { get; set; }
     internal int Remaining { get; private set; }
     internal int DrawAttempts { get; private set; }
     internal int RandomSamples { get; private set; }
@@ -42,6 +47,9 @@ internal sealed class RoseSaltCombatState
     internal void BeginTurn(int amount = 6)
     {
         Active = true;
+        SelectionConfirmed = false;
+        SelectedCards.Clear();
+        LockedCards.Clear();
         PendingShuffleCheck = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
@@ -55,6 +63,9 @@ internal sealed class RoseSaltCombatState
     internal void Clear()
     {
         Active = false;
+        SelectionConfirmed = false;
+        SelectedCards.Clear();
+        LockedCards.Clear();
         PendingShuffleCheck = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
