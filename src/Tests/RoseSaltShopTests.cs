@@ -1,0 +1,570 @@
+using AllMatters.Jigsaw;
+using AllMatters.Relics;
+using AllMatters.Shops;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Context;
+using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Relics;
+using MegaCrit.Sts2.Core.Factories;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Acts;
+using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Relics;
+using MegaCrit.Sts2.Core.Multiplayer;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves.Managers;
+using MegaCrit.Sts2.Core.Saves.Migrations;
+using MegaCrit.Sts2.Core.Saves.Test;
+using MegaCrit.Sts2.Core.Unlocks;
+
+// Standalone test suite for #149 (Rose Salt P3 multiplayer shop & cross-shop limits).
+// Registration note: HelloWorldTests.cs is a shared hotspot outside P3 ownership, so
+// integrate by adding `.Concat(RoseSaltShopTests.Cases)` to HelloWorldTests.Run.
+internal static class RoseSaltShopTests
+{
+    private const decimal TestMarkupMultiplier = 1.2m;
+    private static bool testMarkupEnabled;
+
+    internal static (string Name, Func<Task> Test)[] Cases =>
+    [
+        ("Rose Salt is excluded from standard pools and rewards but deserializes by ModelId", ExcludedFromStandardPools),
+        ("Rose Salt first normal shop and unknown-room shop consume guarantee and fill third slot", FirstNormalAndUnknownShops),
+        ("Rose Salt is skipped by FakeMerchant, Blitz, temporary trade, and Jigsaw old shop restore", NonNormalSourcesAndOldRestore),
+        ("Rose Salt base price covers 1 and 325 without jitter, clamps final price to 1, and allows markup above 325", PriceBoundsAndModifiers),
+        ("Rose Salt keeps two players inventory, price, RNG stream, gold, and purchase limit independent", TwoPlayersIndependent),
+        ("Rose Salt public remote purchase backfills history and rejects duplicate, wrong slot, and wrong item", PublicRemoteHistoryAndRejections),
+        ("Rose Salt beta validated purchase rejects wrong slot, duplicate, same-ID different item, wrong price, and repurchase", BetaValidatedPurchaseAndRejections),
+        ("Rose Salt purchase limit, guarantee, and unsold price survive native save and reload", SaveReloadPersistence)
+    ];
+
+    private static async Task ExcludedFromStandardPools()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        var (run, player) = CreateRun("RS_POOL_1");
+        try
+        {
+            var roseSalt = ModelDb.Relic<RoseSalt>();
+            Check(roseSalt.Id.Entry == "ALL_MATTERS_ROSE_SALT", "Rose Salt uses the agreed model ID.");
+            Check(roseSalt.Rarity == RelicRarity.Shop, "Rose Salt uses Shop rarity.");
+            Check(!roseSalt.IsAllowedInShops, "Rose Salt is blocked from normal random shop pulls.");
+            Check(!roseSalt.IsAllowed(run), "Rose Salt is blocked from standard run relic pulls.");
+
+            if (!player.RelicGrabBag.IsPopulated)
+                player.RelicGrabBag.Populate(player, run.Rng.UpFront);
+            Check(!player.RelicGrabBag.Contains(roseSalt), "Rose Salt must not enter the standard player RelicGrabBag.");
+
+            var deserialized = ModelDb.GetById<RelicModel>(roseSalt.Id);
+            Check(deserialized is RoseSalt, "ModelDb must still resolve Rose Salt for debug commands and save deserialization.");
+
+            var pulled = RelicFactory.PullNextRelicFromFront(player, RelicRarity.Shop, r => r.IsAllowed(run));
+            Check(pulled is not RoseSalt, "Standard reward pulls must never yield Rose Salt.");
+            await Task.CompletedTask;
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+    }
+
+    private static async Task FirstNormalAndUnknownShops()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas");
+        var (run, player) = CreateRun("RS_FIRST_1");
+        try
+        {
+            Check(!RoseSaltShopState.IsFirstNormalShopConsumed(player), "Guarantee starts unconsumed.");
+
+            // Act 2 first shop still guarantees Rose Salt when no shop was entered in Act 1.
+            run.CurrentActIndex = 1;
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var firstInventory = GetInventory((MerchantRoom)run.CurrentRoom!, player);
+            Check(firstInventory.RelicEntries.Count == 3, "Normal shop keeps all 3 relic slots.");
+            Check(firstInventory.RelicEntries[2].Model is RoseSalt, "First normal shop places Rose Salt in the 3rd relic slot.");
+            Check(RoseSaltShopState.IsFirstNormalShopConsumed(player), "Entering first normal shop consumes guarantee immediately.");
+            int firstBase = RoseSaltShopState.GetBaseCost(firstInventory.RelicEntries[2]);
+            Check(firstBase is >= RoseSalt.MinShopPrice and <= RoseSalt.MaxShopPrice,
+                $"First shop Rose Salt base price must be in 1..325, got {firstBase}.");
+
+            // Leave without buying -> subsequent normal shops roll independently (20%).
+            bool sawOffered = false;
+            bool sawNotOffered = false;
+            for (int i = 0; i < 60 && (!sawOffered || !sawNotOffered); i++)
+            {
+                await RunManager.Instance.EnterRoom(new MerchantRoom());
+                var inv = GetInventory((MerchantRoom)run.CurrentRoom!, player);
+                Check(inv.RelicEntries.Count == 3, "Subsequent normal shop keeps all 3 relic slots.");
+                if (inv.RelicEntries[2].Model is RoseSalt)
+                    sawOffered = true;
+                else
+                    sawNotOffered = true;
+            }
+            Check(sawOffered && sawNotOffered,
+                $"Unsold Rose Salt must re-offer independently in later normal shops (offered={sawOffered}, notOffered={sawNotOffered}).");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+
+        // Unknown (?) room opening a normal shop consumes guarantee and offers Rose Salt in slot 2.
+        var (unknownRun, unknownPlayer) = CreateRun("RS_UNKNOWN_1");
+        try
+        {
+            unknownRun.AppendToMapPointHistory(MapPointType.Unknown, RoomType.Shop, null);
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var unknownInventory = GetInventory((MerchantRoom)unknownRun.CurrentRoom!, unknownPlayer);
+            Check(unknownInventory.RelicEntries.Count == 3 && unknownInventory.RelicEntries[2].Model is RoseSalt,
+                "An unknown-room normal shop places Rose Salt in slot 3.");
+            Check(RoseSaltShopState.IsFirstNormalShopConsumed(unknownPlayer),
+                "An unknown-room normal shop consumes the first-shop guarantee.");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+    }
+
+    private static async Task NonNormalSourcesAndOldRestore()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas");
+        var (run, player) = CreateRun("RS_NONNORMAL_1");
+        try
+        {
+            // FakeMerchant builds its inventory directly without CreateForNormalMerchant.
+            var fakeEntry = new MerchantRelicEntry(ModelDb.Relic<FakeAnchor>().ToMutable(), player);
+#if STS2_PUBLIC
+            var fakeInventory = new MerchantInventory(player);
+            fakeInventory.AddRelicEntry(fakeEntry);
+#else
+            var fakeInventory = new MerchantInventory(player, [], [], [fakeEntry], [], null, []);
+#endif
+            Check(!RoseSaltShopState.IsFirstNormalShopConsumed(player) && fakeInventory.RelicEntries.All(e => e.Model is not RoseSalt),
+                "FakeMerchant must not offer Rose Salt or consume guarantee.");
+
+            // Temporary trade pulls from RelicFactory.
+            if (!player.RelicGrabBag.IsPopulated)
+                player.RelicGrabBag.Populate(player, run.Rng.UpFront);
+#if STS2_PUBLIC
+            var tradeRelic = RelicFactory.PullNextRelicFromFront(player);
+#else
+            var tradeRelic = RelicFactory.PullNextRelicFromFront(player, player.PlayerRng.Rewards);
+#endif
+            Check(tradeRelic is not RoseSalt && !RoseSaltShopState.IsFirstNormalShopConsumed(player),
+                "Temporary relic trade must not yield Rose Salt or consume guarantee.");
+
+#if !STS2_PUBLIC
+            var blitzInventory = MerchantInventory.CreateForBlitzMerchant(player);
+            Check(!RoseSaltShopState.IsFirstNormalShopConsumed(player) && blitzInventory.RelicEntries.All(e => e.Model is not RoseSalt),
+                "Blitz merchant must not offer Rose Salt or consume guarantee.");
+#endif
+
+            // Now enter a real normal shop once, save via JigsawNativeShopPersistence,
+            // verify restoring an old shop does NOT consume guarantee or re-roll price/RNG.
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+
+        JigsawShopInventory saved;
+        int origBase;
+        var (restoreRun, restorePlayer) = CreateRun("RS_RESTORE_1");
+        try
+        {
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var orig = GetInventory((MerchantRoom)restoreRun.CurrentRoom!, restorePlayer);
+            origBase = RoseSaltShopState.GetBaseCost(orig.RelicEntries[2]);
+            saved = JigsawNativeShopPersistence.Capture(orig);
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+
+        // Simulate a player whose guarantee is not yet consumed restoring an old shop snapshot.
+        var (freshRun, freshPlayer) = CreateRun("RS_RESTORE_FRESH");
+        try
+        {
+            ulong rngBefore = HeadlessTestSetup.RngPosition(freshPlayer.PlayerRng.Shops);
+            var rebuilt = JigsawNativeShopPersistence.Restore(freshPlayer, saved);
+            Check(!RoseSaltShopState.IsFirstNormalShopConsumed(freshPlayer),
+                "Restoring a persisted old shop must not consume the first-shop guarantee.");
+            Check(rebuilt.RelicEntries[2].Model is RoseSalt && RoseSaltShopState.GetBaseCost(rebuilt.RelicEntries[2]) == origBase,
+                "Restoring an old shop keeps Rose Salt and its exact persisted base price.");
+            Check(HeadlessTestSetup.RngPosition(freshPlayer.PlayerRng.Shops) == rngBefore,
+                "Restoring an old shop must not consume shop RNG.");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+    }
+
+    private static async Task PriceBoundsAndModifiers()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas");
+        var (run, player) = CreateRun("RS_PRICE_1");
+        var harmony = new Harmony("AllMatters.RoseSaltPriceTest");
+        try
+        {
+            // Verify uniform roll spans both 1 and 325 inclusive and never leaves 1..325.
+            bool hitMin = false, hitMax = false;
+            for (int i = 0; i < 6000; i++)
+            {
+                int price = RoseSaltShopState.RollBasePrice(player);
+                Check(price is >= RoseSalt.MinShopPrice and <= RoseSalt.MaxShopPrice,
+                    $"Rolled Rose Salt price out of bounds: {price}.");
+                if (price == RoseSalt.MinShopPrice) hitMin = true;
+                if (price == RoseSalt.MaxShopPrice) hitMax = true;
+                if (hitMin && hitMax) break;
+            }
+            Check(hitMin && hitMax, $"Expected rolls to hit both 1 and 325 (min={hitMin}, max={hitMax}).");
+
+            // Base price 1 with MembershipCard (50% off => raw 0) clamps to minimum final price 1.
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            await RelicCmd.Obtain(ModelDb.Relic<MembershipCard>().ToMutable(), player);
+            var inv = GetInventory((MerchantRoom)run.CurrentRoom!, player);
+            var entry = inv.RelicEntries[2];
+            Check(entry.Model is RoseSalt, "Slot 3 contains Rose Salt.");
+            RoseSaltShopState.SetBaseCost(entry, 1);
+            Check(entry.Cost == 1, $"Base price 1 with 50% discount must clamp to 1, got {entry.Cost}.");
+
+            player.Gold = 0;
+            bool failedZero = !(await PurchaseUnsynced(entry, inv));
+            Check(failedZero && player.Gold == 0 && entry.IsStocked && !RoseSaltShopState.HasPurchased(player),
+                "Player with 0 gold cannot buy a minimum-price-1 Rose Salt.");
+
+            player.Gold = 1;
+            Check(await PurchaseUnsynced(entry, inv) && player.Gold == 0 && !entry.IsStocked && RoseSaltShopState.HasPurchased(player),
+                "Player with 1 gold buys discounted Rose Salt for final price 1.");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+
+        // Base price 325 with 1.2x markup exceeds 325 (390) and requires 390 gold.
+        harmony.Patch(
+            AccessTools.Method(typeof(Hook), nameof(Hook.ModifyMerchantPrice)),
+            postfix: new HarmonyMethod(typeof(RoseSaltShopTests), nameof(ApplyTestMarkup)));
+        testMarkupEnabled = true;
+
+        var (markupRun, markupPlayer) = CreateRun("RS_PRICE_MARKUP");
+        try
+        {
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var markupInv = GetInventory((MerchantRoom)markupRun.CurrentRoom!, markupPlayer);
+            var markupEntry = markupInv.RelicEntries[2];
+            RoseSaltShopState.SetBaseCost(markupEntry, 325);
+            ulong rngBefore = HeadlessTestSetup.RngPosition(markupPlayer.PlayerRng.Shops);
+            Check(markupEntry.Cost == 390, $"Base price 325 with 1.2x markup must be 390, got {markupEntry.Cost}.");
+            Check(RoseSaltShopState.GetBaseCost(markupEntry) == 325, "Price modifier must not overwrite persisted base price.");
+            Check(HeadlessTestSetup.RngPosition(markupPlayer.PlayerRng.Shops) == rngBefore, "Reading modified price must not re-roll RNG.");
+
+            markupPlayer.Gold = 325;
+            Check(!(await PurchaseUnsynced(markupEntry, markupInv)) && markupPlayer.Gold == 325 && markupEntry.IsStocked,
+                "325 gold must not buy a 390-gold marked-up Rose Salt.");
+
+            markupPlayer.Gold = 400;
+            Check(await PurchaseUnsynced(markupEntry, markupInv) && markupPlayer.Gold == 10 && !markupEntry.IsStocked,
+                "400 gold buys a 390-gold marked-up Rose Salt leaving 10 gold.");
+        }
+        finally
+        {
+            testMarkupEnabled = false;
+            harmony.UnpatchAll(harmony.Id);
+            RunManager.Instance.CleanUp(false);
+        }
+    }
+
+    private static async Task TwoPlayersIndependent()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas");
+        var (run, p1, p2) = CreateTwoPlayerRun("RS_TWO_1");
+        try
+        {
+            p1.Gold = 1000;
+            p2.Gold = 1000;
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var room = (MerchantRoom)run.CurrentRoom!;
+            var inv1 = GetInventory(room, p1);
+            var inv2 = GetInventory(room, p2);
+            var salt1 = inv1.RelicEntries[2];
+            var salt2 = inv2.RelicEntries[2];
+
+            Check(salt1.Model is RoseSalt && salt2.Model is RoseSalt, "Both players get Rose Salt in their own first normal shop.");
+            int price1 = salt1.Cost;
+            int price2 = salt2.Cost;
+            ulong rng2Before = HeadlessTestSetup.RngPosition(p2.PlayerRng.Shops);
+
+            // Player 1 buys; Player 2 is completely unaffected.
+            Check(await PurchaseUnsynced(salt1, inv1), "Player 1 buys Rose Salt.");
+            Check(p1.Gold == 1000 - price1 && !salt1.IsStocked && RoseSaltShopState.HasPurchased(p1),
+                "Player 1 purchase deducts only Player 1 gold and records purchase.");
+            Check(p2.Gold == 1000 && salt2.IsStocked && salt2.Model is RoseSalt && salt2.Cost == price2
+                && !RoseSaltShopState.HasPurchased(p2) && HeadlessTestSetup.RngPosition(p2.PlayerRng.Shops) == rng2Before,
+                "Player 1 purchase must not affect Player 2 inventory, price, gold, RNG, or eligibility.");
+
+            // Player 2 buys independently.
+            Check(await PurchaseUnsynced(salt2, inv2), "Player 2 buys Rose Salt independently.");
+            Check(p2.Gold == 1000 - price2 && !salt2.IsStocked && RoseSaltShopState.HasPurchased(p2),
+                "Player 2 purchase settles independently.");
+            Check(p1.Gold == 1000 - price1, "Player 2 purchase must not alter Player 1 gold.");
+
+            // Player 1 loses Rose Salt -> purchase limit MUST NOT reset!
+            var p1Salt = p1.Relics.OfType<RoseSalt>().Single();
+            await RelicCmd.Remove(p1Salt);
+            Check(!p1.Relics.OfType<RoseSalt>().Any(), "Player 1 no longer holds Rose Salt.");
+            Check(RoseSaltShopState.HasPurchased(p1), "Losing Rose Salt must not clear purchase history.");
+
+            for (int i = 0; i < 40; i++)
+            {
+                await RunManager.Instance.EnterRoom(new MerchantRoom());
+                var laterInv = GetInventory((MerchantRoom)run.CurrentRoom!, p1);
+                Check(laterInv.RelicEntries.All(e => e.Model is not RoseSalt),
+                    "After buying and losing Rose Salt, future normal shops must never offer it again.");
+            }
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+    }
+
+    private static async Task PublicRemoteHistoryAndRejections()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas");
+        var (run, p1, p2) = CreateTwoPlayerRun("RS_PUB_SYNC_1");
+        try
+        {
+            p1.Gold = 500;
+            p2.Gold = 500;
+            run.AppendToMapPointHistory(MapPointType.Shop, RoomType.Shop, null);
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var room = (MerchantRoom)run.CurrentRoom!;
+            var inv1 = GetInventory(room, p1);
+            var inv2 = GetInventory(room, p2);
+            var salt1 = inv1.RelicEntries[2];
+            var receipt = RoseSaltShopProtocol.CaptureReceipt(p1, inv1, salt1);
+
+            // Wrong player slot must be rejected before mutating history or stock.
+            var wrongSlot = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p2, receipt, inv2);
+            Check(!wrongSlot.Accepted && wrongSlot.Rejection == RoseSaltPurchaseRejection.WrongPlayerSlot,
+                "Wrong player slot must be rejected.");
+            Check(p2.Gold == 500 && inv2.RelicEntries[2].IsStocked && !RoseSaltShopState.HasPurchased(p2),
+                "Wrong slot rejection leaves Player 2 untouched.");
+
+            // Same slot, different item must be rejected.
+            var wrongItemReceipt = receipt with { ModelId = ModelDb.Relic<BurningBlood>().Id.ToString() };
+            var wrongItem = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, wrongItemReceipt, inv1);
+            Check(!wrongItem.Accepted && wrongItem.Rejection == RoseSaltPurchaseRejection.WrongItem,
+                "Same slot with different item must be rejected.");
+            Check(salt1.IsStocked && !RoseSaltShopState.HasPurchased(p1),
+                "Wrong item rejection leaves slot and eligibility untouched.");
+
+            // Valid remote history backfill marks BoughtRelics, purchase limit, and clears slot without double deducting gold.
+            var applied = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, receipt, inv1);
+            Check(applied.Accepted && applied.Rejection == RoseSaltPurchaseRejection.None,
+                "Valid public remote receipt must be accepted.");
+            var p1History = run.CurrentMapPointHistoryEntry!.GetEntry(p1.NetId);
+            Check(p1History.BoughtRelics.Count(id => id == ModelDb.Relic<RoseSalt>().Id) == 1,
+                "Remote purchase must backfill BoughtRelics once.");
+            Check(RoseSaltShopState.HasPurchased(p1) && !salt1.IsStocked && p1.Gold == 500,
+                "Remote history backfill marks purchased and clears slot without double deducting gold.");
+
+            // Duplicate delivery must be rejected with zero side effects.
+            var duplicate = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, receipt, inv1);
+            Check(!duplicate.Accepted && duplicate.Rejection == RoseSaltPurchaseRejection.DuplicateDelivery,
+                "Duplicate remote delivery must be rejected.");
+            Check(p1History.BoughtRelics.Count(id => id == ModelDb.Relic<RoseSalt>().Id) == 1 && p1.Gold == 500,
+                "Duplicate remote delivery must not duplicate history or deduct gold.");
+
+            // Repurchase after already purchased (using a fresh Rose Salt entry) fails without deducting gold.
+            var freshEntry = new MerchantRelicEntry(ModelDb.Relic<RoseSalt>().ToMutable(), p1);
+            RoseSaltShopState.SetBaseCost(freshEntry, 50);
+            Check(!(await PurchaseUnsynced(freshEntry, inv1)) && p1.Gold == 500 && RoseSaltShopState.HasPurchased(p1),
+                "Already purchased player cannot buy Rose Salt again even via a direct entry.");
+
+#if STS2_PUBLIC
+            // Outgoing public sync captures receipt after local purchase on Player 2.
+            RoseSaltPurchaseReceipt? sent = null;
+            RoseSaltShopProtocol.PublicRequestOverride = r => { sent = r; return true; };
+            try
+            {
+                var salt2 = inv2.RelicEntries[2];
+                int expectedPrice2 = salt2.Cost;
+                Check(await PurchaseUnsynced(salt2, inv2), "Player 2 local public purchase succeeds.");
+                Check(sent != null && sent.SenderNetId == p2.NetId && sent.FinalPrice == expectedPrice2
+                    && sent.ModelId == ModelDb.Relic<RoseSalt>().Id.ToString(),
+                    "Public local purchase must emit receipt with owner, model ID, and final price.");
+            }
+            finally { RoseSaltShopProtocol.PublicRequestOverride = null; }
+#endif
+        }
+        finally
+        {
+            RoseSaltShopProtocol.PublicRequestOverride = null;
+            RunManager.Instance.CleanUp(false);
+        }
+    }
+
+    private static async Task BetaValidatedPurchaseAndRejections()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas");
+        var (run, p1, p2) = CreateTwoPlayerRun("RS_BETA_VAL_1");
+        try
+        {
+            p1.Gold = 500;
+            p2.Gold = 500;
+            run.AppendToMapPointHistory(MapPointType.Shop, RoomType.Shop, null);
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var room = (MerchantRoom)run.CurrentRoom!;
+            var inv1 = GetInventory(room, p1);
+            var inv2 = GetInventory(room, p2);
+            var salt1 = inv1.RelicEntries[2];
+            var receipt = RoseSaltShopProtocol.CaptureReceipt(p1, inv1, salt1);
+
+            // 1. Wrong player slot
+            var wrongSlot = await RoseSaltShopProtocol.TryExecuteBetaPurchase(run, p2, inv2, receipt);
+            Check(!wrongSlot.Accepted && wrongSlot.Rejection == RoseSaltPurchaseRejection.WrongPlayerSlot && p2.Gold == 500,
+                "Wrong player slot must fail without deducting gold.");
+
+            // 2. Same entry ID, different item model
+            var wrongItem = await RoseSaltShopProtocol.TryExecuteBetaPurchase(run, p1, inv1,
+                receipt with { ModelId = ModelDb.Relic<BurningBlood>().Id.ToString() });
+            Check(!wrongItem.Accepted && wrongItem.Rejection == RoseSaltPurchaseRejection.WrongItem && p1.Gold == 500 && salt1.IsStocked,
+                "Same entry ID with different item must fail before deducting gold.");
+
+            // 3. Wrong base price
+            var wrongBase = await RoseSaltShopProtocol.TryExecuteBetaPurchase(run, p1, inv1,
+                receipt with { BasePrice = receipt.BasePrice + 1 });
+            Check(!wrongBase.Accepted && wrongBase.Rejection == RoseSaltPurchaseRejection.WrongBasePrice && p1.Gold == 500 && salt1.IsStocked,
+                "Mismatched base price must fail before deducting gold.");
+
+            // 4. Wrong final price
+            var wrongFinal = await RoseSaltShopProtocol.TryExecuteBetaPurchase(run, p1, inv1,
+                receipt with { FinalPrice = receipt.FinalPrice + 10 });
+            Check(!wrongFinal.Accepted && wrongFinal.Rejection == RoseSaltPurchaseRejection.WrongFinalPrice && p1.Gold == 500 && salt1.IsStocked,
+                "Mismatched final price must fail before deducting gold.");
+
+            // 5. Valid purchase succeeds once
+            var valid = await RoseSaltShopProtocol.TryExecuteBetaPurchase(run, p1, inv1, receipt);
+            Check(valid.Accepted && valid.Rejection == RoseSaltPurchaseRejection.None,
+                "Valid receipt executes purchase once.");
+            Check(p1.Gold == 500 - receipt.FinalPrice && p1.Relics.OfType<RoseSalt>().Count() == 1
+                && RoseSaltShopState.HasPurchased(p1) && !salt1.IsStocked,
+                "Valid receipt deducts gold once, grants Rose Salt, records limit, and clears slot.");
+
+            // 6. Duplicate delivery fails without deducting gold
+            var duplicate = await RoseSaltShopProtocol.TryExecuteBetaPurchase(run, p1, inv1, receipt);
+            Check(!duplicate.Accepted && duplicate.Rejection == RoseSaltPurchaseRejection.DuplicateDelivery
+                && p1.Gold == 500 - receipt.FinalPrice && p1.Relics.OfType<RoseSalt>().Count() == 1,
+                "Duplicate delivery must fail without charging or duplicating relic.");
+
+            // 7. Losing relic and retrying with a fresh entry + fresh trade key still fails as AlreadyPurchased
+            await RelicCmd.Remove(p1.Relics.OfType<RoseSalt>().Single());
+            var freshEntry = new MerchantRelicEntry(ModelDb.Relic<RoseSalt>().ToMutable(), p1);
+            RoseSaltShopState.SetBaseCost(freshEntry, 50);
+            var freshInv = new MerchantInventory(p1);
+#if STS2_PUBLIC
+            freshInv.AddRelicEntry(freshEntry);
+#else
+            ((List<MerchantRelicEntry>)AccessTools.Field(typeof(MerchantInventory), "_relicEntries").GetValue(freshInv)!).Add(freshEntry);
+            freshEntry.Id = 99;
+#endif
+            var secondReceipt = RoseSaltShopProtocol.CaptureReceipt(p1, freshInv, freshEntry, "fresh-trade-after-loss");
+            var repurchase = await RoseSaltShopProtocol.TryExecuteBetaPurchase(run, p1, freshInv, secondReceipt);
+            Check(!repurchase.Accepted && repurchase.Rejection == RoseSaltPurchaseRejection.AlreadyPurchased
+                && p1.Gold == 500 - receipt.FinalPrice && RoseSaltShopState.HasPurchased(p1) && !p1.Relics.OfType<RoseSalt>().Any(),
+                "Already-purchased player who lost Rose Salt must still be rejected without deducting gold or resetting limit.");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+    }
+
+    private static async Task SaveReloadPersistence()
+    {
+        RoseSaltShopBootstrap.Prepare();
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas");
+        var io = new MockGodotFileIo("rose-salt-save-149");
+        var saves = new RunSaveManager(149, io, new MigrationManager(io), forceSynchronous: true);
+        var (run, player) = CreateRun("RS_SAVE_1");
+        try
+        {
+            RunManager.Instance.GenerateRooms();
+            player.Gold = 500;
+            run.AppendToMapPointHistory(MapPointType.Shop, RoomType.Shop, null);
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var inv = GetInventory((MerchantRoom)run.CurrentRoom!, player);
+            var salt = inv.RelicEntries[2];
+            int origBase = RoseSaltShopState.GetBaseCost(salt);
+            var savedStock = JigsawNativeShopPersistence.Capture(inv);
+
+            // Save while unsold -> reload preserves guarantee consumed and base price.
+            await saves.SaveRun(RunManager.Instance.ToSave(null), false);
+            var loadedUnsold = saves.LoadRunSave();
+            Check(loadedUnsold.Success && loadedUnsold.SaveData != null, "Save unsold Rose Salt state.");
+            RunManager.Instance.CleanUp(false);
+
+            var restoredUnsold = RunState.FromSerializable(loadedUnsold.SaveData!);
+            await RunManager.Instance.SetUpSavedSingleplayer(restoredUnsold, loadedUnsold.SaveData!);
+            LocalContext.NetId = restoredUnsold.Players[0].NetId;
+            var rp1 = restoredUnsold.Players.Single();
+            Check(RoseSaltShopState.IsFirstNormalShopConsumed(rp1) && !RoseSaltShopState.HasPurchased(rp1),
+                "Reload preserves consumed first-shop guarantee and unpurchased limit.");
+            var rebuiltUnsold = JigsawNativeShopPersistence.Restore(rp1, savedStock);
+            Check(rebuiltUnsold.RelicEntries[2].Model is RoseSalt && RoseSaltShopState.GetBaseCost(rebuiltUnsold.RelicEntries[2]) == origBase,
+                "Reloaded shop preserves Rose Salt and exact base price.");
+
+            // Buy, lose relic, save -> reload preserves Purchased == true and blocks repurchase.
+            int paid = rebuiltUnsold.RelicEntries[2].Cost;
+            Check(await PurchaseUnsynced(rebuiltUnsold.RelicEntries[2], rebuiltUnsold), "Buy Rose Salt before second save.");
+            await RelicCmd.Remove(rp1.Relics.OfType<RoseSalt>().Single());
+            await saves.SaveRun(RunManager.Instance.ToSave(null), false);
+            var loadedPurchased = saves.LoadRunSave();
+            Check(loadedPurchased.Success && loadedPurchased.SaveData != null, "Save purchased-and-lost Rose Salt state.");
+            RunManager.Instance.CleanUp(false);
+
+            var restoredPurchased = RunState.FromSerializable(loadedPurchased.SaveData!);
+            await RunManager.Instance.SetUpSavedSingleplayer(restoredPurchased, loadedPurchased.SaveData!);
+            LocalContext.NetId = restoredPurchased.Players[0].NetId;
+            var rp2 = restoredPurchased.Players.Single();
+            Check(RoseSaltShopState.HasPurchased(rp2) && RoseSaltShopState.Get(rp2).PurchasedPrice == paid,
+                "Reload preserves purchase record and paid price even after losing Rose Salt.");
+            Check(rp2.Gold == 500 - paid && !rp2.Relics.OfType<RoseSalt>().Any(),
+                "Reload preserves gold and lost relic state.");
+
+            var rebuiltRetry = JigsawNativeShopPersistence.Restore(rp2, savedStock);
+            Check(!(await PurchaseUnsynced(rebuiltRetry.RelicEntries[2], rebuiltRetry)) && rp2.Gold == 500 - paid,
+                "After reload, attempting to buy a restored old Rose Salt slot fails without deducting gold.");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+    }
+
+    private static void ApplyTestMarkup(MerchantEntry entry, ref decimal __result)
+    {
+        if (testMarkupEnabled && entry is MerchantRelicEntry { Model: RoseSalt })
+            __result *= TestMarkupMultiplier;
+    }
+
+    private static (RunState Run, Player Player) CreateRun(string seed)
+    {
+        var player = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1);
+        var run = RunState.CreateForTest(players: [player], acts: [ModelDb.Act<Overgrowth>(), ModelDb.Act<Hive>()], seed: seed);
+        RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
+        LocalContext.NetId = player.NetId;
+        return (run, player);
+    }
+
+    private static (RunState Run, Player P1, Player P2) CreateTwoPlayerRun(string seed)
+    {
+        var p1 = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1);
+        var p2 = Player.CreateForNewRun(ModelDb.Character<Silent>(), UnlockState.all, 2);
+        var run = RunState.CreateForTest(players: [p1, p2], acts: [ModelDb.Act<Overgrowth>(), ModelDb.Act<Hive>()], seed: seed);
+        RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
+        LocalContext.NetId = p1.NetId;
+        return (run, p1, p2);
+    }
+
+    private static MerchantInventory GetInventory(MerchantRoom room, Player player) =>
+        RoseSaltShopProtocol.GetInventories(room).Single(inventory => inventory.Player.NetId == player.NetId);
+
+    private static Task<bool> PurchaseUnsynced(MerchantEntry entry, MerchantInventory inventory) =>
+#if STS2_PUBLIC
+        entry.OnTryPurchaseWrapper(inventory);
+#else
+        entry.OnTryPurchaseUnsynchronized(inventory);
+#endif
+
+    private static void Check(bool condition, string message)
+    {
+        if (!condition)
+            throw new Exception(message);
+    }
+}
