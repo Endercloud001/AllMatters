@@ -2,6 +2,8 @@ using AllMatters.Jigsaw;
 using AllMatters.Relics;
 using AllMatters.Shops;
 using HarmonyLib;
+using Godot;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Context;
 using MegaCrit.Sts2.Core.Entities.Merchant;
@@ -40,8 +42,29 @@ internal static class RoseSaltShopTests
         ("Rose Salt keeps two players inventory, price, RNG stream, gold, and purchase limit independent", TwoPlayersIndependent),
         ("Rose Salt public remote purchase backfills history and rejects duplicate, wrong slot, and wrong item", PublicRemoteHistoryAndRejections),
         ("Rose Salt beta validated purchase rejects wrong slot, duplicate, same-ID different item, wrong price, and repurchase", BetaValidatedPurchaseAndRejections),
-        ("Rose Salt purchase limit, guarantee, and unsold price survive native save and reload", SaveReloadPersistence)
+        ("Rose Salt purchase limit, guarantee, and unsold price survive native save and reload", SaveReloadPersistence),
+        ("Rose Salt profile, bilingual text, and three relic textures load from PCK", Presentation)
     ];
+
+    private static Task Presentation()
+    {
+        var profile = ModelDb.Relic<RoseSalt>().AssetProfile;
+        foreach (string path in new[] { profile.IconPath, profile.IconOutlinePath, profile.BigIconPath })
+            Check(ResourceLoader.Load<Texture2D>(path).GetWidth() > 0, $"Rose Salt texture must load from PCK: {path}");
+
+        foreach (string language in new[] { "eng", "zhs" })
+        {
+            SaveManager.Instance.SettingsSave.Language = language;
+            foreach (string suffix in new[] { "title", "description", "flavor" })
+            {
+                string key = $"ALL_MATTERS_ROSE_SALT.{suffix}";
+                string text = new LocString("relics", key).GetFormattedText();
+                Check(!string.IsNullOrWhiteSpace(text) && text != key, $"Rose Salt {language} {suffix} must resolve from localization.");
+            }
+        }
+        SaveManager.Instance.SettingsSave.Language = "eng";
+        return Task.CompletedTask;
+    }
 
     private static async Task ExcludedFromStandardPools()
     {
