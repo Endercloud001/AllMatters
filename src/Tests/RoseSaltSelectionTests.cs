@@ -470,7 +470,8 @@ internal static class RoseSaltSelectionTests
             await Frames(3);
             CombatManager.Instance.StateTracker.SetState(null);
             host.Dispose();
-            await Frames(2);
+            await Frames(3);
+            host.RestorePools();
         }
     }
 
@@ -496,6 +497,34 @@ internal static class RoseSaltSelectionTests
                 "authorized owner true draw order");
             Check(grid.CurrentlyDisplayedCards.SequenceEqual(rawOrder),
                 "Local owner with Knowing Skull sees the true draw order, including a status card first.");
+
+            await ClickCard(screen, wound);
+            await ClickCard(screen, defendB);
+            await WaitTimer(0.6);
+            var selectedBefore = RoseSaltSelectionScreen.SelectedSet(screen).ToArray();
+            var orderedBefore = RoseSaltSelectionScreen.OrderedFor(screen).ToArray();
+            Check(selectedBefore.Length == 2 && selectedBefore.Contains(wound) &&
+                selectedBefore.Contains(defendB) && orderedBefore.SequenceEqual(new[] { wound, defendB }),
+                "Real UI clicks record the selected set and ordered instances before refresh.");
+            var selectedHighlightsBefore = new[] { HighlightState(grid, wound), HighlightState(grid, defendB) };
+            var unselectedHighlightBefore = HighlightState(grid, defendA);
+
+            battle.Draw.InvokeContentsChanged();
+            await Frames(3);
+            await Until(() => grid.CurrentlyDisplayedCards.SequenceEqual(rawOrder),
+                "authorized refresh preserves candidate order");
+            await WaitTimer(0.6);
+            var selectedAfter = RoseSaltSelectionScreen.SelectedSet(screen).ToArray();
+            var orderedAfter = RoseSaltSelectionScreen.OrderedFor(screen).ToArray();
+            var selectedHighlightsAfter = new[] { HighlightState(grid, wound), HighlightState(grid, defendB) };
+            var unselectedHighlightAfter = HighlightState(grid, defendA);
+            Check(grid.CurrentlyDisplayedCards.SequenceEqual(rawOrder) &&
+                selectedAfter.Length == 2 && selectedAfter.Contains(wound) && selectedAfter.Contains(defendB) &&
+                orderedAfter.SequenceEqual(new[] { wound, defendB }),
+                "Knowing Skull refresh keeps the selected set and ordered instances without changing candidate order.");
+            Check(selectedHighlightsAfter.SequenceEqual(selectedHighlightsBefore) &&
+                unselectedHighlightAfter == unselectedHighlightBefore,
+                "Knowing Skull refresh restores the real HighlightCard state of selected Ordered/selected cards and does not falsely mark the unselected card.");
 
             LocalContext.NetId = 2;
             AccessTools.Method(typeof(NCombatPileCardSelectScreen), "UpdatePileContents")!.Invoke(screen, null);
@@ -527,6 +556,11 @@ internal static class RoseSaltSelectionTests
                 !grid.CurrentlyDisplayedCards.SequenceEqual(rawOrder),
                 "Without Knowing Skull, the owner's own selection view uses default sorting.");
 
+            await ClickCard(screen, wound);
+            await ClickCard(screen, defendB);
+            Check(RoseSaltSelectionScreen.SelectedSet(screen).Count == 0 &&
+                RoseSaltSelectionScreen.OrderedFor(screen).Count == 0,
+                "Canceling selected cards clears both the selected set and ordered list before zero confirm.");
             await ClickConfirm(screen);
             await choosing.WaitAsync(TimeSpan.FromSeconds(10));
             await Frames(2);
@@ -538,7 +572,8 @@ internal static class RoseSaltSelectionTests
             await Frames(3);
             CombatManager.Instance.StateTracker.SetState(null);
             host.Dispose();
-            await Frames(2);
+            await Frames(3);
+            host.RestorePools();
         }
     }
 
@@ -884,15 +919,15 @@ internal static class RoseSaltSelectionTests
             AccessTools.Field(typeof(MegaCrit.Sts2.Core.Nodes.Debug.NDevConsole), "_instance")!;
         private readonly object? previousConsole;
         private readonly NGame? previousGame;
-        private readonly Harmony patches = new("AllMatters.Tests.RoseSaltSelectionUi");
-        private readonly List<StringName> addedActions = [];
         private readonly System.Collections.IDictionary pools;
         private readonly object? previousCards;
         private readonly object? previousHolders;
+        private readonly Harmony patches = new("AllMatters.Tests.RoseSaltSelectionUi");
+        private readonly List<StringName> addedActions = [];
         private bool replacedPools;
+        private IDisposable? atlases;
         private NodePool<NCard>? cardsPool;
         private NodePool<NGridCardHolder>? holdersPool;
-        private IDisposable? atlases;
         private NGame game = null!;
         private NInputManager input = null!;
         private NControllerManager controller = null!;
@@ -950,6 +985,8 @@ internal static class RoseSaltSelectionTests
             catch
             {
                 host.Dispose();
+                await Frames(3);
+                host.RestorePools();
                 throw;
             }
         }
@@ -1108,13 +1145,6 @@ internal static class RoseSaltSelectionTests
             finally
             {
                 active = null;
-                if (replacedPools)
-                {
-                    pools.Remove(typeof(NCard));
-                    pools.Remove(typeof(NGridCardHolder));
-                    if (previousCards != null) pools[typeof(NCard)] = previousCards;
-                    if (previousHolders != null) pools[typeof(NGridCardHolder)] = previousHolders;
-                }
                 consoleField.SetValue(null, previousConsole);
                 AccessTools.Property(typeof(NGame), nameof(NGame.Instance))!.SetValue(null, previousGame);
                 try
@@ -1134,6 +1164,17 @@ internal static class RoseSaltSelectionTests
                     viewport.Size = size;
                 }
             }
+        }
+
+        internal void RestorePools()
+        {
+            if (!replacedPools)
+                return;
+            replacedPools = false;
+            pools.Remove(typeof(NCard));
+            pools.Remove(typeof(NGridCardHolder));
+            if (previousCards != null) pools[typeof(NCard)] = previousCards;
+            if (previousHolders != null) pools[typeof(NGridCardHolder)] = previousHolders;
         }
     }
 
@@ -1200,6 +1241,51 @@ internal static class RoseSaltSelectionTests
         for (int frame = 0; frame < count; frame++)
             await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame);
     }
+
+    private static async Task WaitTimer(double seconds)
+    {
+        var tree = (SceneTree)Engine.GetMainLoop();
+        await tree.ToSignal(tree.CreateTimer(seconds), SceneTreeTimer.SignalName.Timeout);
+    }
+
+    // Compare the readable visual state of the real CardHighlight node and its
+    // children (visibility, modulate and material).
+    private static string HighlightState(NCardGrid grid, CardModel card)
+    {
+        var node = grid.GetCardNode(card) ?? throw new InvalidOperationException($"Missing holder for {card}.");
+        var parts = new List<string>();
+        void AddNode(Node target, string label)
+        {
+            var type = target.GetType();
+            parts.Add($"node:{label}:{type.Name}");
+            foreach (string propertyName in new[] { "Visible", "Modulate", "SelfModulate", "Color", "Material" })
+            {
+                var property = type.GetProperty(propertyName, BindingFlags.Public | BindingFlags.Instance);
+                if (property == null || property.GetIndexParameters().Length != 0)
+                    continue;
+                object? value;
+                try
+                {
+                    value = property.GetValue(target);
+                }
+                catch
+                {
+                    continue;
+                }
+                parts.Add($"{propertyName}={(propertyName == "Material" ? DescribeMaterial(value) : value)}");
+            }
+            int index = 0;
+            foreach (Node child in target.GetChildren())
+                AddNode(child, $"{label}/{index++}:{child.GetType().Name}");
+        }
+        AddNode(node.CardHighlight, "highlight");
+        return string.Join(";", parts);
+    }
+
+    private static string DescribeMaterial(object? value) =>
+        value is Resource resource
+            ? $"{resource.GetType().Name}:{resource.ResourcePath}"
+            : value?.ToString() ?? "null";
 
     private static async Task Until(Func<bool> condition, string stage)
     {

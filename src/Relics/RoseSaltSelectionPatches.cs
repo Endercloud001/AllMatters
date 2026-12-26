@@ -95,6 +95,21 @@ internal static class RoseSaltSelectionScreen
 
     internal static void RefreshConfirmButton(NCombatPileCardSelectScreen screen) =>
         UpdateConfirmMethod.Invoke(screen, null);
+
+    internal static void RestoreSelectionHighlights(NCombatPileCardSelectScreen screen)
+    {
+        // SetCards rebuilds the holders without consulting the previous highlight
+        // list, so reapply the currently selected ordered/selected instances.
+        var grid = Grid(screen);
+        var selected = SelectedSet(screen);
+        var restored = new HashSet<CardModel>(ReferenceEqualityComparer.Instance);
+        foreach (var card in OrderedFor(screen))
+            if (selected.Contains(card) && restored.Add(card))
+                grid.HighlightCard(card);
+        foreach (var card in selected)
+            if (restored.Add(card))
+                grid.HighlightCard(card);
+    }
 }
 
 [HarmonyPatch(typeof(NCombatPileCardSelectScreen), "OnCardClicked")]
@@ -156,6 +171,7 @@ internal static class RoseSaltSelectionPileUpdatePatch
         if (valid.Count == 0)
             return;
         RoseSaltSelectionScreen.Grid(__instance).SetCards(valid, pile.Type, [SortingOrders.Ascending]);
+        RoseSaltSelectionScreen.RestoreSelectionHighlights(__instance);
     }
 }
 
