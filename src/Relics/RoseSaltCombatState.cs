@@ -4,40 +4,35 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
-using MegaCrit.Sts2.Core.Entities.Relics;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Extensions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Random;
 
 namespace AllMatters.Relics;
 
-/// <summary>
-/// Combat-owned state for Rose Salt. The relic implementation owns when a turn is
-/// opened and cleared. This seam only governs direct draw-pile autoplay.
-/// </summary>
 internal sealed class RoseSaltCombatState
 {
     private static readonly ConditionalWeakTable<Player, RoseSaltCombatState> States = new();
-    private static readonly List<WeakReference<Player>> KnownPlayers = [];
+    private ICombatState? _combat;
 
     internal static RoseSaltCombatState For(Player player)
     {
-        var state = States.GetValue(player, _ =>
+        var state = States.GetValue(player, _ => new RoseSaltCombatState());
+        if (!ReferenceEquals(state._combat, player.Creature.CombatState))
         {
-            KnownPlayers.Add(new WeakReference<Player>(player));
-            return new RoseSaltCombatState();
-        });
+            state.Clear();
+            state._combat = player.Creature.CombatState;
+        }
         return state;
     }
 
-    internal static void ClearAll()
-    {
-        foreach (var reference in KnownPlayers.ToArray())
-            if (reference.TryGetTarget(out var player) && States.TryGetValue(player, out var state))
-                state.Clear();
-        KnownPlayers.RemoveAll(reference => !reference.TryGetTarget(out _));
-    }
-
+    internal bool Active { get; private set; }
+    internal bool ForcedEndRequested { get; private set; }
+    internal CardModel? PendingDrawPileAutoPlayCard { get; set; }
+    internal Action<List<CardModel>>? PendingShuffleCheck { get; set; }
     internal int Remaining { get; private set; }
     internal int DrawAttempts { get; private set; }
     internal int RandomSamples { get; private set; }
@@ -46,6 +41,10 @@ internal sealed class RoseSaltCombatState
 
     internal void BeginTurn(int amount = 6)
     {
+        Active = true;
+        PendingShuffleCheck = null;
+        ForcedEndRequested = false;
+        PendingDrawPileAutoPlayCard = null;
         Remaining = Math.Max(0, amount);
         DrawAttempts = 0;
         RandomSamples = 0;
@@ -55,6 +54,10 @@ internal sealed class RoseSaltCombatState
 
     internal void Clear()
     {
+        Active = false;
+        PendingShuffleCheck = null;
+        ForcedEndRequested = false;
+        PendingDrawPileAutoPlayCard = null;
         Remaining = 0;
         DrawAttempts = 0;
         RandomSamples = 0;
@@ -77,7 +80,18 @@ internal sealed class RoseSaltCombatState
         if (!CanStart)
             return false;
         Remaining--;
+        if (Remaining == 0)
+            ForcedEndRequested = true;
         return true;
+    }
+
+    // The outer play resolution consumes this once, after nested effects and victory checks.
+    internal bool TryConsumeForcedEndRequest(bool combatWon)
+    {
+        if (!ForcedEndRequested)
+            return false;
+        ForcedEndRequested = false;
+        return !combatWon && !CombatManager.Instance.IsOverOrEnding;
     }
 
     internal void RecordAttempt(CardPilePosition position)
@@ -100,7 +114,7 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
     private static bool Prefix(PlayerChoiceContext choiceContext, Player player, int count,
         CardPilePosition position, bool forceExhaust, ref Task __result, object[] __args)
     {
-        if (!HasRoseSalt(player))
+        if (!player.Relics.OfType<RoseSalt>().Any() || !RoseSaltCombatState.For(player).Active)
             return true;
 
         var cardModification = __args.Length > 5 ? __args[5] as Action<CardModel> : null;
@@ -113,50 +127,147 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
             method.Name == nameof(CardPileCmd.AutoPlayFromDrawPile) &&
             method.GetParameters().Length is 5 or 6);
 
-    private static bool HasRoseSalt(Player player) =>
-        player.Relics.Any(relic => relic.GetType().Name is "RoseSalt" or "RoseSaltRelic");
+    private static Rng CopyRng(Rng rng)
+    {
+#if STS2_PUBLIC
+        return new Rng(rng.Seed, rng.Counter);
+#else
+        return new Rng(rng.ToSerializable());
+#endif
+    }
+
+    private static CardModel? SelectCandidate(IReadOnlyList<CardModel> cards, CardPilePosition position, Rng selection) =>
+        position switch
+        {
+            CardPilePosition.Bottom => cards.LastOrDefault(),
+            CardPilePosition.Top => cards.FirstOrDefault(),
+            CardPilePosition.Random => selection.NextItem(cards),
+            _ => throw new ArgumentOutOfRangeException(nameof(position), position, null)
+        };
+
+    private static bool CanPlayAfterShuffle(Player player, CardPilePosition position)
+    {
+        var discard = PileType.Discard.GetPile(player).Cards;
+        if (discard.Count == 0 || player.Creature.CombatState == null)
+            return false;
+        var preview = discard.ToList();
+        preview.StableShuffle(CopyRng(player.RunState.Rng.Shuffle));
+        var candidate = ShuffleCandidate(position, preview, CopyRng(player.RunState.Rng.CombatCardSelection));
+        return candidate != null && IsLegalCandidate(player, candidate);
+    }
+
+    private static CardModel? ShuffleCandidate(CardPilePosition position, List<CardModel> preview, Rng selection)
+    {
+        if (CombatManager.Instance.DebugForcedTopCardOnNextShuffle is { } forced && preview.Remove(forced))
+            preview.Insert(0, forced);
+        return SelectCandidate(preview, position, selection);
+    }
+
+    private sealed class RejectedShuffle : Exception { }
+
+    // Both branches call this void hook after randomizing a local list but before moving any cards.
+    // Unwind only our own shuffle if a listener changed the actual candidate to an illegal card.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyShuffleOrder))]
+    private static class FinalShuffleOrder
+    {
+        [HarmonyPriority(Priority.Last)]
+        private static void Postfix(Player player, List<CardModel> cards, bool isInitialShuffle)
+        {
+            if (isInitialShuffle || !player.Relics.OfType<RoseSalt>().Any())
+                return;
+            var state = RoseSaltCombatState.For(player);
+            var check = state.PendingShuffleCheck;
+            state.PendingShuffleCheck = null;
+            check?.Invoke(cards);
+        }
+    }
 
     private static async Task PlaySequentially(PlayerChoiceContext context, Player player, int count,
         CardPilePosition position, bool forceExhaust, Action<CardModel>? cardModification)
     {
         var state = RoseSaltCombatState.For(player);
         var drawPile = PileType.Draw.GetPile(player);
-        for (int i = 0; i < count && state.CanStart; i++)
+        for (int i = 0; i < count; i++)
         {
-            if (CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
+            if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
                 break;
 
-            bool needsShuffle = drawPile.Cards.Count == 0 && PileType.Discard.GetPile(player).Cards.Count > 0;
-            var sourceCards = drawPile.Cards.Count > 0 ? drawPile.Cards : PileType.Discard.GetPile(player).Cards;
-            if (!sourceCards.Any(card => IsLegalCandidate(player, card)))
-                break;
-            if (needsShuffle)
-                state.RecordShuffle();
-            await CardPileCmd.ShuffleIfNecessary(context, player);
-
-            if (CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
-                break;
-
-            state.RecordAttempt(position);
-            CardModel? card = position switch
+            CardModel? modified = null;
+            if (drawPile.Cards.Count == 0)
             {
-                CardPilePosition.Bottom => drawPile.Cards.LastOrDefault(),
-                CardPilePosition.Top => drawPile.Cards.FirstOrDefault(),
-                CardPilePosition.Random => player.RunState.Rng.CombatCardSelection.NextItem(drawPile.Cards),
-                _ => throw new ArgumentOutOfRangeException(nameof(position), position, null)
-            };
+                if (!CanPlayAfterShuffle(player, position))
+                    break;
+                state.PendingShuffleCheck = cards =>
+                {
+                    if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
+                        throw new RejectedShuffle();
+                    // A modifier may itself use CombatCardSelection. Reserve its actual
+                    // instance first, just as the native six-argument overload does.
+                    var selection = player.RunState.Rng.CombatCardSelection;
+                    var candidate = ShuffleCandidate(position, cards.ToList(),
+                        cardModification == null ? CopyRng(selection) : selection);
+                    if (candidate == null || !IsLegalCandidate(player, candidate))
+                        throw new RejectedShuffle();
+                    // Beta's modifier can veto the card. Apply it once, after shuffle
+                    // listeners have picked the real order but before discard moves.
+                    if (cardModification == null)
+                        return;
+                    state.RecordAttempt(position);
+                    cardModification(candidate);
+                    modified = candidate;
+                    if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
+                        candidate.Pile?.Type != PileType.Discard || !IsLegalCandidate(player, candidate))
+                        throw new RejectedShuffle();
+                };
+                try
+                {
+                    await CardPileCmd.ShuffleIfNecessary(context, player);
+                    state.RecordShuffle();
+                }
+                catch (RejectedShuffle)
+                {
+                    break;
+                }
+                finally
+                {
+                    state.PendingShuffleCheck = null;
+                }
+            }
+
+            if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
+                break;
+
+            if (drawPile.Cards.Count == 0)
+                break;
+            if (modified == null)
+                state.RecordAttempt(position);
+            var card = modified ?? SelectCandidate(drawPile.Cards, position, player.RunState.Rng.CombatCardSelection);
             // Unplayable cards stay at the top of the draw pile. Native autoplay
             // would move them to a result pile before the Rose Salt budget check.
             if (card == null || !IsLegalCandidate(player, card))
                 break;
-            // Query the same play gate before moving the card. This keeps cards
-            // blocked by a hook in their original draw-pile position as well.
-            cardModification?.Invoke(card);
-            if (!state.Start(card))
+            if (modified == null)
+                cardModification?.Invoke(card);
+            if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
+                card.Pile != drawPile || (cardModification != null && !IsLegalCandidate(player, card)))
                 break;
-            await CardPileCmd.Add(card, PileType.Play);
+
+            // OnPlayWrapper moves the accepted instance from Draw to Play on both branches.
+            bool previousExhaust = card.ExhaustOnNextPlay;
             card.ExhaustOnNextPlay = forceExhaust;
-            await CardCmd.AutoPlay(context, card, null);
+            state.PendingDrawPileAutoPlayCard = card;
+            try
+            {
+                await CardCmd.AutoPlay(context, card, null);
+                if (state.PendingDrawPileAutoPlayCard == card)
+                    break;
+            }
+            finally
+            {
+                if (state.PendingDrawPileAutoPlayCard == card)
+                    card.ExhaustOnNextPlay = previousExhaust;
+                state.PendingDrawPileAutoPlayCard = null;
+            }
         }
     }
 
@@ -175,38 +286,85 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
     }
 }
 
-[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.AfterAutoPostPlayPhaseEntered))]
+// AutoPlay routes a late rejection through this helper, which otherwise moves even a draw-pile card.
+[HarmonyPatch(typeof(CardCmd), "MoveToResultPileWithoutPlaying")]
+internal static class RoseSaltRejectedAutoPlayPatch
+{
+    private static bool Prefix(CardModel card, ref Task __result)
+    {
+        if (card.Pile?.Type != PileType.Draw || !card.Owner.Relics.OfType<RoseSalt>().Any() ||
+            RoseSaltCombatState.For(card.Owner).PendingDrawPileAutoPlayCard != card)
+            return true;
+        __result = Task.CompletedTask;
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(Hook), nameof(Hook.BeforeCardAutoPlayed))]
+internal static class RoseSaltAutoPlayStartPatch
+{
+    private static void Prefix(CardModel card)
+    {
+        if (!card.Owner.Relics.OfType<RoseSalt>().Any())
+            return;
+        var state = RoseSaltCombatState.For(card.Owner);
+        if (state.PendingDrawPileAutoPlayCard != card)
+            return;
+        state.PendingDrawPileAutoPlayCard = null;
+        state.Start(card);
+    }
+}
+
+[HarmonyPatch(typeof(Hook), nameof(Hook.BeforeSideTurnStart))]
 internal static class RoseSaltTurnStartPatch
 {
-    private static void Postfix(Player player, ref Task __result)
+    private static void Prefix(ICombatState combatState, CombatSide side, IReadOnlyList<Creature> participants)
     {
-        if (!HasRoseSalt(player))
-            return;
-        __result = ResetAfterAutoPlay(__result, player);
+        foreach (var player in combatState.Players)
+        {
+            if (!player.Relics.OfType<RoseSalt>().Any())
+                continue;
+            var state = RoseSaltCombatState.For(player);
+            if (side == CombatSide.Player && participants.Contains(player.Creature))
+                state.BeginTurn();
+            else
+                state.Clear();
+        }
+    }
+}
+
+[HarmonyPatch(typeof(Hook), nameof(Hook.AfterAutoPrePlayPhaseEntered))]
+internal static class RoseSaltAfterAutoPlayPatch
+{
+    private static void Postfix(HookPlayerChoiceContext playerChoiceContext, Player player, ref Task __result)
+    {
+        if (player.Relics.OfType<RoseSalt>().Any())
+            __result = RefillAfterAutoPlay(__result, playerChoiceContext, player);
     }
 
-    private static async Task ResetAfterAutoPlay(Task original, Player player)
+    private static async Task RefillAfterAutoPlay(Task original, PlayerChoiceContext context, Player player)
     {
         await original;
-        RoseSaltCombatState.For(player).BeginTurn();
+        var state = RoseSaltCombatState.For(player);
+        if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
+            PileType.Draw.GetPile(player).Cards.Count >= state.Remaining ||
+            PileType.Discard.GetPile(player).Cards.Count == 0)
+            return;
+        state.RecordShuffle();
+        await CardPileCmd.Shuffle(context, player);
     }
-
-    private static bool HasRoseSalt(Player player) =>
-        player.Relics.Any(relic => relic.GetType().Name is "RoseSalt" or "RoseSaltRelic");
 }
 
-[HarmonyPatch(typeof(MegaCrit.Sts2.Core.Hooks.Hook), nameof(MegaCrit.Sts2.Core.Hooks.Hook.AfterCombatEnd))]
+[HarmonyPatch(typeof(Hook), nameof(Hook.AfterCombatEnd))]
 internal static class RoseSaltCombatEndPatch
 {
-    private static void Postfix() => RoseSaltCombatState.ClearAll();
-}
-
-// Both game branches retain this private transition method, while its parameter
-// list differs. A parameterless prefix therefore works against both assemblies.
-[HarmonyPatch(typeof(CombatManager), "AfterAllPlayersReadyToBeginEnemyTurn")]
-internal static class RoseSaltEnemyTurnPatch
-{
-    private static void Prefix() => RoseSaltCombatState.ClearAll();
+    private static void Prefix(ICombatState? combatState)
+    {
+        if (combatState == null)
+            return;
+        foreach (var player in combatState.Players)
+            RoseSaltCombatState.For(player).Clear();
+    }
 }
 
 [HarmonyPatch(typeof(RelicCmd), nameof(RelicCmd.Remove))]
@@ -214,7 +372,7 @@ internal static class RoseSaltRelicRemovedPatch
 {
     private static void Prefix(RelicModel relic)
     {
-        if (relic.GetType().Name is "RoseSalt" or "RoseSaltRelic" && relic.Owner != null)
+        if (relic is RoseSalt && relic.Owner != null)
             RoseSaltCombatState.For(relic.Owner).Clear();
     }
 }
