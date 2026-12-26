@@ -279,6 +279,15 @@ public static class RoseSaltShopProtocol
         if (runState.CurrentActIndex != receipt.ActIndex || runState.TotalFloor != receipt.TotalFloor)
             return new(false, RoseSaltPurchaseRejection.WrongRoom, "Receipt does not match current shop location.");
 
+        if (!TryParseRelicModelId(receipt.ModelId, out var parsedModelId))
+            return new(false, RoseSaltPurchaseRejection.WrongItem, "Receipt model ID is not a valid relic.");
+
+        if (receipt.FinalPrice < RoseSalt.MinShopPrice)
+            return new(false, RoseSaltPurchaseRejection.WrongFinalPrice, "Receipt final price is below the minimum price.");
+
+        if (receipt.Refilled && !string.IsNullOrEmpty(receipt.RefillModelId) && !TryParseRelicModelId(receipt.RefillModelId, out _))
+            return new(false, RoseSaltPurchaseRejection.WrongItem, "Receipt refill model ID is not a valid relic.");
+
         if (inventory != null)
         {
             if (receipt.EntrySlot < 0 || receipt.EntrySlot >= inventory.RelicEntries.Count)
@@ -288,11 +297,21 @@ public static class RoseSaltShopProtocol
             if (!entry.IsStocked)
                 return new(false, RoseSaltPurchaseRejection.OutOfStock, "Relic slot is already sold out.");
 
-            if (entry.Model!.Id.ToString() != receipt.ModelId)
+            if (entry.Model!.Id != parsedModelId)
                 return new(false, RoseSaltPurchaseRejection.WrongItem, "Relic slot contains a different item.");
 
             if (RoseSaltShopState.GetBaseCost(entry) != receipt.BasePrice)
                 return new(false, RoseSaltPurchaseRejection.WrongBasePrice, "Relic slot base price disagrees with receipt.");
+
+            if (entry.Cost != receipt.FinalPrice)
+                return new(false, RoseSaltPurchaseRejection.WrongFinalPrice, "Relic slot final price disagrees with receipt.");
+
+            if (entry.Model is RoseSalt && RoseSaltShopState.HasPurchased(sender))
+                return new(false, RoseSaltPurchaseRejection.AlreadyPurchased, "Player already purchased Rose Salt this run.");
+        }
+        else if (parsedModelId == ModelDb.Relic<RoseSalt>().Id && RoseSaltShopState.HasPurchased(sender))
+        {
+            return new(false, RoseSaltPurchaseRejection.AlreadyPurchased, "Player already purchased Rose Salt this run.");
         }
 
         return new(true, RoseSaltPurchaseRejection.None);
@@ -313,9 +332,10 @@ public static class RoseSaltShopProtocol
             return validation;
 
         // Public RewardSynchronizer already transfers gold and relic separately;
-        // this path only backfills purchase history, purchase limit, and slot state.
-        var modelId = ModelId.Deserialize(receipt.ModelId);
-        RoseSaltShopState.EnsurePurchasedHistory(sender, modelId);
+        // this path only backfills purchase history, purchase limit, and slot state
+        // after validating slot, model, base price, final price, and receipt idempotency.
+        TryParseRelicModelId(receipt.ModelId, out var modelId);
+        RoseSaltShopState.EnsurePurchasedHistory(sender, modelId!);
         RoseSaltShopState.TryRecordPurchase(sender, receipt.TradeKey, RoseSaltShopState.BuildLocationKey(runState), receipt.FinalPrice);
 
         if (inventory != null && receipt.EntrySlot >= 0 && receipt.EntrySlot < inventory.RelicEntries.Count)
@@ -368,11 +388,14 @@ public static class RoseSaltShopProtocol
         if (!relicEntry.IsStocked)
             return new(false, RoseSaltPurchaseRejection.OutOfStock, "Target relic slot is already sold out.");
 
-        if (relicEntry.Model!.Id.ToString() != receipt.ModelId)
+        if (!TryParseRelicModelId(receipt.ModelId, out var parsedModelId) || relicEntry.Model!.Id != parsedModelId)
             return new(false, RoseSaltPurchaseRejection.WrongItem, "Entry ID points to a different relic model.");
 
         if (RoseSaltShopState.GetBaseCost(relicEntry) != receipt.BasePrice)
             return new(false, RoseSaltPurchaseRejection.WrongBasePrice, "Entry base price does not match receipt.");
+
+        if (receipt.FinalPrice < RoseSalt.MinShopPrice)
+            return new(false, RoseSaltPurchaseRejection.WrongFinalPrice, "Receipt final price is below the minimum price.");
 
         int actualFinalPrice = relicEntry.Cost;
         if (actualFinalPrice != receipt.FinalPrice)
@@ -417,6 +440,29 @@ public static class RoseSaltShopProtocol
         if (inventory == null)
             return Task.CompletedTask;
         return TryExecuteBetaPurchase(sender.RunState, sender, inventory, receipt);
+    }
+
+    private static bool TryParseRelicModelId(string? raw, out ModelId? modelId)
+    {
+        modelId = null;
+        if (string.IsNullOrWhiteSpace(raw))
+            return false;
+        try
+        {
+            var candidate = ModelId.Deserialize(raw);
+            if (ModelDb.GetByIdOrNull<RelicModel>(candidate) == null)
+                return false;
+            modelId = candidate;
+            return true;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
     }
 
     private static void ApplySettledSlot(MerchantRelicEntry entry, RoseSaltPurchaseReceipt receipt)

@@ -2,10 +2,24 @@ using AllMatters.Relics;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Models.Events;
+using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using STS2RitsuLib.RunData;
 
 namespace AllMatters.Shops;
+
+public enum RoseSaltShopSource
+{
+    NormalShop,
+    UnknownRoomShop,
+    FakeMerchant,
+    BlitzMerchant,
+    TemporaryTrade,
+    OldShopRestore,
+    OtherNonNormal
+}
 
 public sealed class RoseSaltPlayerShopRecord
 {
@@ -50,21 +64,57 @@ public static class RoseSaltShopState
     public static bool HasAppliedTrade(Player player, string tradeKey) =>
         !string.IsNullOrEmpty(tradeKey) && Get(player).AppliedTradeKeys.Contains(tradeKey);
 
-    public static bool IsNormalShopEligible(IRunState? runState)
+    public static RoseSaltShopSource ClassifyShopSource(
+        IRunState? runState,
+        bool isBlitzFactory = false,
+        bool isFakeMerchantFactory = false,
+        bool isTemporaryTrade = false,
+        bool isOldShopRestore = false)
     {
+        if (isOldShopRestore)
+            return RoseSaltShopSource.OldShopRestore;
+        if (isBlitzFactory)
+            return RoseSaltShopSource.BlitzMerchant;
+        if (isFakeMerchantFactory)
+            return RoseSaltShopSource.FakeMerchant;
+        if (isTemporaryTrade)
+            return RoseSaltShopSource.TemporaryTrade;
         if (runState == null)
-            return false;
+            return RoseSaltShopSource.OtherNonNormal;
 #if !STS2_PUBLIC
         if (runState.GameMode == GameMode.Blitz)
-            return false;
+            return RoseSaltShopSource.BlitzMerchant;
 #endif
-        return true;
+        if (runState.CurrentRoom is EventRoom eventRoom)
+        {
+            if (eventRoom.CanonicalEvent is FakeMerchant)
+                return RoseSaltShopSource.FakeMerchant;
+            if (eventRoom.CanonicalEvent is RelicTrader)
+                return RoseSaltShopSource.TemporaryTrade;
+            return RoseSaltShopSource.OtherNonNormal;
+        }
+        if (runState.CurrentRoom is not MerchantRoom)
+            return RoseSaltShopSource.OtherNonNormal;
+
+        return runState.CurrentMapPointHistoryEntry?.MapPointType == MapPointType.Unknown
+            ? RoseSaltShopSource.UnknownRoomShop
+            : RoseSaltShopSource.NormalShop;
     }
 
-    public static bool ShouldOfferInNormalShop(Player player, bool consumeGuarantee = true)
+    public static bool IsNormalShopSource(RoseSaltShopSource source) =>
+        source is RoseSaltShopSource.NormalShop or RoseSaltShopSource.UnknownRoomShop;
+
+    public static bool IsNormalShopEligible(IRunState? runState) =>
+        IsNormalShopSource(ClassifyShopSource(runState));
+
+    public static bool ShouldOfferInNormalShop(
+        Player player,
+        bool consumeGuarantee = true,
+        RoseSaltShopSource? explicitSource = null)
     {
         ArgumentNullException.ThrowIfNull(player);
-        if (!IsNormalShopEligible(player.RunState))
+        var source = explicitSource ?? ClassifyShopSource(player.RunState);
+        if (!IsNormalShopSource(source))
             return false;
 
         var record = Get(player);

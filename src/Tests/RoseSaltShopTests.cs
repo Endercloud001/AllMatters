@@ -13,6 +13,7 @@ using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Events;
 using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Rooms;
@@ -128,6 +129,48 @@ internal static class RoseSaltShopTests
         var (run, player) = CreateRun("RS_NONNORMAL_1");
         try
         {
+            // Explicit source classification must distinguish normal & unknown-room shops
+            // from FakeMerchant, Blitz, temporary trades, old shop restores, and non-shop rooms.
+            Check(RoseSaltShopState.ClassifyShopSource(null) == RoseSaltShopSource.OtherNonNormal
+                && !RoseSaltShopState.IsNormalShopSource(RoseSaltShopSource.OtherNonNormal),
+                "Null run state classifies as OtherNonNormal.");
+            Check(RoseSaltShopState.ClassifyShopSource(run, isOldShopRestore: true) == RoseSaltShopSource.OldShopRestore
+                && !RoseSaltShopState.IsNormalShopSource(RoseSaltShopSource.OldShopRestore),
+                "Old shop restore classifies as OldShopRestore and is excluded.");
+            Check(RoseSaltShopState.ClassifyShopSource(run, isBlitzFactory: true) == RoseSaltShopSource.BlitzMerchant
+                && !RoseSaltShopState.IsNormalShopSource(RoseSaltShopSource.BlitzMerchant),
+                "Blitz factory classifies as BlitzMerchant and is excluded.");
+            Check(RoseSaltShopState.ClassifyShopSource(run, isFakeMerchantFactory: true) == RoseSaltShopSource.FakeMerchant
+                && !RoseSaltShopState.IsNormalShopSource(RoseSaltShopSource.FakeMerchant),
+                "FakeMerchant factory classifies as FakeMerchant and is excluded.");
+            Check(RoseSaltShopState.ClassifyShopSource(run, isTemporaryTrade: true) == RoseSaltShopSource.TemporaryTrade
+                && !RoseSaltShopState.IsNormalShopSource(RoseSaltShopSource.TemporaryTrade),
+                "Temporary trade classifies as TemporaryTrade and is excluded.");
+
+            // FakeMerchant EventRoom rejects normal-shop offer even if CreateForNormalMerchant is invoked directly.
+            await RunManager.Instance.EnterRoom(new EventRoom(ModelDb.Event<FakeMerchant>()));
+            Check(RoseSaltShopState.ClassifyShopSource(run) == RoseSaltShopSource.FakeMerchant,
+                "FakeMerchant EventRoom classifies explicitly as FakeMerchant.");
+            var directInFake = MerchantInventory.CreateForNormalMerchant(player);
+            Check(!RoseSaltShopState.IsFirstNormalShopConsumed(player) && directInFake.RelicEntries.All(e => e.Model is not RoseSalt),
+                "CreateForNormalMerchant inside FakeMerchant room must not offer Rose Salt or consume guarantee.");
+
+            // Temporary trade EventRoom (RelicTrader) rejects normal-shop offer even if CreateForNormalMerchant is invoked directly.
+            await RunManager.Instance.EnterRoom(new EventRoom(ModelDb.Event<RelicTrader>()));
+            Check(RoseSaltShopState.ClassifyShopSource(run) == RoseSaltShopSource.TemporaryTrade,
+                "RelicTrader EventRoom classifies explicitly as TemporaryTrade.");
+            var directInTrade = MerchantInventory.CreateForNormalMerchant(player);
+            Check(!RoseSaltShopState.IsFirstNormalShopConsumed(player) && directInTrade.RelicEntries.All(e => e.Model is not RoseSalt),
+                "CreateForNormalMerchant inside RelicTrader room must not offer Rose Salt or consume guarantee.");
+
+            // MapRoom is not a shop room and must not consume guarantee or offer Rose Salt.
+            await RunManager.Instance.EnterRoom(new MapRoom());
+            Check(RoseSaltShopState.ClassifyShopSource(run) == RoseSaltShopSource.OtherNonNormal,
+                "Non-shop room classifies as OtherNonNormal.");
+            Check(!RoseSaltShopState.ShouldOfferInNormalShop(player, consumeGuarantee: true)
+                && !RoseSaltShopState.IsFirstNormalShopConsumed(player),
+                "Non-shop room must not consume the first-shop guarantee.");
+
             // FakeMerchant builds its inventory directly without CreateForNormalMerchant.
             var fakeEntry = new MerchantRelicEntry(ModelDb.Relic<FakeAnchor>().ToMutable(), player);
 #if STS2_PUBLIC
@@ -348,6 +391,25 @@ internal static class RoseSaltShopTests
             Check(salt1.IsStocked && !RoseSaltShopState.HasPurchased(p1),
                 "Wrong item rejection leaves slot and eligibility untouched.");
 
+            // Invalid model ID must be rejected before mutating history or stock.
+            var invalidModel = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, receipt with { ModelId = "NOT_A_VALID_MODEL" }, inv1);
+            Check(!invalidModel.Accepted && invalidModel.Rejection == RoseSaltPurchaseRejection.WrongItem
+                && salt1.IsStocked && !RoseSaltShopState.HasPurchased(p1) && p1.Gold == 500,
+                "Malformed model ID must be rejected before any mutation.");
+
+            // Mismatched final price must be rejected before mutating history, gold, or stock.
+            var wrongFinal = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, receipt with { FinalPrice = receipt.FinalPrice + 10 }, inv1);
+            Check(!wrongFinal.Accepted && wrongFinal.Rejection == RoseSaltPurchaseRejection.WrongFinalPrice
+                && salt1.IsStocked && !RoseSaltShopState.HasPurchased(p1) && p1.Gold == 500
+                && !run.CurrentMapPointHistoryEntry!.GetEntry(p1.NetId).BoughtRelics.Contains(ModelDb.Relic<RoseSalt>().Id),
+                "Public remote receipt with mismatched final price must be rejected before mutating history or stock.");
+
+            // Final price below minimum 1 must be rejected before mutating history or stock.
+            var belowMinFinal = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, receipt with { FinalPrice = 0 }, inv1);
+            Check(!belowMinFinal.Accepted && belowMinFinal.Rejection == RoseSaltPurchaseRejection.WrongFinalPrice
+                && salt1.IsStocked && !RoseSaltShopState.HasPurchased(p1) && p1.Gold == 500,
+                "Public remote receipt with final price below 1 must be rejected before any mutation.");
+
             // Valid remote history backfill marks BoughtRelics, purchase limit, and clears slot without double deducting gold.
             var applied = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, receipt, inv1);
             Check(applied.Accepted && applied.Rejection == RoseSaltPurchaseRejection.None,
@@ -365,9 +427,22 @@ internal static class RoseSaltShopTests
             Check(p1History.BoughtRelics.Count(id => id == ModelDb.Relic<RoseSalt>().Id) == 1 && p1.Gold == 500,
                 "Duplicate remote delivery must not duplicate history or deduct gold.");
 
-            // Repurchase after already purchased (using a fresh Rose Salt entry) fails without deducting gold.
+            // Repurchase after already purchased (both direct entry and fresh public remote receipt) fails without deducting gold.
             var freshEntry = new MerchantRelicEntry(ModelDb.Relic<RoseSalt>().ToMutable(), p1);
             RoseSaltShopState.SetBaseCost(freshEntry, 50);
+            var freshInv = new MerchantInventory(p1);
+#if STS2_PUBLIC
+            freshInv.AddRelicEntry(freshEntry);
+#else
+            ((List<MerchantRelicEntry>)AccessTools.Field(typeof(MerchantInventory), "_relicEntries").GetValue(freshInv)!).Add(freshEntry);
+            freshEntry.Id = 88;
+#endif
+            var freshReceipt = RoseSaltShopProtocol.CaptureReceipt(p1, freshInv, freshEntry, "public-fresh-after-buy");
+            var remoteRepurchase = RoseSaltShopProtocol.ApplyPublicRemotePurchase(p1, freshReceipt, freshInv);
+            Check(!remoteRepurchase.Accepted && remoteRepurchase.Rejection == RoseSaltPurchaseRejection.AlreadyPurchased
+                && freshEntry.IsStocked && p1.Gold == 500
+                && p1History.BoughtRelics.Count(id => id == ModelDb.Relic<RoseSalt>().Id) == 1,
+                "Public remote receipt for an already-purchased player with a fresh trade key must be rejected.");
             Check(!(await PurchaseUnsynced(freshEntry, inv1)) && p1.Gold == 500 && RoseSaltShopState.HasPurchased(p1),
                 "Already purchased player cannot buy Rose Salt again even via a direct entry.");
 

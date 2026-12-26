@@ -9,6 +9,12 @@ using MegaCrit.Sts2.Core.Runs;
 
 namespace AllMatters.Shops;
 
+// Harmony target signatures verified in local API exports:
+//   - .local/api/queries/public-v0.107.1/ (game v0.107.1, 0.1.0+59260271157f76a2896f0eab5bc6ea1245d8b314)
+//   - .local/api/queries/public-beta-v0.115.0/ (game v0.115.0, 0.1.0+5b7e59a80e72ecce9b65546a7fcf7bd1baa35a07)
+// PushRoom ordering verified at RunManager.EnterRoomInternal:
+//   - public-v0.107.1/...RunManager.decompiled.cs:917 (State.PushRoom(room) before room.Enter)
+//   - public-beta-v0.115.0/...RunManager.decompiled.cs:1322 (State.PushRoom(room) before room.Enter)
 internal static class RoseSaltShopBootstrap
 {
     internal static bool Prepare()
@@ -20,6 +26,7 @@ internal static class RoseSaltShopBootstrap
 }
 
 #if STS2_PUBLIC
+// Verified: public-v0.107.1/...MerchantInventory.decompiled.cs:126 -> private void PopulateRelicEntries()
 [HarmonyPatch(typeof(MerchantInventory), "PopulateRelicEntries")]
 internal static class RoseSaltPublicPopulateRelicEntriesPatch
 {
@@ -28,7 +35,8 @@ internal static class RoseSaltPublicPopulateRelicEntriesPatch
     private static bool Prefix(MerchantInventory __instance)
     {
         var player = __instance.Player;
-        if (!RoseSaltShopState.IsNormalShopEligible(player.RunState))
+        var source = RoseSaltShopState.ClassifyShopSource(player.RunState);
+        if (!RoseSaltShopState.IsNormalShopSource(source))
             return true;
 
         var rarities = new[]
@@ -40,7 +48,7 @@ internal static class RoseSaltPublicPopulateRelicEntriesPatch
 
         for (int i = 0; i < rarities.Length; i++)
         {
-            if (i == 2 && RoseSaltShopState.ShouldOfferInNormalShop(player, consumeGuarantee: true))
+            if (i == 2 && RoseSaltShopState.ShouldOfferInNormalShop(player, consumeGuarantee: true, explicitSource: source))
             {
                 __instance.AddRelicEntry(new MerchantRelicEntry(ModelDb.Relic<RoseSalt>().ToMutable(), player));
             }
@@ -53,6 +61,7 @@ internal static class RoseSaltPublicPopulateRelicEntriesPatch
     }
 }
 #else
+// Verified: public-beta-v0.115.0/...MerchantInventory.decompiled.cs:192 -> private static List<MerchantRelicEntry> GetDefaultRelicEntries(Player player)
 [HarmonyPatch(typeof(MerchantInventory), "GetDefaultRelicEntries")]
 internal static class RoseSaltBetaGetDefaultRelicEntriesPatch
 {
@@ -60,7 +69,8 @@ internal static class RoseSaltBetaGetDefaultRelicEntriesPatch
 
     private static bool Prefix(Player player, ref List<MerchantRelicEntry> __result)
     {
-        if (!RoseSaltShopState.IsNormalShopEligible(player.RunState))
+        var source = RoseSaltShopState.ClassifyShopSource(player.RunState);
+        if (!RoseSaltShopState.IsNormalShopSource(source))
             return true;
 
         var rarities = new[]
@@ -73,7 +83,7 @@ internal static class RoseSaltBetaGetDefaultRelicEntriesPatch
         var entries = new List<MerchantRelicEntry>(rarities.Length);
         for (int i = 0; i < rarities.Length; i++)
         {
-            if (i == 2 && RoseSaltShopState.ShouldOfferInNormalShop(player, consumeGuarantee: true))
+            if (i == 2 && RoseSaltShopState.ShouldOfferInNormalShop(player, consumeGuarantee: true, explicitSource: source))
             {
                 entries.Add(new MerchantRelicEntry(ModelDb.Relic<RoseSalt>().ToMutable(), player));
             }
@@ -88,6 +98,9 @@ internal static class RoseSaltBetaGetDefaultRelicEntriesPatch
 }
 #endif
 
+// Verified:
+//   - public-v0.107.1/...MerchantRelicEntry.decompiled.cs:39 -> public override void CalcCost()
+//   - public-beta-v0.115.0/...MerchantRelicEntry.decompiled.cs:41 -> public override void CalcCost()
 [HarmonyPatch(typeof(MerchantRelicEntry), nameof(MerchantRelicEntry.CalcCost))]
 internal static class RoseSaltMerchantCostRollPatch
 {
@@ -103,6 +116,9 @@ internal static class RoseSaltMerchantCostRollPatch
     }
 }
 
+// Verified:
+//   - public-v0.107.1/...MerchantEntry.decompiled.cs:15 -> public int Cost { get; }
+//   - public-beta-v0.115.0/...MerchantEntry.decompiled.cs:21 -> public virtual int Cost { get; }
 [HarmonyPatch(typeof(MerchantEntry), nameof(MerchantEntry.Cost), MethodType.Getter)]
 internal static class RoseSaltMerchantCostFloorPatch
 {
@@ -116,6 +132,7 @@ internal static class RoseSaltMerchantCostFloorPatch
 }
 
 #if STS2_PUBLIC
+// Verified: public-v0.107.1/...MerchantEntry.decompiled.cs:65 -> public async Task<bool> OnTryPurchaseWrapper(MerchantInventory? inventory, bool ignoreCost = false)
 [HarmonyPatch(typeof(MerchantEntry), nameof(MerchantEntry.OnTryPurchaseWrapper))]
 internal static class RoseSaltPublicPurchaseGuardPatch
 {
@@ -138,6 +155,7 @@ internal static class RoseSaltPublicPurchaseGuardPatch
     }
 }
 
+// Verified: public-v0.107.1/...MerchantRelicEntry.decompiled.cs:52 -> protected override async Task<(bool, int)> OnTryPurchase(MerchantInventory? inventory, bool ignoreCost)
 [HarmonyPatch(typeof(MerchantRelicEntry), "OnTryPurchase")]
 internal static class RoseSaltPublicRelicPurchaseGuardPatch
 {
@@ -154,6 +172,7 @@ internal static class RoseSaltPublicRelicPurchaseGuardPatch
     }
 }
 #else
+// Verified: public-beta-v0.115.0/...MerchantEntry.decompiled.cs:89 -> public async Task<bool> OnTryPurchaseUnsynchronized(MerchantInventory? inventory, bool ignoreCost = false)
 [HarmonyPatch(typeof(MerchantEntry), nameof(MerchantEntry.OnTryPurchaseUnsynchronized))]
 internal static class RoseSaltBetaPurchaseGuardPatch
 {
@@ -164,7 +183,7 @@ internal static class RoseSaltBetaPurchaseGuardPatch
         if (__instance is not MerchantRelicEntry { Model: RoseSalt } relicEntry)
             return true;
 
-        if (RoseSaltShopState.HasPurchased(relicEntry.Player))
+        if (RoseSaltShopState.HasPurchased(RoseSaltShopState.GetOwner(relicEntry)))
         {
             relicEntry.InvokePurchaseFailed(PurchaseStatus.FailureOutOfStock);
             __result = Task.FromResult(false);
@@ -176,6 +195,7 @@ internal static class RoseSaltBetaPurchaseGuardPatch
     }
 }
 
+// Verified: public-beta-v0.115.0/...MerchantRelicEntry.decompiled.cs:54 -> protected override async Task<(bool, int)> OnTryPurchaseInternal(MerchantInventory? inventory, bool ignoreCost)
 [HarmonyPatch(typeof(MerchantRelicEntry), "OnTryPurchaseInternal")]
 internal static class RoseSaltBetaRelicPurchaseGuardPatch
 {
@@ -192,6 +212,7 @@ internal static class RoseSaltBetaRelicPurchaseGuardPatch
     }
 }
 
+// Verified: public-beta-v0.115.0/...MerchantSynchronizer.decompiled.cs:120 -> public async Task<bool> PurchaseLocalEntry(MerchantEntry entry)
 [HarmonyPatch(typeof(MegaCrit.Sts2.Core.Multiplayer.Game.MerchantSynchronizer), nameof(MegaCrit.Sts2.Core.Multiplayer.Game.MerchantSynchronizer.PurchaseLocalEntry))]
 internal static class RoseSaltBetaPurchaseLocalEntryPatch
 {
@@ -266,6 +287,9 @@ internal static class RoseSaltBetaPurchaseLocalEntryPatch
 }
 #endif
 
+// Verified:
+//   - public-v0.107.1/...MerchantEntry.decompiled.cs:38 -> public void InvokePurchaseCompleted(MerchantEntry entry)
+//   - public-beta-v0.115.0/...MerchantEntry.decompiled.cs:55 -> public void InvokePurchaseCompleted(MerchantEntry entry)
 [HarmonyPatch(typeof(MerchantEntry), nameof(MerchantEntry.InvokePurchaseCompleted))]
 internal static class RoseSaltPurchaseCompletedPatch
 {
