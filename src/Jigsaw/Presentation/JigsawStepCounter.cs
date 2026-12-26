@@ -71,16 +71,21 @@ public partial class JigsawStepCounter : HBoxContainer
         float rightSideStart = left + width * .65f;
         foreach (var control in bar.FindChildren("*", "Control", true, false).OfType<Control>())
         {
-            if (control == this || IsAncestorOf(control) || !control.IsVisibleInTree())
+            if (IsIgnoredTopBarControl(control))
                 continue;
             var bounds = control.GetGlobalRect();
-            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0 || bounds.Size.X >= width * .75f || bounds.Position.X >= rightSideStart || IsRightTopBarControl(control))
+            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0 || bounds.Size.X >= width * .45f || bounds.Position.X >= rightSideStart || IsRightTopBarControl(control))
                 continue;
             if (bounds.End.X > currentRight && bounds.Position.X < rightSideStart)
                 currentRight = bounds.End.X;
         }
         return currentRight;
     }
+    private bool IsIgnoredTopBarControl(Control control) =>
+        control == this || IsAncestorOf(control) || control.IsAncestorOf(this) ||
+        control.IsAncestorOf(anchor) || (potionRow != null && control.IsAncestorOf(potionRow)) ||
+        !control.IsVisibleInTree() || control is Container ||
+        control.SizeFlagsHorizontal.HasFlag(SizeFlags.Expand);
     private static bool IsRightTopBarControl(Control control)
     {
         var name = control.Name.ToString();
@@ -132,10 +137,10 @@ public partial class JigsawStepCounter : HBoxContainer
         float rightSideStart = left + width * .65f;
         foreach (var control in bar.FindChildren("*", "Control", true, false).OfType<Control>())
         {
-            if (control == this || IsAncestorOf(control) || !control.IsVisibleInTree())
+            if (IsIgnoredTopBarControl(control))
                 continue;
             var bounds = control.GetGlobalRect();
-            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0 || bounds.Size.X >= width * .75f || bounds.Position.X >= rightSideStart || IsRightTopBarControl(control))
+            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0 || bounds.Size.X >= width * .45f || bounds.Position.X >= rightSideStart || IsRightTopBarControl(control))
                 continue;
             currentBottom = Math.Max(currentBottom, bounds.End.Y);
         }

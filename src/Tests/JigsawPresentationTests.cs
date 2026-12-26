@@ -123,6 +123,8 @@ internal static class JigsawPresentationTests
   var floor=new Label {Text="11"};floor.AddThemeFontOverride("font",new SystemFont {FontNames=["Arial"]});floor.AddThemeFontSizeOverride("font_size",32);floor.AddThemeConstantOverride("outline_size",3);bar.AddChild(floor);
   var potions=new Control {Position=new(180,8),Size=new(128,48)};bar.AddChild(potions);
   var shameBadge=new Control {Name="ShameHorseBadge",Position=new(560,0),Size=new(56,80)};bar.AddChild(shameBadge);
+  var wideContainer=new HBoxContainer {Name="LeftContainer",Position=new(0,0),Size=new(820,80)};bar.AddChild(wideContainer);
+  var expandSpacer=new Control {Name="TopBarSpacer",Position=new(620,0),Size=new(200,80),SizeFlagsHorizontal=Control.SizeFlags.ExpandFill};bar.AddChild(expandSpacer);
   var hiddenBadge=new Control {Name="HiddenShameBadge",Position=new(620,0),Size=new(56,80),Visible=false};bar.AddChild(hiddenBadge);
   var farRightButton=new Control {Name="MapButton",Position=new(1100,0),Size=new(80,80)};bar.AddChild(farRightButton);
   var badge=JigsawStepCounter.Attach(bar,boss,()=>map,floor,potions);var view=View(map,new(){Sentence=6});
@@ -162,6 +164,7 @@ internal static class JigsawPresentationTests
    potions.Size=new(128,48);boss.Position=new(500,8);
    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
    Require(badge.GetGlobalRect().Position.X>=shameBadge.GetGlobalRect().End.X+10,"A visible left-side Shame badge clears the step badge.");
+   Require(badge.GetGlobalRect().Position.X<=shameBadge.GetGlobalRect().End.X+20,"Wide top-bar containers and expanding spacers do not push the step badge far to the right.");
    Require(badge.GetGlobalRect().End.X<farRightButton.GetGlobalRect().Position.X,"Far-right top-bar buttons do not pull the step badge into the right control cluster.");
    float stableX=badge.GetGlobalRect().Position.X;
    for(int frame=0;frame<5;frame++)
