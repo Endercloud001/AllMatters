@@ -202,7 +202,12 @@ internal static class JigsawShameRegionsTests
                 Reload();
                 Check(((IEnumerable)Query("Present")!).Cast<object>().Select(x => x.ToString()).SequenceEqual(new[] { "Furnace", "Traction", "Archive" }) &&
                     (int)Query("RunningCount")! == 3, "Three running regions feed the Boss independently of native coordinates.");
-                native.Act.GetRoomsDebug().normalEncounters.Add(ModelDb.Encounter<SpinyToadNormal>());
+#if STS2_PUBLIC
+                var rooms = (RoomSet)AccessTools.Field(typeof(ActModel), "_rooms").GetValue(native.Act)!;
+#else
+                var rooms = native.Act.GetRoomsDebug();
+#endif
+                rooms.normalEncounters.Add(ModelDb.Encounter<SpinyToadNormal>());
                 int machines = 0;
                 bool archive = false;
                 while (true)
@@ -217,7 +222,6 @@ internal static class JigsawShameRegionsTests
                     Check(Active() == (int)kind && (bool)Query("IsMachineRoom")! == node.ShameMachine.HasValue, "Pending room drives the native queries.");
                     if (node.ShameMachine.HasValue)
                     {
-                        var rooms = native.Act.GetRoomsDebug();
                         int before = rooms.normalEncountersVisited;
                         Check(native.Act.PullNextEncounter(RoomType.Monster).GetType() == encounters[(int)kind - 1], "NextNormal selects the matching machine encounter.");
                         native.Act.MarkRoomVisited(RoomType.Monster);

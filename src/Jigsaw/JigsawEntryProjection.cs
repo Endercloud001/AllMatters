@@ -54,7 +54,18 @@ internal sealed class JigsawEntryProjection : ActMap
     {
         if (point.Children.All(child => present.ContainsKey(child.coord)))
             return point;
+#if STS2_PUBLIC
+        // Public 0.107.1 has no MapPoint.FromSerializable.
+        var copy = new MapPoint(point.coord.col, point.coord.row)
+        {
+            PointType = point.PointType,
+            CanBeModified = point.CanBeModified
+        };
+        foreach (var quest in point.Quests)
+            copy.AddQuest(quest);
+#else
         var copy = MapPoint.FromSerializable(SerializableMapPoint.FromMapPoint(point));
+#endif
         foreach (var child in point.Children)
             if (present.TryGetValue(child.coord, out var target))
                 copy.AddChildPoint(target);

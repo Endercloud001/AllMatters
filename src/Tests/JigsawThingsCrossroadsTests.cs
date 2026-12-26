@@ -428,11 +428,13 @@ internal static class JigsawThingsCrossroadsTests
             Check(JigsawThingsCrossroads.InstalledCrossroads != null, "The optional-mod guard is installed.");
             Check(!scope.IsBlitz(native),
                 "Sts2VersionSeam.IsBlitz stays false for a Jigsaw Standard run so mod features are not disabled.");
+#if !STS2_PUBLIC
             var blitzPlayer = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 2);
             var blitz = RunState.CreateForTest([blitzPlayer], acts: [ModelDb.Act<Overgrowth>()], gameMode: GameMode.Blitz,
                 seed: "THINGS_BLITZ_135");
             Check(scope.IsBlitz(blitz),
                 "Sts2VersionSeam.IsBlitz still recognizes a real Blitz run without global changes.");
+#endif
             var isBlitz = AccessTools.Method(scope.SeamType, "IsBlitz", [typeof(IRunState)])!;
             var seamPatches = Harmony.GetPatchInfo(isBlitz);
             Check(seamPatches == null ||

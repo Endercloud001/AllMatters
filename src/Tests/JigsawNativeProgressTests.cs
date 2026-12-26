@@ -126,20 +126,28 @@ internal static class JigsawNativeProgressTests
             // Simulate entering Act 3 (TheShame) while previous act's Jigsaw session.Map is still non-null.
             var cross = new ConnectedCrossMap();
             native.Map = cross;
+#if STS2_PUBLIC
+            native.Map = JigsawEntryProjection.RepairLegacyBossPoints(native.Map);
+#else
             manager.InvokeMapChanged(true);
+#endif
             Check(ReferenceEquals(native.Map, cross),
                 "Act transition must not wrap a connected native cross map as a legacy Jigsaw projection.");
-            AssertMapPointDictionaryInvariant(native.Map, "After Act 3 InvokeMapChanged");
+            AssertMapPointDictionaryInvariant(native.Map, "After Act 3 map repair");
 
             // Simulate Save & Continue of the serialized ShameActMap before any room projection.
             var saved = new MegaCrit.Sts2.Core.Map.SavedActMap(
                 MegaCrit.Sts2.Core.Saves.Runs.SerializableActMap.FromActMap(cross));
             native.Map = saved;
+#if STS2_PUBLIC
+            native.Map = JigsawEntryProjection.RepairLegacyBossPoints(native.Map);
+#else
             manager.InvokeMapChanged(true);
+#endif
             Check(native.Map.BossMapPoint.coord == new MegaCrit.Sts2.Core.Map.MapCoord(3, 14) &&
                 native.Map.SecondBossMapPoint?.coord == new MegaCrit.Sts2.Core.Map.MapCoord(3, 15),
                 "Save/Continue must keep Shame cross BossMapPoint and SecondBossMapPoint intact.");
-            AssertMapPointDictionaryInvariant(native.Map, "After Save/Continue InvokeMapChanged");
+            AssertMapPointDictionaryInvariant(native.Map, "After Save/Continue map repair");
 
             // Simulate entering a room with parallel=true, then a subsequent map-changed notification.
             var projected = JigsawEntryProjection.Append(cross, 1, JigsawRoom.Combat, parallel: true);
