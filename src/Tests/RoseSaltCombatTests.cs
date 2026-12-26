@@ -1,32 +1,243 @@
+using AllMatters.Encounters;
 using AllMatters.Relics;
+using HarmonyLib;
+using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Commands;
+using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Multiplayer;
+using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Extensions;
+using MegaCrit.Sts2.Core.GameActions.Multiplayer;
+using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Random;
+using MegaCrit.Sts2.Core.Rooms;
+using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.TestSupport;
+using static NativeEventTests;
 
 internal static class RoseSaltCombatTests
 {
     internal static readonly (string Name, Func<Task> Test)[] Cases =
     [
-        ("Rose Salt turn state grants exactly six sequential starts and clears", SixStartsAndClear),
-        ("Rose Salt turn state accepts an externally increased twelve-card budget", ExternalBudget),
+        ("Rose Salt combat six of eight resolve without moving either excess instance", SixOfEight),
+        ("Rose Salt combat blocked, ended and empty-budget draws leave piles and RNG untouched", Blocked),
+        ("Rose Salt combat final Havoc finishes without moving the following top card", LastHavoc),
+        ("Rose Salt combat nested draw changes the second autoplay candidate", NestedDraw),
+        ("Rose Salt combat random selection consumes exactly two native samples", RandomSelection),
+        ("Rose Salt combat empty draw shuffles the first resolved discard before the second play", ShortPile),
+        ("Rose Salt combat Mayhem spends before one post-auto refill and never resets at end", AutoPhase),
+        ("Rose Salt combat enemy, extra turn, relic removal and combat end clear identities", Boundaries),
+        ("Rose Salt combat twelve starts use the increased budget", Twelve),
     ];
 
-    private static Task SixStartsAndClear()
+    // Observe the native movement stream, including temporary moves that final pile snapshots miss.
+    [HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardChangedPiles))]
+    private static class PileObserver
     {
-        var state = new RoseSaltCombatState();
-        state.BeginTurn();
-        int starts = 0;
-        while (state.TryStart()) starts++;
-        NativeEventTests.Check(starts == 6 && state.Remaining == 0, "A default turn permits six starts and rejects the seventh.");
-        state.Clear();
-        NativeEventTests.Check(state.Remaining == 0 && state.StartedCards.Count == 0, "Clearing a turn removes its budget and card identity.");
-        return Task.CompletedTask;
+        internal static List<CardModel>? Moved;
+        private static void Prefix(CardModel card) => Moved?.Add(card);
     }
 
-    private static Task ExternalBudget()
+    private sealed class Battle : IDisposable
     {
-        var state = new RoseSaltCombatState();
-        state.BeginTurn(12);
-        int starts = 0;
-        while (state.TryStart()) starts++;
-        NativeEventTests.Check(starts == 12 && state.Remaining == 0, "An external twelve-card budget is consumed one start at a time.");
-        return Task.CompletedTask;
+        private readonly HeadlessTestSetup.EncounterCombatScope _scope;
+        internal Player Owner => _scope.Run.Players[0];
+        internal CombatState State => _scope.Combat;
+        internal RoseSaltCombatState Salt => RoseSaltCombatState.For(Owner);
+        internal CardPile Draw => PileType.Draw.GetPile(Owner);
+        internal CardPile Discard => PileType.Discard.GetPile(Owner);
+        internal List<CardModel> Moves { get; } = [];
+        internal HookPlayerChoiceContext Context => new(Owner, Owner.NetId, GameActionType.CombatPlayPhaseOnly);
+
+        internal Battle()
+        {
+            var run = (RunState)HeadlessTestSetup.PlayerWithRun("ROSE_SALT_P0").RunState;
+            run.Players[0].AddRelicInternal(ModelDb.Relic<RoseSalt>().ToMutable());
+            _scope = new HeadlessTestSetup.EncounterCombatScope(run, ModelDb.Encounter<HolesEncounter>().ToMutable());
+            foreach (var card in Draw.Cards.ToArray())
+                Draw.RemoveInternal(card);
+            PileObserver.Moved = Moves;
+        }
+
+        internal CardModel[] Defends(int count, PileType pile = PileType.Draw)
+        {
+            var cards = Enumerable.Range(0, count).Select(_ => State.CreateCard<DefendIronclad>(Owner)).ToArray();
+            foreach (var card in cards)
+                pile.GetPile(Owner).AddInternal(card);
+            return cards;
+        }
+
+        internal Task Begin() => Hook.BeforeSideTurnStart(State, CombatSide.Player, [Owner.Creature]);
+        internal Task Play(int count, CardPilePosition position = CardPilePosition.Top, bool exhaust = false) =>
+            CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), Owner, count, position, exhaust);
+
+        public void Dispose()
+        {
+            PileObserver.Moved = null;
+            _scope.Dispose();
+        }
+    }
+
+    private static async Task SixOfEight()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var cards = b.Defends(8);
+        await b.Play(8);
+        Check(b.Owner.Creature.Block == 30 && b.Discard.Cards.SequenceEqual(cards.Take(6)) &&
+            b.Salt.StartedCards.SequenceEqual(cards.Take(6)) && b.Salt.Remaining == 0,
+            "Six separate Defends must finish for 30 block and discard in order.");
+        Check(b.Moves.Contains(cards[5]) && !b.Moves.Intersect(cards.Skip(6)).Any() &&
+            b.Draw.Cards.SequenceEqual(cards.Skip(6)) && !PileType.Play.GetPile(b.Owner).Cards.Any() &&
+            !PileType.Exhaust.GetPile(b.Owner).Cards.Any(), "Neither excess instance may leave draw even temporarily.");
+    }
+
+    private static async Task Blocked()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var wound = b.State.CreateCard<Wound>(b.Owner);
+        b.Draw.AddInternal(wound);
+        var next = b.Defends(1).Single();
+        var rng = b.Owner.RunState.Rng;
+        var selection = HeadlessTestSetup.RngPosition(rng.CombatCardSelection);
+        var shuffle = HeadlessTestSetup.RngPosition(rng.Shuffle);
+        await b.Play(2);
+        using (HeadlessCombatInProgress.EnterEvent())
+            await b.Play(1, CardPilePosition.Random);
+#if !STS2_PUBLIC
+        await CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), b.Owner, 1,
+            CardPilePosition.Bottom, false, card => card.AddKeyword(CardKeyword.Unplayable));
+#endif
+        Check(b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0, "Failed attempts must not spend a layer.");
+        b.Salt.BeginTurn(0);
+        await b.Play(2, CardPilePosition.Random);
+        Check(b.Draw.Cards.SequenceEqual(new CardModel[] { wound, next }) && b.Moves.Count == 0 &&
+            selection == HeadlessTestSetup.RngPosition(rng.CombatCardSelection) &&
+            shuffle == HeadlessTestSetup.RngPosition(rng.Shuffle), "Blocked cards must not move or advance either stream.");
+    }
+
+    private static async Task LastHavoc()
+    {
+        using var b = new Battle();
+        b.Salt.BeginTurn(1);
+        var havoc = b.State.CreateCard<Havoc>(b.Owner);
+        b.Draw.AddInternal(havoc);
+        var next = b.Defends(1).Single();
+        await b.Play(2);
+        Check(b.Discard.Cards.Single() == havoc && b.Salt.Remaining == 0 && b.Draw.Cards.Single() == next &&
+            !b.Moves.Contains(next) && b.Owner.Creature.Block == 0 && !PileType.Exhaust.GetPile(b.Owner).Cards.Any(),
+            "Havoc must finish while its nested forced-exhaust request leaves the next Defend untouched.");
+    }
+
+    private static async Task NestedDraw()
+    {
+        using var b = new Battle();
+        b.Salt.BeginTurn(2);
+        var shrug = b.State.CreateCard<ShrugItOff>(b.Owner);
+        b.Draw.AddInternal(shrug);
+        var cards = b.Defends(3);
+        await b.Play(3);
+        Check(PileType.Hand.GetPile(b.Owner).Cards.Single() == cards[0] && b.Draw.Cards.Single() == cards[2] &&
+            b.Discard.Cards.SequenceEqual(new CardModel[] { shrug, cards[1] }) && b.Owner.Creature.Block == 13,
+            "Shrug It Off draws the original second card before the next top is selected.");
+    }
+
+    private static Rng Copy(Rng source)
+    {
+#if STS2_PUBLIC
+        return new Rng(source.Seed, source.Counter);
+#else
+        return new Rng(source.ToSerializable());
+#endif
+    }
+
+    private static async Task RandomSelection()
+    {
+        using var b = new Battle();
+        b.Salt.BeginTurn(2);
+        var expected = b.Defends(5).ToList();
+        var rng = b.Owner.RunState.Rng.CombatCardSelection;
+        var reference = Copy(rng);
+        var first = reference.NextItem(expected)!;
+        expected.Remove(first);
+        var second = reference.NextItem(expected)!;
+        expected.Remove(second);
+        await b.Play(5, CardPilePosition.Random, true);
+        Check(PileType.Exhaust.GetPile(b.Owner).Cards.SequenceEqual(new[] { first, second }) &&
+            b.Draw.Cards.SequenceEqual(expected) && b.Salt.RandomSamples == 2 &&
+            HeadlessTestSetup.RngPosition(reference) == HeadlessTestSetup.RngPosition(rng),
+            "Two shrinking-pile samples must match native selection, exhaust order and the next RNG position.");
+    }
+
+    private static async Task ShortPile()
+    {
+        using var b = new Battle();
+        b.Salt.BeginTurn(2);
+        var first = b.Defends(1).Single();
+        var rng = b.Owner.RunState.Rng.Shuffle;
+        var reference = Copy(rng);
+        var expected = b.Defends(3, PileType.Discard).Append(first).ToList().StableShuffle(reference).ToArray();
+        await b.Play(4);
+        Check(b.Salt.StartedCards.SequenceEqual(new[] { first, expected[0] }) && b.Discard.Cards.Single() == expected[0] &&
+            b.Draw.Cards.SequenceEqual(expected.Skip(1)) && b.Salt.Shuffles == 1 &&
+            HeadlessTestSetup.RngPosition(reference) == HeadlessTestSetup.RngPosition(rng),
+            "The first resolved Defend joins the three discards in exactly one native shuffle.");
+    }
+
+    private static async Task AutoPhase()
+    {
+        using var b = new Battle();
+        var cards = b.Defends(3);
+        var discard = b.Defends(2, PileType.Discard);
+        await PowerCmd.Apply<MayhemPower>(new ThrowingPlayerChoiceContext(), b.Owner.Creature, 1, b.Owner.Creature, null);
+        await b.Begin();
+        var rng = b.Owner.RunState.Rng.Shuffle;
+        var reference = Copy(rng);
+        var expected = discard.Append(cards[0]).Concat(cards.Skip(1)).ToList().StableShuffle(reference).ToArray();
+        await Hook.AfterAutoPrePlayPhaseEntered(b.Context, b.State, b.Owner);
+        Check(b.Owner.Creature.Block == 5 && b.Salt.Remaining == 5 && b.Salt.StartedCards.Single() == cards[0] &&
+            b.Draw.Cards.SequenceEqual(expected) && b.Discard.Cards.Count == 0 && b.Salt.Shuffles == 1 &&
+            HeadlessTestSetup.RngPosition(reference) == HeadlessTestSetup.RngPosition(rng),
+            "Mayhem resolves before the one active refill, which includes the played card.");
+        await Hook.AfterAutoPostPlayPhaseEntered(b.Context, b.State, b.Owner);
+        Check(b.Salt.Remaining == 5, "End-of-turn automatic play cannot grant a fresh budget.");
+    }
+
+    private static async Task Boundaries()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        b.Defends(4);
+        await b.Play(1);
+        await Hook.BeforeSideTurnStart(b.State, CombatSide.Enemy, b.State.HittableEnemies.ToArray());
+        Check(!b.Salt.Active && b.Salt.StartedCards.Count == 0 && b.Salt.Remaining == 0, "Enemy turn clears the holder.");
+        await b.Begin();
+        await b.Play(1);
+        await b.Begin();
+        Check(b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0, "Consecutive player turns reset instead of accumulating.");
+        await b.Play(1);
+        await RelicCmd.Remove(b.Owner.Relics.OfType<RoseSalt>().Single());
+        Check(!b.Salt.Active && b.Salt.Remaining == 0 && b.Salt.StartedCards.Count == 0, "Removal clears identity and budget immediately.");
+        await b.Play(1);
+        Check(b.Owner.Creature.Block == 20 && b.Salt.StartedCards.Count == 0, "The former holder returns to native autoplay.");
+        b.Owner.AddRelicInternal(ModelDb.Relic<RoseSalt>().ToMutable());
+        await b.Begin();
+        await Hook.AfterCombatEnd(b.Owner.RunState, b.State,
+            new CombatRoom(ModelDb.Encounter<HolesEncounter>().ToMutable(), (RunState)b.Owner.RunState));
+        Check(!b.Salt.Active && b.Salt.Remaining == 0, "Combat end drops the remaining budget.");
+    }
+
+    private static async Task Twelve()
+    {
+        using var b = new Battle();
+        b.Salt.BeginTurn(12);
+        var cards = b.Defends(13);
+        await b.Play(13);
+        Check(b.Owner.Creature.Block == 60 && b.Draw.Cards.Single() == cards[12] && b.Salt.Remaining == 0,
+            "An external budget increase permits twelve actual plays.");
     }
 }
