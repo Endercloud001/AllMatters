@@ -480,17 +480,15 @@ internal static class RoseSaltShopTests
                 "Already purchased player cannot buy Rose Salt again even via a direct entry.");
 
 #if STS2_PUBLIC
-            // Outgoing public sync captures receipt after local purchase on Player 2.
-            RoseSaltPurchaseReceipt? sent = null;
-            RoseSaltShopProtocol.PublicRequestOverride = r => { sent = r; return true; };
+            // Outgoing public sync must not emit a receipt for a non-local player (NetService.NetId is p1).
+            RoseSaltPurchaseReceipt? nonLocalSent = null;
+            RoseSaltShopProtocol.PublicRequestOverride = r => { nonLocalSent = r; return true; };
             try
             {
                 var salt2 = inv2.RelicEntries[2];
-                int expectedPrice2 = salt2.Cost;
-                Check(await PurchaseUnsynced(salt2, inv2), "Player 2 local public purchase succeeds.");
-                Check(sent != null && sent.SenderNetId == p2.NetId && sent.FinalPrice == expectedPrice2
-                    && sent.ModelId == ModelDb.Relic<RoseSalt>().Id.ToString(),
-                    "Public local purchase must emit receipt with owner, model ID, and final price.");
+                Check(await PurchaseUnsynced(salt2, inv2), "Non-local Player 2 purchase completes locally in harness.");
+                Check(nonLocalSent == null,
+                    "Public outbound guard must not emit a receipt when owner NetId does not match NetService.NetId.");
             }
             finally { RoseSaltShopProtocol.PublicRequestOverride = null; }
 #endif
@@ -518,6 +516,76 @@ internal static class RoseSaltShopTests
             RoseSaltShopProtocol.PublicRequestOverride = null;
             RunManager.Instance.CleanUp(false);
         }
+
+#if STS2_PUBLIC
+        // Outgoing public sync on the actual local player (p1.NetId == NetService.NetId) emits a complete receipt.
+        RoseSaltPurchaseReceipt? localSent = null;
+        int expectedAct;
+        int expectedFloor;
+        int expectedSlot;
+        int expectedBase;
+        int expectedFinal;
+        var (outRun, outP1, _) = CreateTwoPlayerRun("RS_PUB_OUT_1");
+        try
+        {
+            outP1.Gold = 500;
+            outRun.AppendToMapPointHistory(MapPointType.Shop, RoomType.Shop, null);
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var outInv1 = GetInventory((MerchantRoom)outRun.CurrentRoom!, outP1);
+            var outSalt1 = outInv1.RelicEntries[2];
+            expectedAct = outRun.CurrentActIndex;
+            expectedFloor = outRun.TotalFloor;
+            expectedSlot = outRun.GetPlayerSlotIndex(outP1);
+            expectedBase = RoseSaltShopState.GetBaseCost(outSalt1);
+            expectedFinal = outSalt1.Cost;
+
+            RoseSaltShopProtocol.PublicRequestOverride = r => { localSent = r; return true; };
+            Check(await PurchaseUnsynced(outSalt1, outInv1), "Local Player 1 public purchase succeeds.");
+            Check(localSent != null
+                && localSent.SenderNetId == outP1.NetId
+                && localSent.PlayerSlot == expectedSlot
+                && localSent.ActIndex == expectedAct
+                && localSent.TotalFloor == expectedFloor
+                && localSent.EntrySlot == 2
+                && localSent.EntryId == 2u
+                && localSent.ModelId == ModelDb.Relic<RoseSalt>().Id.ToString()
+                && localSent.BasePrice == expectedBase
+                && localSent.FinalPrice == expectedFinal
+                && !localSent.Refilled
+                && localSent.RefillModelId == null
+                && localSent.RefillBasePrice == null,
+                "Public local purchase must emit receipt with owner, slot, location, model ID, and base/final price.");
+
+            var echoed = RoseSaltShopProtocol.ApplyPublicRemotePurchase(outP1, localSent!, outInv1);
+            Check(!echoed.Accepted && echoed.Rejection == RoseSaltPurchaseRejection.DuplicateDelivery,
+                "Echoing the emitted public receipt back to the sender must be rejected as DuplicateDelivery.");
+        }
+        finally
+        {
+            RoseSaltShopProtocol.PublicRequestOverride = null;
+            RunManager.Instance.CleanUp(false);
+        }
+
+        // The emitted outbound receipt must validate and backfill history on a matching receiver run.
+        var (recvRun, recvP1, _) = CreateTwoPlayerRun("RS_PUB_OUT_1");
+        try
+        {
+            recvP1.Gold = 500;
+            recvRun.AppendToMapPointHistory(MapPointType.Shop, RoomType.Shop, null);
+            await RunManager.Instance.EnterRoom(new MerchantRoom());
+            var recvInv1 = GetInventory((MerchantRoom)recvRun.CurrentRoom!, recvP1);
+            var recvApplied = RoseSaltShopProtocol.ApplyPublicRemotePurchase(recvP1, localSent!, recvInv1);
+            Check(recvApplied.Accepted && recvApplied.Rejection == RoseSaltPurchaseRejection.None,
+                "Receiver run must accept the exact receipt emitted by public local purchase.");
+            var recvHistory = recvRun.CurrentMapPointHistoryEntry!.GetEntry(recvP1.NetId);
+            Check(recvHistory.BoughtRelics.Count(id => id == ModelDb.Relic<RoseSalt>().Id) == 1
+                && RoseSaltShopState.HasPurchased(recvP1)
+                && !recvInv1.RelicEntries[2].IsStocked
+                && recvP1.Gold == 500,
+                "Applying the emitted public receipt backfills history, records limit, clears slot, and avoids double charge.");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+#endif
     }
 
     private static async Task BetaValidatedPurchaseAndRejections()
