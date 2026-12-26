@@ -358,12 +358,16 @@ internal static class RoseSaltAfterAutoPlayPatch
     {
         await original;
         var state = RoseSaltCombatState.For(player);
-        if (!state.CanStart || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead ||
-            PileType.Draw.GetPile(player).Cards.Count >= state.Remaining ||
-            PileType.Discard.GetPile(player).Cards.Count == 0)
+        if (!state.CanStart || state.SelectionConfirmed || CombatManager.Instance.IsOverOrEnding || player.Creature.IsDead)
             return;
-        state.RecordShuffle();
-        await CardPileCmd.Shuffle(context, player);
+        if (PileType.Draw.GetPile(player).Cards.Count < state.Remaining &&
+            PileType.Discard.GetPile(player).Cards.Count > 0)
+        {
+            state.RecordShuffle();
+            await CardPileCmd.Shuffle(context, player);
+        }
+        if (state.CanStart && !CombatManager.Instance.IsOverOrEnding && player.Creature.IsAlive)
+            await RoseSaltSelection.ChooseAsync(context, player);
     }
 }
 
