@@ -28,7 +28,7 @@ internal static class JigsawNativeProgressTests
     [
         (JigsawRewardMapLifecycleTests.Name, JigsawRewardMapLifecycleTests.Run),
         ("Jigsaw native projection repairs legacy saved Boss grid before map observers", LegacyBossProjection),
-        ("Jigsaw native projection preserves Shame cross map boss points on map change", ShameCrossMapPreservation),
+        ("Jigsaw native projection preserves Shame cross map boss points during legacy repair", ShameCrossMapPreservation),
         ("Jigsaw native projection preserves special Boss points outside the normal grid", BossProjection),
         ("Jigsaw native progress shop revisits preserve history without advancing native consumers", ShopProgress),
         ("Jigsaw native progress Lantern Key retains native unknown and next event hooks", LanternContext),

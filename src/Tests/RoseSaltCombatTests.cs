@@ -24,12 +24,16 @@ internal static class RoseSaltCombatTests
     [
         ("Rose Salt combat six of eight resolve without moving either excess instance", SixOfEight),
         ("Rose Salt combat blocked, ended and empty-budget draws leave piles and RNG untouched", Blocked),
+        ("Rose Salt combat mixed discard rejects the predicted Wound before shuffle or random sampling", MixedDiscard),
+        ("Rose Salt combat one shuffle listener can veto the final candidate before movement", ModifiedShuffle),
+        ("Rose Salt combat rejection inside native autoplay keeps the draw slot and exhaust flag", LateRejection),
+        ("Rose Salt combat last layer requests one end and victory cancels it", ForcedEnd),
         ("Rose Salt combat final Havoc finishes without moving the following top card", LastHavoc),
         ("Rose Salt combat nested draw changes the second autoplay candidate", NestedDraw),
         ("Rose Salt combat random selection consumes exactly two native samples", RandomSelection),
         ("Rose Salt combat empty draw shuffles the first resolved discard before the second play", ShortPile),
         ("Rose Salt combat Mayhem spends before one post-auto refill and never resets at end", AutoPhase),
-        ("Rose Salt combat enemy, extra turn, relic removal and combat end clear identities", Boundaries),
+        ("Rose Salt combat enemy and consecutive player turn callbacks, removal and combat end clear identities", Boundaries),
         ("Rose Salt combat twelve starts use the increased budget", Twelve),
     ];
 
@@ -39,6 +43,18 @@ internal static class RoseSaltCombatTests
     {
         internal static List<CardModel>? Moved;
         private static void Prefix(CardModel card) => Moved?.Add(card);
+    }
+
+    // Inject a keyword after draw preflight, then let both native AutoPlay and its rejection path run.
+    [HarmonyPatch(typeof(CardCmd), nameof(CardCmd.AutoPlay))]
+    private static class LateBlock
+    {
+        internal static CardModel? Target;
+        private static void Prefix(CardModel card)
+        {
+            if (card == Target)
+                card.AddKeyword(CardKeyword.Unplayable);
+        }
     }
 
     private sealed class Battle : IDisposable
@@ -120,6 +136,124 @@ internal static class RoseSaltCombatTests
             shuffle == HeadlessTestSetup.RngPosition(rng.Shuffle), "Blocked cards must not move or advance either stream.");
     }
 
+    // StableShuffle orders models before shuffling. Use actual instances from the fixed
+    // ROSE_SALT_P0 run and choose a mixed pile whose native permutation hits the required type.
+    private static CardModel[] PrepareMixedDiscard(Battle b, CardPilePosition position, bool selectWound)
+    {
+        var rng = b.Owner.RunState.Rng;
+        b.Discard.AddInternal(b.State.CreateCard<Wound>(b.Owner));
+        b.Discard.AddInternal(b.State.CreateCard<DefendIronclad>(b.Owner));
+        for (int count = 2; count <= 16; count++)
+        {
+            var shuffled = b.Discard.Cards.ToList().StableShuffle(Copy(rng.Shuffle)).ToArray();
+            var predicted = position switch
+            {
+                CardPilePosition.Top => shuffled[0],
+                CardPilePosition.Bottom => shuffled[^1],
+                _ => Copy(rng.CombatCardSelection).NextItem(shuffled)
+            };
+            if (selectWound ? predicted is Wound : predicted is DefendIronclad)
+                return b.Discard.Cards.ToArray();
+            b.Discard.AddInternal(selectWound ? (CardModel)b.State.CreateCard<Wound>(b.Owner) :
+                b.State.CreateCard<DefendIronclad>(b.Owner));
+        }
+        throw new InvalidOperationException($"The fixed seed did not produce the required mixed discard ({position}).");
+    }
+
+    [HarmonyPatch(typeof(Hook), nameof(Hook.ModifyShuffleOrder))]
+    private static class ShuffleListener
+    {
+        internal static CardModel? WoundToTop;
+        internal static int Changes;
+        private static void Prefix(List<CardModel> cards)
+        {
+            if (WoundToTop is not { } wound || !cards.Remove(wound))
+                return;
+            Changes++;
+            cards.Insert(0, wound);
+        }
+    }
+
+    private static async Task ModifiedShuffle()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var original = PrepareMixedDiscard(b, CardPilePosition.Top, selectWound: false);
+        ShuffleListener.WoundToTop = original.OfType<Wound>().Single();
+        ShuffleListener.Changes = 0;
+        try
+        {
+            await b.Play(1);
+        }
+        finally
+        {
+            ShuffleListener.WoundToTop = null;
+        }
+        Check(ShuffleListener.Changes == 1 && b.Draw.Cards.Count == 0 && b.Discard.Cards.SequenceEqual(original) &&
+            b.Moves.Count == 0 && b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0,
+            "One real shuffle listener changing the top to Wound must stop movement before any card leaves discard.");
+        await b.Play(1, CardPilePosition.Top);
+        Check(ShuffleListener.Changes == 1 && b.Salt.PendingShufflePosition == null,
+            "The rejected shuffle must not leave a pending guard on a later command.");
+    }
+
+    private static async Task MixedDiscard()
+    {
+        foreach (var position in new[] { CardPilePosition.Top, CardPilePosition.Bottom, CardPilePosition.Random })
+        {
+            using var b = new Battle();
+            await b.Begin();
+            var rng = b.Owner.RunState.Rng;
+            var shuffle = HeadlessTestSetup.RngPosition(rng.Shuffle);
+            var selection = HeadlessTestSetup.RngPosition(rng.CombatCardSelection);
+            var original = PrepareMixedDiscard(b, position, selectWound: true);
+            await b.Play(1, position);
+            Check(b.Draw.Cards.Count == 0 && b.Discard.Cards.SequenceEqual(original) && b.Moves.Count == 0 &&
+                b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0 && b.Salt.Shuffles == 0 &&
+                HeadlessTestSetup.RngPosition(rng.Shuffle) == shuffle &&
+                HeadlessTestSetup.RngPosition(rng.CombatCardSelection) == selection,
+                $"Rejected {position} must preserve discard order and both random streams.");
+        }
+    }
+
+    private static async Task LateRejection()
+    {
+        using var b = new Battle();
+        b.Salt.BeginTurn(1);
+        var cards = b.Defends(3);
+        LateBlock.Target = cards[0];
+        try
+        {
+            await b.Play(2, exhaust: true);
+        }
+        finally
+        {
+            LateBlock.Target = null;
+        }
+        Check(cards[0].Keywords.Contains(CardKeyword.Unplayable) && !cards[0].ExhaustOnNextPlay &&
+            b.Draw.Cards.SequenceEqual(cards) && b.Moves.Count == 0 && b.Owner.Creature.Block == 0 &&
+            b.Salt.Remaining == 1 && !b.Salt.ForcedEndRequested && b.Salt.StartedCards.Count == 0 &&
+            b.Salt.PendingDrawPileAutoPlayCard == null, "A native rejection must leave the attempted instance in place and uncharged.");
+    }
+
+    private static async Task ForcedEnd()
+    {
+        using var b = new Battle();
+        b.Salt.BeginTurn(2);
+        b.Defends(3);
+        await b.Play(1);
+        Check(!b.Salt.ForcedEndRequested, "One remaining layer cannot request an end.");
+        await b.Play(1);
+        Check(b.Owner.Creature.Block == 10 && b.Discard.Cards.Count == 2 && b.Salt.ForcedEndRequested &&
+            b.Salt.TryConsumeForcedEndRequest(combatWon: false) && !b.Salt.TryConsumeForcedEndRequest(combatWon: false),
+            "The last resolved play leaves exactly one consumable request.");
+        b.Salt.BeginTurn(1);
+        await b.Play(1);
+        Check(b.Salt.ForcedEndRequested && !b.Salt.TryConsumeForcedEndRequest(combatWon: true) &&
+            !b.Salt.ForcedEndRequested && !b.Salt.TryConsumeForcedEndRequest(combatWon: false),
+            "Victory clears the request without allowing a later end.");
+    }
+
     private static async Task LastHavoc()
     {
         using var b = new Battle();
@@ -128,7 +262,7 @@ internal static class RoseSaltCombatTests
         b.Draw.AddInternal(havoc);
         var next = b.Defends(1).Single();
         await b.Play(2);
-        Check(b.Discard.Cards.Single() == havoc && b.Salt.Remaining == 0 && b.Draw.Cards.Single() == next &&
+        Check(b.Discard.Cards.Single() == havoc && b.Salt.Remaining == 0 && b.Salt.ForcedEndRequested && b.Draw.Cards.Single() == next &&
             !b.Moves.Contains(next) && b.Owner.Creature.Block == 0 && !PileType.Exhaust.GetPile(b.Owner).Cards.Any(),
             "Havoc must finish while its nested forced-exhaust request leaves the next Defend untouched.");
     }
@@ -211,24 +345,31 @@ internal static class RoseSaltCombatTests
     {
         using var b = new Battle();
         await b.Begin();
-        b.Defends(4);
-        await b.Play(1);
+        b.Defends(5);
+        async Task SpendLastLayer()
+        {
+            b.Salt.BeginTurn(1);
+            await b.Play(1);
+            Check(b.Salt.ForcedEndRequested, "The boundary must start with a pending request.");
+        }
+        await SpendLastLayer();
         await Hook.BeforeSideTurnStart(b.State, CombatSide.Enemy, b.State.HittableEnemies.ToArray());
-        Check(!b.Salt.Active && b.Salt.StartedCards.Count == 0 && b.Salt.Remaining == 0, "Enemy turn clears the holder.");
+        Check(!b.Salt.Active && !b.Salt.ForcedEndRequested && b.Salt.StartedCards.Count == 0 && b.Salt.Remaining == 0, "Enemy turn clears the holder.");
         await b.Begin();
-        await b.Play(1);
+        await SpendLastLayer();
         await b.Begin();
-        Check(b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0, "Consecutive player turns reset instead of accumulating.");
-        await b.Play(1);
+        Check(!b.Salt.ForcedEndRequested && b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0, "Consecutive player turns reset instead of accumulating.");
+        await SpendLastLayer();
         await RelicCmd.Remove(b.Owner.Relics.OfType<RoseSalt>().Single());
-        Check(!b.Salt.Active && b.Salt.Remaining == 0 && b.Salt.StartedCards.Count == 0, "Removal clears identity and budget immediately.");
+        Check(!b.Salt.Active && !b.Salt.ForcedEndRequested && b.Salt.Remaining == 0 && b.Salt.StartedCards.Count == 0, "Removal clears identity and budget immediately.");
         await b.Play(1);
         Check(b.Owner.Creature.Block == 20 && b.Salt.StartedCards.Count == 0, "The former holder returns to native autoplay.");
         b.Owner.AddRelicInternal(ModelDb.Relic<RoseSalt>().ToMutable());
         await b.Begin();
+        await SpendLastLayer();
         await Hook.AfterCombatEnd(b.Owner.RunState, b.State,
             new CombatRoom(ModelDb.Encounter<HolesEncounter>().ToMutable(), (RunState)b.Owner.RunState));
-        Check(!b.Salt.Active && b.Salt.Remaining == 0, "Combat end drops the remaining budget.");
+        Check(!b.Salt.Active && !b.Salt.ForcedEndRequested && b.Salt.Remaining == 0, "Combat end drops the pending request.");
     }
 
     private static async Task Twelve()
