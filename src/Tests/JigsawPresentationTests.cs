@@ -18,6 +18,7 @@ internal static class JigsawPresentationTests
   ("Jigsaw presentation native map ping reuses the logical node anchor", MapPing),
   ("Jigsaw presentation exploration visit ring and visible pulse", ExplorationVisuals),
   ("Jigsaw presentation real viewport buttons and Escape", ViewportAndEscape),
+  ("Jigsaw presentation Graveyard time slip hides behind foreground and event UI", GraveyardSlipVisibility),
   ("Jigsaw presentation approved editor controls and help wheel isolation", ApprovedControls),
   ("Jigsaw presentation keyboard hints follow the actual device", KeyboardHints),
   ("Jigsaw presentation native art and paused input ownership", NativeArtAndPause),
@@ -77,6 +78,32 @@ internal static class JigsawPresentationTests
   }
   finally {nativeMap.Free();}
  });
+ private static Task GraveyardSlipVisibility()
+ {
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState()),
+   "A normal room without foreground UI keeps the Graveyard time slip visible.");
+  Require(JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:true)),
+   "An ordinary event page hides the time slip.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:true,MapOpen:true)),
+   "Opening the Jigsaw map from an event restores the time slip.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:true,EventRoomInEmbeddedCombat:true)),
+   "An event-embedded combat keeps the time slip visible.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:false,EventRoomInEmbeddedCombat:true)),
+   "Ordinary combat, shop, rest, chest and Ancient rooms keep the time slip visible.");
+  Require(JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(OverlayVisible:true)),
+   "A visible native overlay hides the time slip.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(OverlayVisible:true,MapOpen:true)),
+   "The open Jigsaw map covers native overlays instead of hiding the time slip.");
+  foreach(var foreground in new[]{
+   new JigsawGraveyardTimeSlip.UiState(CapstoneInUse:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(SubmenuOpen:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(ModalOpen:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(InspectRelicVisible:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(InspectCardVisible:true,MapOpen:true)})
+   Require(JigsawGraveyardTimeSlip.ShouldHideForUiState(foreground),
+    "Capstone, Escape submenu, modal and inspect screens always hide the slip even over the map.");
+  return Task.CompletedTask;
+ }
  private static Task CapstoneInput()=>JigsawHuntingTreasureTests.WithTreasure(false,async(session,room)=>
  {
   using var ui=new JigsawNativeMapUiHost();

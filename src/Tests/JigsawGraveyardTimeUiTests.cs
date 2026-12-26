@@ -16,6 +16,7 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
+using MegaCrit.Sts2.Core.Nodes.HoverTips;
 using MegaCrit.Sts2.Core.Nodes.Screens.Map;
 using MegaCrit.Sts2.Core.Nodes.TopBar;
 using MegaCrit.Sts2.Core.Runs;
@@ -23,6 +24,8 @@ using MegaCrit.Sts2.Core.Unlocks;
 
 internal static class JigsawGraveyardTimeUiTests
 {
+    private static readonly List<Control> removedHoverOwners = [];
+
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
         if (System.Environment.GetEnvironmentVariable("ALLMATTERS_GRAVEYARD_DLL") is { Length: > 0 } path)
@@ -33,6 +36,7 @@ internal static class JigsawGraveyardTimeUiTests
     private static void Ok(JigsawResult result) => Check(result.Success, result.Reason);
     private static bool SkipReady() => false;
     private static bool SkipTopBarHotkeys(NButton __instance) => __instance is not NTopBarButton;
+    private static void RecordHoverTipRemoval(Control owner) => removedHoverOwners.Add(owner);
 
     // The test host freezes relic pools before loading the optional assembly.
     // Extend the returned set without changing a shared native or mod cache.
@@ -145,6 +149,40 @@ internal static class JigsawGraveyardTimeUiTests
                 $"English Dawn text: {title.Text}, {rule.Text}, {next.Text}");
             Check(row.GetNode<TextureRect>("Paper").Texture != null && row.GetNode<TextureRect>("Icon").Texture != null,
                 "The installed mod supplies the slip and period artwork.");
+            var hoverFixture = new Harmony("AllMatters.Tests.GraveyardSlipHover");
+            hoverFixture.Patch(AccessTools.Method(typeof(NHoverTipSet), nameof(NHoverTipSet.Remove), [typeof(Control)]),
+                prefix: new HarmonyMethod(typeof(JigsawGraveyardTimeUiTests), nameof(RecordHoverTipRemoval)));
+            try
+            {
+                removedHoverOwners.Clear();
+                slip.UiStateProvider = () => new JigsawGraveyardTimeSlip.UiState(EventRoomVisible: true);
+                await Frame();
+                Check(!slip.Visible, "A visible event page hides the Jigsaw time slip.");
+                Check(removedHoverOwners.Contains(row), "Hiding the slip for an event clears its native hover tip.");
+                removedHoverOwners.Clear();
+                slip.UiStateProvider = () => new JigsawGraveyardTimeSlip.UiState(EventRoomVisible: true, MapOpen: true);
+                await Frame();
+                Check(slip.Visible, "Opening the Jigsaw map from an event restores the slip.");
+                removedHoverOwners.Clear();
+                slip.UiStateProvider = () => new JigsawGraveyardTimeSlip.UiState(OverlayVisible: true);
+                await Frame();
+                Check(!slip.Visible && removedHoverOwners.Contains(row),
+                    "A foreground overlay hides the slip and clears its hover tip.");
+                slip.UiStateProvider = () => new JigsawGraveyardTimeSlip.UiState(SubmenuOpen: true);
+                await Frame();
+                Check(!slip.Visible, "An Escape submenu hides the slip.");
+                slip.UiStateProvider = () => new JigsawGraveyardTimeSlip.UiState(EventRoomVisible: true, EventRoomInEmbeddedCombat: true);
+                await Frame();
+                Check(slip.Visible, "An event-embedded combat keeps the slip visible.");
+                slip.UiStateProvider = null;
+                await Frame();
+                Check(slip.Visible, "The real runtime state keeps the slip visible in the uninitialized test host.");
+            }
+            finally
+            {
+                slip.UiStateProvider = null;
+                hoverFixture.UnpatchAll(hoverFixture.Id);
+            }
             Ok(map.CompleteAncient(1));
             Ok(map.Continue(1));
             Language("zhs");
