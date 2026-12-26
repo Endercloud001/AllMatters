@@ -1,3 +1,4 @@
 {
-  "ALL_MATTERS_OMNISCIENCE": "选择一张牌打出两次并消耗。"
+  "ALL_MATTERS_OMNISCIENCE": "选择一张牌打出两次并消耗。",
+  "ALL_MATTERS_ROSE_SALT": "选择至多{Amount}张牌加入手牌。按照选择顺序加入，手牌已满时进入弃牌堆。"
 }

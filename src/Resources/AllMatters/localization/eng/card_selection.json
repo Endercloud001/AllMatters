@@ -1,3 +1,4 @@
 {
-  "ALL_MATTERS_OMNISCIENCE": "Choose a card to play twice then Exhaust."
+  "ALL_MATTERS_OMNISCIENCE": "Choose a card to play twice then Exhaust.",
+  "ALL_MATTERS_ROSE_SALT": "Choose up to {Amount} cards to add to your hand. They enter your hand in selection order; if your hand is full, they enter your discard pile."
 }

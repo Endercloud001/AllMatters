@@ -36,6 +36,7 @@ internal static class RoseSaltCombatTests
         ("Rose Salt combat nested draw changes the second autoplay candidate", NestedDraw),
         ("Rose Salt combat random selection consumes exactly two native samples", RandomSelection),
         ("Rose Salt combat empty draw shuffles the first resolved discard before the second play", ShortPile),
+        ("Rose Salt selection follows native turn callbacks and clears on a new turn or removal", SelectionBoundary),
         ("Rose Salt combat Mayhem spends before one post-auto refill and never resets at end", AutoPhase),
         ("Rose Salt combat enemy and consecutive player turn callbacks, removal and combat end clear identities", Boundaries),
         ("Rose Salt combat twelve starts use the increased budget", Twelve),
@@ -383,6 +384,33 @@ internal static class RoseSaltCombatTests
             "The first resolved Defend joins the three discards in exactly one native shuffle.");
     }
 
+    private static async Task SelectionBoundary()
+    {
+        using var b = new Battle();
+        var hand = PileType.Hand.GetPile(b.Owner);
+        var opening = b.Defends(1, PileType.Hand).Single();
+        var cards = b.Defends(8);
+        await b.Begin();
+        using (HeadlessNativeApi.UseSelector(b.Owner.RunState, new NativeEventTests.Select(cards[1], cards[2], cards[0])))
+            await Hook.AfterAutoPrePlayPhaseEntered(b.Context, b.State, b.Owner);
+        Check(hand.Cards.SequenceEqual(new[] { opening, cards[1], cards[2], cards[0] }) &&
+            b.Draw.Cards.SequenceEqual(cards.Skip(3)) && b.Salt.SelectedCards.SetEquals(cards.Take(3)) &&
+            b.Salt.LockedCards.SetEquals(new[] { opening }) && b.Salt.Remaining == 6 && b.Salt.SelectionConfirmed,
+            "The native turn callback must lock the opening hand and move the three chosen instances in order.");
+        await b.Begin();
+        Check(!b.Salt.SelectionConfirmed && b.Salt.SelectedCards.Count == 0 && b.Salt.LockedCards.Count == 0,
+            "A consecutive player turn starts without the previous turn's permissions.");
+        using (HeadlessNativeApi.UseSelector(b.Owner.RunState, new NativeEventTests.Select(cards[4])))
+            await Hook.AfterAutoPrePlayPhaseEntered(b.Context, b.State, b.Owner);
+        Check(b.Salt.SelectedCards.SetEquals(new[] { cards[4] }) && b.Salt.LockedCards.Count == 4 &&
+            cards.Take(3).All(b.Salt.LockedCards.Contains),
+            "The next selection relocks all previously chosen hand cards.");
+        await RelicCmd.Remove(b.Owner.Relics.OfType<RoseSalt>().Single());
+        Check(!b.Salt.Active && !b.Salt.SelectionConfirmed && b.Salt.SelectedCards.Count == 0 &&
+            b.Salt.LockedCards.Count == 0 && hand.Cards.Count == 5,
+            "Losing the relic clears only its permissions and leaves the hand intact.");
+    }
+
     private static async Task AutoPhase()
     {
         using var b = new Battle();
@@ -393,7 +421,10 @@ internal static class RoseSaltCombatTests
         var rng = b.Owner.RunState.Rng.Shuffle;
         var reference = Copy(rng);
         var expected = discard.Append(cards[0]).Concat(cards.Skip(1)).ToList().StableShuffle(reference).ToArray();
-        await Hook.AfterAutoPrePlayPhaseEntered(b.Context, b.State, b.Owner);
+        using (HeadlessNativeApi.UseSelector(b.Owner.RunState, new NativeEventTests.Select()))
+            await Hook.AfterAutoPrePlayPhaseEntered(b.Context, b.State, b.Owner);
+        Check(b.Salt.SelectionConfirmed && b.Salt.SelectedCards.Count == 0,
+            "An empty choice after the refill must complete without moving a candidate.");
         Check(b.Owner.Creature.Block == 5 && b.Salt.Remaining == 5 && b.Salt.StartedCards.Single() == cards[0] &&
             b.Draw.Cards.SequenceEqual(expected) && b.Discard.Cards.Count == 0 && b.Salt.Shuffles == 1 &&
             HeadlessTestSetup.RngPosition(reference) == HeadlessTestSetup.RngPosition(rng),

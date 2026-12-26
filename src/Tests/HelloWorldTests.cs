@@ -150,6 +150,7 @@ internal static class HelloWorldTests
                 .Concat(JigsawJourneyTimetableStampsTests.Cases())
                 .Concat(EventPortraitScalingTests.Cases)
                 .Concat(RoseSaltShopTests.Cases)
+                .Concat(RoseSaltSelectionTests.Cases)
                 .Where(test => args.Length == 0 || test.Name.Contains(args[0], StringComparison.OrdinalIgnoreCase)).ToArray();
             Check(selected.Length > 0, "No test matches the supplied filter.");
             foreach (var test in selected)
