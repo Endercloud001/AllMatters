@@ -22,6 +22,7 @@ internal static class RoseSaltCombatTests
 {
     internal static readonly (string Name, Func<Task> Test)[] Cases =
     [
+        ("Rose Salt replay empty budget blocks manual potion enqueue but preserves native resolution", PotionAtZero),
         ("Rose Salt combat six of eight resolve without moving either excess instance", SixOfEight),
         ("Rose Salt combat blocked, ended and empty-budget draws leave piles and RNG untouched", Blocked),
         ("Rose Salt combat mixed discard rejects the predicted Wound before shuffle or random sampling", MixedDiscard),
@@ -99,6 +100,23 @@ internal static class RoseSaltCombatTests
             PileObserver.Moved = null;
             _scope.Dispose();
         }
+    }
+
+    private static async Task PotionAtZero()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        await PotionCmd.TryToProcure<MegaCrit.Sts2.Core.Models.Potions.BlockPotion>(b.Owner);
+        var potion = b.Owner.Potions.OfType<MegaCrit.Sts2.Core.Models.Potions.BlockPotion>().Single();
+        b.Salt.BeginTurn(0);
+        bool beforeUse = false;
+        potion.BeforeUse += () => beforeUse = true;
+        potion.EnqueueManualUse(b.Owner.Creature);
+        Check(!beforeUse && !potion.IsQueued && b.Owner.Potions.Contains(potion) && b.Owner.Creature.Block == 0,
+            "A manual use request at zero must leave the bottle untouched and enqueue no action.");
+        await potion.OnUseWrapper(new ThrowingPlayerChoiceContext(), b.Owner.Creature);
+        Check(!b.Owner.Potions.Contains(potion) && b.Owner.Creature.Block > 0,
+            "An already resolving potion must finish even at zero.");
     }
 
     private static async Task SixOfEight()
