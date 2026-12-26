@@ -26,6 +26,7 @@ internal static class RoseSaltCombatTests
         ("Rose Salt combat blocked, ended and empty-budget draws leave piles and RNG untouched", Blocked),
         ("Rose Salt combat mixed discard rejects the predicted Wound before shuffle or random sampling", MixedDiscard),
 #if !STS2_PUBLIC
+        ("Rose Salt combat beta random modifier consumes the next sample without replacing the selected card", RandomModifier),
         ("Rose Salt combat beta modifies a shuffled candidate once before movement and preserves vetoed discards", ModifyAtShuffle),
 #endif
         ("Rose Salt combat one shuffle listener can veto the final candidate before movement", ModifiedShuffle),
@@ -178,6 +179,30 @@ internal static class RoseSaltCombatTests
     }
 
 #if !STS2_PUBLIC
+    private static async Task RandomModifier()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var rng = b.Owner.RunState.Rng;
+        var candidates = b.Defends(8, PileType.Discard).ToList().StableShuffle(Copy(rng.Shuffle)).ToList();
+        var reference = Copy(rng.CombatCardSelection);
+        var expected = reference.NextItem(candidates)!;
+        var expectedNext = reference.NextItem(candidates);
+        var modified = new List<CardModel>();
+        CardModel? sampled = null;
+        await CardPileCmd.AutoPlayFromDrawPile(new ThrowingPlayerChoiceContext(), b.Owner, 1,
+            CardPilePosition.Random, false, card =>
+            {
+                modified.Add(card);
+                sampled = rng.CombatCardSelection.NextItem(candidates);
+            });
+        Check(expected != expectedNext && modified.SequenceEqual(new[] { expected }) && sampled == expectedNext &&
+            b.Discard.Cards.SequenceEqual(new[] { expected }) && b.Draw.Cards.SequenceEqual(candidates.Where(c => c != expected)) &&
+            b.Owner.Creature.Block == 5 && b.Salt.Remaining == 5 &&
+            HeadlessTestSetup.RngPosition(reference) == HeadlessTestSetup.RngPosition(rng.CombatCardSelection),
+            "Take one native sample before the modifier and play that same instance exactly once.");
+    }
+
     private static async Task ModifyAtShuffle()
     {
         foreach (bool reject in new[] { true, false })
@@ -229,7 +254,7 @@ internal static class RoseSaltCombatTests
             b.Moves.Count == 0 && b.Salt.Remaining == 6 && b.Salt.StartedCards.Count == 0,
             "One real shuffle listener changing the top to Wound must stop movement before any card leaves discard.");
         await b.Play(1, CardPilePosition.Top);
-        Check(ShuffleListener.Changes == 1 && b.Salt.CheckShuffleOrder == null,
+        Check(ShuffleListener.Changes == 1 && b.Salt.PendingShuffleCheck == null,
             "The rejected shuffle must not leave a pending guard on a later command.");
     }
 
