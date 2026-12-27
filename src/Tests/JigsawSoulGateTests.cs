@@ -498,4 +498,3 @@ internal static class JigsawSoulGateTests
         }
     }
 }
-

@@ -1,6 +1,6 @@
 # v0.1.4 地图兼容分支验收
 
-从主仓 `dist/v014-map-branches-<提交短 SHA>/` 选择与游戏分支匹配的 `AllMatters-public` 或 `AllMatters-public-beta`。退出游戏，备份存档和原安装，把所选目录内的 `AllMatters.dll`、`AllMatters.pck`、`AllMatters.json` 一起替换到 `mods/AllMatters/`。不要混用两版文件。依赖为完整 RitsuLib 0.6.19，位于主仓 `.local/dependencies/RitsuLib-0.6.19/`，与 AllMatters 分目录安装。
+从主仓选择与游戏分支匹配的 `dist/public/` 或 `dist/public-beta/`。退出游戏，备份存档和原安装，把所选目录内的 `AllMatters.dll`、`AllMatters.pck`、`AllMatters.json` 一起替换到 `mods/AllMatters/`。不要混用两版文件。依赖为完整 RitsuLib 0.6.19，位于主仓 `.local/dependencies/RitsuLib-0.6.19/`，与 AllMatters 分目录安装。
 
 ## 修复后验证项
 

@@ -32,7 +32,7 @@ pwsh -NoProfile -File ./tools/Build.ps1 -Branch public -GameDataDir 'D:/STS2-pub
 
 Paths.local.props 不提交 Git；PublicGameDataDir 与 BetaGameDataDir 分别指向两套 `data_sts2_windows_x86_64` DLL 目录。本工作区前者使用独立 public 开发资源，后者使用本机 Steam beta 安装。无界面测试还要求所选数据目录的父目录含匹配的 `SlayTheSpire2.pck` 与 Spine 原生库，以及该版本所需辅助 DLL；不再以 beta 目录替 public 补依赖。保留本地配置后再按实际路径填写示例，也可直接运行 `dotnet build -p:GameBranch=public-beta`。引用游戏程序集时 Private=false，避免把游戏 DLL 打包进 Mod。
 
-构建将 DLL、模组清单和 PCK 写入 `dist/<branch>/AllMatters/`。构建脚本先导入 `src/Resources/`，再用 `src/Tooling/PackResources.gd` 的原生 `PCKPacker` 打包纹理导入文件及原样场景/Spine 资源，不依赖 Windows 导出模板。`tools/ExportResources.ps1` 可单独运行；`tools/Test.ps1` 也会先导出最新 PCK。
+构建将 DLL、模组清单和 PCK 写入 `dist/<branch>/`。共享资源包在 `obj/resources/AllMatters.pck`，测试与打包复用该文件。构建脚本先导入 `src/Resources/`，再用 `src/Tooling/PackResources.gd` 的原生 `PCKPacker` 打包纹理导入文件及原样场景/Spine 资源，不依赖 Windows 导出模板。`tools/ExportResources.ps1` 可单独运行；`tools/Test.ps1` 也会先导出最新 PCK。
 
 ### 事件插画的导入和装包
 
@@ -112,7 +112,7 @@ pwsh -NoProfile -File ./tools/GitRemote.ps1 -Operation fetch
 
 pre-commit 的 Husky 任务以 `filteringRule: staged` 匹配 C#；docs/tools-only 暂存跳过 formatter 和 C# 回暂存，C# 格式化失败仍阻止提交。Husky 0.9.1 从 `core.hooksPath` 读取任务配置；若该值是另一棵树的绝对目录，当前树的配置不会自动生效，按下节设置本树路径。`git hook run pre-commit` 可单独验证正常提交入口。
 
-`Check.ps1` 分步骤汇总 PASS/FAIL/SKIP，任一步失败或跳过均返回非零，详细日志在 `.local/checks/last-run.log`。空白问题不阻止其他独立检查，单目标测试失败也继续另一目标及开发包构建；新资源导出失败则明确跳过依赖它的测试和打包，避免使用旧包。脚本流程测试使用隔离临时目录和命令替身验证执行顺序、资源复用与失败传播，不启动游戏。pre-push 自动调用同一命令，将输出留在 `.local/checks/hook-console.log`，失败会警示但仍允许推送。它不是强制合并条件，也不启动正式游戏或安装产物。安装器遇到已有 hook 或 hooksPath 时保留它们并停止，避免覆盖安全措施。其他 clone 需要自行运行安装器；没有依赖的公共 CI runner 不代跑本机测试。
+`Check.ps1` 分步骤汇总 PASS/FAIL/SKIP，任一步失败或跳过均返回非零，详细日志在 `.local/checks/last-run.log`。空白问题不阻止其他独立检查，单目标测试失败也继续另一目标及开发包构建；新资源导出失败则明确跳过依赖它的测试和打包，避免使用旧包。脚本流程测试使用隔离临时目录和命令替身验证执行顺序、资源复用与失败传播，不启动游戏。pre-push 自动调用同一命令，将输出留在 `.local/checks/hook-console.log`，失败会警示但仍允许推送。它不是强制合并条件，也不启动正式游戏或安装产物。安装器遇到已有 hook 或 hooksPath 时保留它们并停止，避免覆盖安全措施。其他 clone 需要自行运行安装器；GitHub Actions 在 Windows 上执行脚本、打包和钩子流程测试。需要游戏依赖的完整双版检查由本机执行。
 
 开始新工单前先刷新目标分支并查看 `ReviewScope.ps1`，选择相对 main 的独立分支或明确已有提交的处理方式。准备 PR 时再核对同一范围；审查起点覆盖不到的额外提交由 reviewer 补审或拆分。工具只展示差异，不替代范围判断。
 
@@ -186,7 +186,7 @@ Agent 自行修正审查发现的问题 (如有)
     ↓
 复测 (两目标) + 复审 (确认修正有效)
     ↓
-生成测试包：dist/batch-N-integration/AllMatters-<branch>/
+生成测试包：dist/<branch>/
     ↓
 写测试文档：docs/batch-N-test-guide.md
     ↓
@@ -209,9 +209,9 @@ AllMatters/
   └─ AllMatters.json (manifest)
 ```
 
-生成位置：`dist/batch-N-integration/AllMatters-public-beta/` 和 `.../AllMatters-public/`
+生成位置：`dist/public-beta/` 和 `dist/public/`
 
-构建脚本只复制上述三项，并清理同一输出目录中旧构建遗留的 `LICENSE` 和 `THIRD_PARTY_NOTICES.md`。制作 GitHub Release ZIP 时只归档这三项，许可证与第三方署名作为独立附件随 Release 提供。
+构建脚本只复制上述三项。旧版嵌套目录、分支目录内的其他文件和原来的根目录 PCK 移至 `.local/previous-packages/`。制作 GitHub Release ZIP 时只归档这三项，许可证与第三方署名作为独立附件随 Release 提供。
 
 ### 测试文档
 
@@ -231,7 +231,7 @@ AllMatters/
 - 本批次依赖（如 RitsuLib 版本号）
 - 尚待用户操作的清单（是否需逐票安装）
 
-Agent 完成适当的自动化测试和两目标构建后，向用户提供 `dist/<branch>/AllMatters/` 的绝对路径、实际验证版本、独立依赖来源及完整目录要求、安装/更新步骤，以及本票具体的操作与预期结果。产物保留在开发输出目录，由用户安装并通过 Steam 完成游戏实测。
+Agent 完成适当的自动化测试和两目标构建后，向用户提供 `dist/<branch>/` 的绝对路径、实际验证版本、独立依赖来源及完整目录要求、安装/更新步骤，以及本票具体的操作与预期结果。产物保留在开发输出目录，由用户安装并通过 Steam 完成游戏实测。
 
 用户反馈写回对应功能验证记录，分别标明自动化、资源加载和用户实测的证据；本票完成条件按 issue 验收范围判断，完整 public、真实联机或回放等集成工作仅在其确为本票要求时阻塞完成。历史记录中的 Agent 部署只描述当时行为，不作为后续操作流程。
 

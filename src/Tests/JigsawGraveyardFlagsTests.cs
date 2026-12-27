@@ -638,5 +638,3 @@ internal static class JigsawGraveyardFlagsTests
         return (ActModel)RuntimeHelpers.GetUninitializedObject(type);
     }
 }
-
-

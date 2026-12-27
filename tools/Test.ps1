@@ -53,7 +53,7 @@ try {
                 if (![IO.Path]::IsPathRooted($DotNetRoot)) { $DotNetRoot = Join-Path $repoDir $DotNetRoot }
                 $DotNetRoot = (Resolve-Path -LiteralPath $DotNetRoot).Path
             }
-            if ($resourcesReady -and !(Test-Path -LiteralPath (Join-Path $repoDir 'dist/AllMatters.pck') -PathType Leaf)) {
+            if ($resourcesReady -and !(Test-Path -LiteralPath (Join-Path $repoDir 'obj/resources/AllMatters.pck') -PathType Leaf)) {
                 throw 'No resource pack to reuse. Run without -SkipResourceExport first.'
             }
             $env:DOTNET_ROOT = $previousDotNetRoot

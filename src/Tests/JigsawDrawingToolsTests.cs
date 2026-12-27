@@ -961,5 +961,3 @@ internal sealed partial class FakeJigsawModal : Control, MegaCrit.Sts2.Core.Node
         }
     }
 }
-
-

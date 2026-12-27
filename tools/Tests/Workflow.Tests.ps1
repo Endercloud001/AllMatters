@@ -15,6 +15,7 @@ function New-Fixture([string]$Name) {
     New-Item -ItemType Directory -Path (Join-Path $fixture 'tools') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $fixture 'tools/Tests') -Force | Out-Null
     New-Item -ItemType Directory -Path (Join-Path $fixture 'dist') -Force | Out-Null
+    New-Item -ItemType Directory -Path (Join-Path $fixture 'obj/resources') -Force | Out-Null
     Write-FixtureFile 'calls.txt' ''
     Write-FixtureFile 'failure.txt' ''
     Write-FixtureFile 'tools/Tests/Workflow.Tests.ps1' "'Fixture script tests passed'"
@@ -23,7 +24,7 @@ param($GodotPath)
 $root = Split-Path -Parent $PSScriptRoot
 Add-Content (Join-Path $root 'calls.txt') 'export'
 if ((Get-Content (Join-Path $root 'failure.txt')) -eq 'export') { throw 'injected export failure' }
-Set-Content (Join-Path $root 'dist/AllMatters.pck') 'fixture pack'
+Set-Content (Join-Path $root 'obj/resources/AllMatters.pck') 'fixture pack'
 'Resource export completed'
 '@
 }
@@ -81,7 +82,7 @@ foreach ($scenario in @('compile-failure', 'export', 'host-failure', 'host-throw
         # Copy-Item treats a directory destination as a container. Block the resulting child too.
         New-Item -ItemType Directory -Path (Join-Path $fixture '.local/tests/public-beta-last.log/public-beta.log') -Force | Out-Null
     }
-    if ($scenario -eq 'reuse') { Write-FixtureFile 'dist/AllMatters.pck' 'existing fixture pack' }
+    if ($scenario -eq 'reuse') { Write-FixtureFile 'obj/resources/AllMatters.pck' 'existing fixture pack' }
     Write-FixtureFile 'godot.ps1' @'
 Add-Content (Join-Path $PSScriptRoot 'calls.txt') 'godot'
 $scenario = Get-Content (Join-Path $PSScriptRoot 'failure.txt')
@@ -341,33 +342,44 @@ foreach ($scenario in @('fresh', 'reuse', 'missing-pack')) {
     Write-FixtureFile 'LICENSE' 'fixture license'
     Write-FixtureFile 'THIRD_PARTY_NOTICES.md' 'fixture notices'
     if ($scenario -eq 'reuse') {
-        Write-FixtureFile 'dist/AllMatters.pck' 'existing fixture pack'
+        Write-FixtureFile 'obj/resources/AllMatters.pck' 'existing fixture pack'
         New-Item -ItemType Directory -Path (Join-Path $fixture 'dist/public-beta/AllMatters') | Out-Null
+        Write-FixtureFile 'dist/AllMatters.pck' 'legacy pack'
+        Write-FixtureFile 'dist/public-beta/AllMatters.pdb' 'old symbols'
+        Write-FixtureFile 'dist/public-beta/AllMatters/AllMatters.dll' 'old dll'
         Write-FixtureFile 'dist/public-beta/AllMatters/LICENSE' 'previous build license'
         Write-FixtureFile 'dist/public-beta/AllMatters/THIRD_PARTY_NOTICES.md' 'previous build notices'
     }
     Write-FixtureFile 'run.ps1' @'
 function global:dotnet {
     Add-Content (Join-Path $PSScriptRoot 'calls.txt') 'compile'
-    $output = Join-Path $PSScriptRoot 'bin/public-beta/Debug/net9.0'
+    $target = ($args | Where-Object { $_ -like '-p:GameBranch=*' }).Split('=')[1]
+    $output = Join-Path $PSScriptRoot "bin/$target/Debug/net9.0"
     New-Item -ItemType Directory -Path $output -Force | Out-Null
     Set-Content (Join-Path $output 'AllMatters.dll') 'fixture assembly'
     Set-Content (Join-Path $output 'AllMatters.json') 'fixture manifest'
     $global:LASTEXITCODE = 0
 }
 $reuse = (Get-Content (Join-Path $PSScriptRoot 'failure.txt')) -in @('reuse', 'missing-pack')
+$ErrorActionPreference = 'Stop'
 & (Join-Path $PSScriptRoot 'tools/Build.ps1') -Branch public-beta -SkipResourceExport:$reuse
+if (!$reuse) { & (Join-Path $PSScriptRoot 'tools/Build.ps1') -Branch public -SkipResourceExport }
 exit $LASTEXITCODE
 '@
     Run-Fixture
     Assert ($code -eq $(if ($scenario -eq 'missing-pack') { 1 } else { 0 })) "Build must preserve $scenario exit status; see $fixture/output.log"
-    $expected = if ($scenario -eq 'fresh') { 'compile,export' } else { 'compile' }
+    $expected = if ($scenario -eq 'fresh') { 'compile,export,compile' } else { 'compile' }
     Assert (($calls -join ',') -eq $expected) "Build $scenario must obey explicit resource reuse. Calls: $calls"
-    $package = Join-Path $fixture 'dist/public-beta/AllMatters'
+    $package = Join-Path $fixture 'dist/public-beta'
     Assert ((Test-Path (Join-Path $package 'AllMatters.pck')) -eq ($scenario -ne 'missing-pack')) 'Build must package only a successful or explicitly reused export.'
     if ($scenario -ne 'missing-pack') {
-        $files = (Get-ChildItem -LiteralPath $package -Force | Sort-Object Name).Name -join ','
-        Assert ($files -ceq 'AllMatters.dll,AllMatters.json,AllMatters.pck') "Unexpected package contents: $files"
+        $branches = if ($scenario -eq 'fresh') { 'public,public-beta' } else { 'public-beta' }
+        $items = Get-ChildItem -LiteralPath (Join-Path $fixture 'dist') -Force | Sort-Object Name
+        Assert (($items.Name -join ',') -ceq $branches) 'Only the requested branch directories belong in dist.'
+        foreach ($item in $items) {
+            $files = (Get-ChildItem -LiteralPath $item.FullName -Force | Sort-Object Name).Name -join ','
+            Assert ($files -ceq 'AllMatters.dll,AllMatters.json,AllMatters.pck') "Unexpected package contents: $files"
+        }
     }
     "PASS: Build $scenario"
 }

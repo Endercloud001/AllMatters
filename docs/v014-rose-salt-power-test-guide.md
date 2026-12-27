@@ -33,5 +33,3 @@
 双版严格诊断已覆盖原生状态栏节点和计数刷新、双语悬停、层数外部增减、移除通知当刻停止计数出牌、失去遗物无强制结束、双人宿主中仅持有者结束回合，以及结茧的 CardGeneratedEntry、抽牌堆增量和批量 CardCmd.PreviewCardPileAdd。当前归档 `rose-salt-chrysalis-fix-88dfebf-20261227-165011591-c698075286254e7d902232adb25e352d` 为 public-beta 59/59、public 56/56，BuildExit/HostExit/EngineErrors/ModMetadataErrors 均为 0。
 
 本轮未跑完全仓套件。正式游戏内的画面、字体、缩放、真实跨进程联机和回放文件仍待验。
-
-

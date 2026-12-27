@@ -226,7 +226,3 @@ public partial class JigsawScreen
         target.DrawString(font, at + new Vector2(10, 6 + font.GetAscent(16)), description, fontSize: 16, modulate: Colors.White);
     }
 }
-
-
-
-
