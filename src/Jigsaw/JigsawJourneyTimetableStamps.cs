@@ -1,7 +1,10 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using AllMatters.Events;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Events;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rooms;
@@ -9,9 +12,9 @@ using MegaCrit.Sts2.Core.Runs;
 
 namespace AllMatters.Jigsaw;
 
-// STS2_Things filters stamp-book events with native ActMap children and reads
+// STS2_Things checks upcoming elites and stamps with native ActMap children and reads
 // JourneyRailwayPlan directly for timetable/quest stamps. In a Jigsaw Journey
-// act the authoritative topology lives in JigsawRun, so these dynamic prefixes
+// act the authoritative topology lives in JigsawRun, so these dynamic patches
 // replace only the optional mod's seams while leaving its native path intact.
 internal static class JigsawJourneyTimetableStamps
 {
@@ -119,6 +122,13 @@ internal static class JigsawJourneyTimetableStamps
             string harmonyId = $"{ModEntry.ModId}.JourneyTimetableStamps.{assembly.GetName().Name}.{Guid.NewGuid():N}";
             harmony = new Harmony(harmonyId);
             var owner = typeof(JigsawJourneyTimetableStamps);
+            var stampOptions = eventType.GetMethod("GenerateInitialOptions", DeclaredInstance, null, Type.EmptyTypes, null);
+            if (stampOptions?.ReturnType == typeof(IReadOnlyList<EventOption>))
+                harmony.Patch(stampOptions, postfix: new HarmonyMethod(owner, nameof(StampOptionsPostfix)));
+            var elite = assembly.GetType("STS2_Things.Events.ThingsAbruptDeck")?
+                .GetMethod("HasReachableUpcomingElite", AnyStatic, null, [typeof(IRunState)], null);
+            if (IsRunStateQuery(elite, typeof(bool)))
+                harmony.Patch(elite!, prefix: new HarmonyMethod(owner, nameof(UpcomingElitePrefix)));
             if (restAndShop != null)
                 harmony.Patch(restAndShop, prefix: new HarmonyMethod(owner, nameof(CanReachRestAndShopPrefix)));
             else
@@ -180,6 +190,41 @@ internal static class JigsawJourneyTimetableStamps
 
     private static JigsawRun? Active(IRunState? state) =>
         state is RunState native && JigsawNativeSession.TryGet(native)?.Map is { IsJourneyAct: true } map ? map : null;
+
+    private static bool UpcomingElitePrefix(IRunState __0, ref bool __result)
+    {
+        if (Active(__0) is not { } map)
+            return true;
+        // Every completed node remains a departure point, including branches opened
+        // at Ancient. Both Bosses end ordinary exploration and cannot be crossed.
+        int? current = map.PendingEntry?.NodeId ?? map.CurrentNode;
+        __result = map.Phase == JigsawPhase.Exploring && !map.HasDeferredAncient &&
+            !map.Completed.Any(map.Bosses.IsBoss) && !(current is int node && map.Bosses.IsBoss(node)) &&
+            map.Bosses.IndependentApproaches(map.Edges).Keys.Except(map.Visited)
+                .Any(id => id != current && map.ResolvedRoom(id) == JigsawRoom.Elite);
+        return false;
+    }
+
+    private static void StampOptionsPostfix(EventModel __instance, ref IReadOnlyList<EventOption> __result)
+    {
+        // During room entry Things builds the options before ConfirmEnter spends the step.
+        if (Active(__instance.Owner?.RunState) is not { } map ||
+            map.RemainingSteps > (map.PendingEntry == null ? 0 : 1) ||
+            __result.Count == 0 || !__result[0].TextKey.EndsWith(".TAKE_BOOK", StringComparison.Ordinal))
+            return;
+        var options = __result.ToList();
+        var book = options[0];
+        options[0] = new EventOption(__instance, null, book.Title,
+            new LocString("events", "AM_JIGSAW_STAMP_PENALTY.description"), book.TextKey, book.HoverTips);
+        if (options.All(option => option.IsLocked))
+            options.Add(NativeEventActions.Option(__instance, "AM_JIGSAW_STAMP_LEAVE", () =>
+            {
+                // A remote player's choice also runs locally. Leave map travel to the owner's Proceed button.
+                NativeEventActions.Finish(__instance, "AM_JIGSAW_STAMP_LEAVE.description");
+                return Task.CompletedTask;
+            }));
+        __result = options;
+    }
 
     private static bool CanReachRestAndShopPrefix(IRunState? __0, ref bool __result)
     {

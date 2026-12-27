@@ -9,9 +9,11 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.RelicPools;
 using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Rooms;
@@ -24,6 +26,10 @@ internal static class JigsawJourneyTimetableStampsTests
 {
     private const string ActType = "STS2_Things.Acts.ThingsJourney";
     private const string EventType = "STS2_Things.Events.ThingsStampBookEvent";
+    private const string SundialType = "STS2_Things.Events.ThingsEclipsedSundial";
+    private const string GnomonType = "STS2_Things.Relics.ThingsEclipseGnomon";
+    private const string BlurType = "STS2_Things.Relics.ThingsBlurSundial";
+    private const string DevourerType = "STS2_Things.Encounters.ThingsEclipseDevourerEncounter";
     private const string QuestType = "STS2_Things.Cards.ThingsStampBookQuest";
     private const string TimetableType = "STS2_Things.Relics.ThingsStarRailTimetable";
     private const string GildedPassType = "STS2_Things.Relics.ThingsGildedPass";
@@ -41,6 +47,9 @@ internal static class JigsawJourneyTimetableStampsTests
         yield return ("Jigsaw Journey real DLL stamp reachability, quest rest-shop API, timetable, and top bar signatures are verified inside an isolated collectible load context", RealDllProbe);
         yield return ("Jigsaw Journey all-category stamp reachability requires unvisited rail, corridor, and rest-or-shop nodes through non-Boss Jigsaw edges", Reachability);
         yield return ("Jigsaw Journey real stamp event IsAllowed uses Jigsaw rest and shop reachability", RealEventAllowed);
+        yield return ("Jigsaw Journey event options lock only the zero-step stamp book and allow leaving without removable cards", StampOptions);
+        yield return ("Jigsaw Journey event options let the sundial force the next railway elite and then resume train encounters", SundialOptions);
+        yield return ("Jigsaw Journey event options find an elite on another open branch but exclude both Boss exits and preserve native eligibility", SundialBranches);
         yield return ("Jigsaw Journey stamp quest rest and shop stamps are idempotent and complete with the gilded pass across saves", QuestCompletion);
         yield return ("Jigsaw Journey Ancient room entry stamps neither the quest nor the timetable", AncientEntry);
         yield return ("Jigsaw Journey timetable triggers rail heal gold and corridor draw and restores pending state", Timetable);
@@ -394,19 +403,23 @@ internal static class JigsawJourneyTimetableStampsTests
             }
         }
 
-        private int NextProjectionRow =>
-            Math.Max(0, (Native.MapPointHistory.ElementAtOrDefault(Native.CurrentActIndex)?.Count ?? 1) - 1);
+        internal MapPoint Project(JigsawRoom room)
+        {
+            int row = Math.Max(0, (Native.MapPointHistory.ElementAtOrDefault(Native.CurrentActIndex)?.Count ?? 1) - 1);
+            var projection = JigsawEntryProjection.Append(Native.Map, row, room, Map.Bosses.Parallel);
+            Native.Map = projection.Map;
+            Native.AddVisitedMapCoord(projection.Point.coord);
+            return projection.Point;
+        }
 
         internal async Task<JigsawEnterAttempt> EnterRoom(int node)
         {
             var attempt = Map.BeginEnter(node) ?? throw new InvalidOperationException($"Cannot enter Journey node {node}.");
             Ok(Map.ConfirmEnter(attempt.Id));
             var room = Map.ResolvedRoom(node);
-            var projection = JigsawEntryProjection.Append(Native.Map, NextProjectionRow, room, Map.Bosses.Parallel);
-            Native.Map = projection.Map;
-            Native.AddVisitedMapCoord(projection.Point.coord);
+            var point = Project(room);
             var roomType = RoomTypeFor(room);
-            Native.AppendToMapPointHistory(projection.Point.PointType, roomType, null);
+            Native.AppendToMapPointHistory(point.PointType, roomType, null);
             var testRoom = new TestRoom(roomType);
             Native.PushRoom(testRoom);
             try
@@ -613,6 +626,181 @@ internal static class JigsawJourneyTimetableStampsTests
         Check(!Allowed("JOURNEY_STAMP_EVENT_A10", restShopNodes, restShopEdges, ascension: 10,
                 configure: map => SetMapState(map, [0, 5, 4], completed: [0, 4], current: 5)),
             "After an A10+ first Boss win the real stamp event rejects stamp reachability.");
+    }
+
+    // ThingsInit normally registers these relics before the host caches its pools.
+    private static void IncludeEventRelics(RelicPoolModel __instance, ref HashSet<ModelId> __result)
+    {
+        if (__instance is EventRelicPool)
+            __result = new HashSet<ModelId>(__result)
+            {
+                new("RELIC", "THINGS_ECLIPSE_GNOMON"),
+                new("RELIC", "THINGS_BLUR_SUNDIAL"),
+                new("RELIC", "THINGS_GILDED_PASS")
+            };
+    }
+
+    // The headless host loads the Things assembly without its localization pack.
+    private static EventModel EventTemplate(Scope scope, string type, params string[] options)
+    {
+        var model = ModelDb.GetById<EventModel>(ModelDb.GetId(scope.Assembly.GetType(type, true)!));
+        string entry = model.Id.Entry;
+        var keys = new Dictionary<string, string> { [entry + ".pages.INITIAL.description"] = entry };
+        foreach (string option in options)
+        {
+            string key = entry + ".pages.INITIAL.options." + option;
+            keys[key + ".title"] = option;
+            keys[key + ".description"] = option;
+            keys[entry + ".pages." + option + ".description"] = option;
+        }
+        scope.AddMissingEventKeys(keys);
+        return model;
+    }
+
+    private static async Task<EventModel> Begin(EventModel canonical, Player player)
+    {
+        var model = canonical.ToMutable();
+#if STS2_PUBLIC
+        await model.BeginEvent(player, false);
+#else
+        await model.BeginEvent(player, null, false);
+#endif
+        return model;
+    }
+
+    private static async Task StampOptions()
+    {
+        using var scope = Scope.Load(eventOptions: true);
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas", "ui_atlas");
+        using var events = HeadlessCombatInProgress.EnterEvent();
+        string previousLanguage = LocManager.Instance.Language;
+        try
+        {
+            LocManager.Instance.SetLanguage("zhs");
+            var book = EventTemplate(scope, EventType, "TAKE_BOOK", "TEAR_PAGE", "TEAR_PAGE_LOCKED");
+            foreach (int steps in new[] { 2, 1, 0 })
+            {
+                using var host = CreateHost(scope, [(5, JigsawRoom.Unknown), (1, JigsawRoom.Rest), (2, JigsawRoom.Shop)],
+                    [(0, 5), (5, 1), (5, 2)], [], [], ascension: 10);
+                var player = host.Native.Players[0];
+                Ok(host.Map.SetRemainingSteps(steps));
+                var entry = host.Map.BeginEnter(5)!;
+                await JigsawHuntingNative.SynchronizeMasks(JigsawNativeSession.TryGet(host.Native)!);
+                Check(player.Relics.OfType<AllMatters.Relics.ArchitectMask>().Any() == (steps == 0),
+                    "The mask is already present on zero-step entry, but not while spending the final step.");
+                Check(book.IsAllowed(host.Native), "Reachable Rest and Shop keep the event itself eligible even at zero steps.");
+                var pending = await Begin(book, player);
+                Ok(host.Map.ConfirmEnter(entry.Id));
+                var current = await Begin(book, player);
+                foreach (var model in new[] { current, pending })
+                {
+                    var take = model.CurrentOptions[0];
+                    Check(take.TextKey.EndsWith(".TAKE_BOOK") && take.IsLocked == (steps <= 1) &&
+                        model.CurrentOptions.Count == 2 && !model.CurrentOptions[1].IsLocked &&
+                        model.CurrentOptions[1].TextKey.EndsWith(".TEAR_PAGE"),
+                        $"With {steps} steps before entry, take-book lock was {take.IsLocked} and tear-page must remain available.");
+                    if (!take.IsLocked)
+                        continue;
+                    Check(take.Description.GetFormattedText() == "受到建筑师的惩罚" && take.HoverTips.Any(),
+                        "The locked book explains the Architect penalty verbatim and retains its preview.");
+                    await take.Chosen();
+                    Check(!take.WasChosen && !model.IsFinished && player.Deck.Cards.All(c => c.GetType().FullName != QuestType),
+                        "Choosing the disabled book cannot grant the quest or finish the event.");
+                }
+                if (steps != 0)
+                    continue;
+                foreach (var card in player.Deck.Cards.ToArray())
+                    player.Deck.RemoveInternal(card);
+                var teammate = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 2);
+                host.Native.AddPlayerDebug(teammate, -1);
+                var sync = RunManager.Instance.EventSynchronizer;
+                sync.BeginEvent(book);
+                var noCards = sync.GetEventForPlayer(player);
+                var other = sync.GetEventForPlayer(teammate);
+                Check(noCards.CurrentOptions[0].IsLocked && noCards.CurrentOptions[1].IsLocked,
+                    "No removable cards must keep the native tear-page lock.");
+                var leave = noCards.CurrentOptions.Single(option => !option.IsLocked);
+                sync.ChooseLocalOption(noCards.CurrentOptions.ToList().IndexOf(leave));
+                await sync.AwaitPendingOptionTasks();
+                Check(noCards.IsFinished && noCards.Description?.GetFormattedText() == "不收下集章册。" &&
+                    noCards.CurrentOptions.Count == 0 && player.Deck.Cards.Count == 0,
+                    "Only the empty-handed owner reaches the finish page for native Proceed.");
+                Check(!other.IsFinished && other.CurrentOptions.Any(o => !o.IsLocked && o.TextKey.EndsWith(".TEAR_PAGE")),
+                    "The other owner can still tear a page after the first owner leaves.");
+                JigsawNativeSession.TryGet(host.Native)!.Close();
+                Check(!(await Begin(book, player)).CurrentOptions[0].IsLocked,
+                    "Without the Jigsaw session, Things still allows taking the book.");
+            }
+        }
+        finally { LocManager.Instance.SetLanguage(previousLanguage); }
+    }
+
+    private static async Task SundialOptions()
+    {
+        using var scope = Scope.Load(eventOptions: true);
+        using var atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas", "ui_atlas");
+        using var events = HeadlessCombatInProgress.EnterEvent();
+        var sundial = EventTemplate(scope, SundialType, "FACE_ECLIPSE", "FACE_ECLIPSE_NO_ELITE", "BLUR_DIAL", "LEAVE");
+        using var host = CreateHost(scope, [(5, JigsawRoom.Unknown), (1, JigsawRoom.Elite), (2, JigsawRoom.Elite)],
+            [(0, 5), (5, 1), (1, 2)], [1, 2], [], ascension: 10);
+        var player = host.Native.Players[0];
+        var entry = await host.EnterRoom(5);
+        Check(host.Native.CurrentMapPoint!.Children.Count == 0 && host.Map.VotingDestinations.Contains(1),
+            "The projected event has no native children while the next puzzle station is an elite.");
+        var sync = RunManager.Instance.EventSynchronizer;
+        sync.BeginEvent(sundial);
+        var model = sync.GetLocalEvent();
+        Check(!model.CurrentOptions[0].IsLocked && model.CurrentOptions[0].TextKey.EndsWith(".FACE_ECLIPSE"),
+            "The real sundial must offer FACE_ECLIPSE with a reachable Jigsaw elite.");
+        sync.ChooseLocalOption(0);
+        await sync.AwaitPendingOptionTasks();
+        Check(model.IsFinished && player.Relics.Any(r => r.GetType().FullName == GnomonType),
+            "The original shared option still grants the Eclipse Gnomon.");
+        host.LeaveRoom(entry);
+        using var pull = PatchClass(scope.Assembly, "STS2_Things.Map.Journey.JourneyPullNextEncounterPatch");
+        using var mark = PatchClass(scope.Assembly, "STS2_Things.Map.Journey.JourneyMarkRoomVisitedPatch");
+        foreach (int node in new[] { 1, 2 })
+        {
+            var attempt = host.Map.BeginEnter(node)!;
+            // Native CreateRoom pulls before appending this destination's history row.
+            var point = host.Project(JigsawRoom.Elite);
+            Check(host.Native.GetHistoryEntryFor(new MapLocation(point.coord, host.Native.CurrentActIndex)) ==
+                host.Native.CurrentMapPointHistoryEntry, "The projected row still indexes the previous room during selection.");
+            var encounter = host.Native.Act.PullNextEncounter(RoomType.Elite);
+            Check(node == 1 ? encounter.GetType().FullName == DevourerType :
+                scope.Pool("AllTrainEliteEncounters").Any(e => e.Id == encounter.Id),
+                $"Railway elite {node} selected {encounter.Id}. Only the first must be the Eclipse Devourer.");
+            host.Native.AppendToMapPointHistory(MapPointType.Elite, RoomType.Elite, encounter.Id);
+            host.Native.Act.MarkRoomVisited(RoomType.Elite);
+            Ok(host.Map.ConfirmEnter(attempt.Id));
+            if (node == 2)
+                Check((await Begin(sundial, player)).CurrentOptions[0].IsLocked,
+                    "The sundial locks again when both elites have already been visited.");
+            host.LeaveRoom(attempt);
+        }
+    }
+
+    private static Task SundialBranches()
+    {
+        using var scope = Scope.Load(eventOptions: true);
+        var sundial = ModelDb.GetById<EventModel>(ModelDb.GetId(scope.Assembly.GetType(SundialType, true)!));
+        using var host = CreateHost(scope,
+            [(5, JigsawRoom.Unknown), (1, JigsawRoom.Combat), (2, JigsawRoom.Elite), (3, JigsawRoom.Elite), (6, JigsawRoom.Elite)],
+            [(0, 5), (0, 1), (1, 2), (5, 4), (4, 3), (5, 8), (8, 6)], [], [], ascension: 10);
+        // Things 3.4.1 only allows the event at 12 max HP if an elite remains.
+        host.Native.Players[0].Creature.SetMaxHpInternal(12);
+        var attempt = host.Map.BeginEnter(5)!;
+        Check(sundial.IsAllowed(host.Native), "A pending event can still reach the other branch through an open destination.");
+        Ok(host.Map.ConfirmEnter(attempt.Id));
+        Check(sundial.IsAllowed(host.Native), "Confirming the same entry keeps the distant elite available.");
+        SetMapState(host.Map, [0, 5, 1, 2], [0, 1, 2], current: 5);
+        Check(!sundial.IsAllowed(host.Native), "Neither Boss may be crossed to count an unvisited elite.");
+        SetMapState(host.Map, [0, 5, 4], [0, 4], current: 5);
+        Check(!sundial.IsAllowed(host.Native), "After the A10 first win only the other Boss is reachable.");
+        SetMapState(host.Map, [0, 5], current: 5);
+        JigsawNativeSession.TryGet(host.Native)!.Close();
+        Check(!sundial.IsAllowed(host.Native), "Outside Jigsaw the native map has no elite children.");
+        return Task.CompletedTask;
     }
 
     private static async Task QuestCompletion()
@@ -1130,6 +1318,8 @@ internal static class JigsawJourneyTimetableStampsTests
         ];
 
         private readonly List<Type> injected = [];
+        private readonly List<(Dictionary<string, string> Table, string Key)> addedEventKeys = [];
+        private Harmony? eventPool;
         private readonly List<Type> cachedProperties = [];
         private Dictionary<Type, List<PropertyInfo>>? propertyCache;
         private bool disposed;
@@ -1142,7 +1332,7 @@ internal static class JigsawJourneyTimetableStampsTests
 
         private Scope(Assembly assembly) => Assembly = assembly;
 
-        internal static Scope Load()
+        internal static Scope Load(bool eventOptions = false)
         {
             string path = ThingsPath();
             var context = AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly)!;
@@ -1152,14 +1342,27 @@ internal static class JigsawJourneyTimetableStampsTests
             var scope = new Scope(assembly);
             try
             {
-                foreach (string name in InjectedTypes)
+                string[] eventModels = eventOptions ? [
+                    SundialType, GnomonType, BlurType, DevourerType,
+                    "STS2_Things.Encounters.ThingsBrakeFiendEncounter",
+                    "STS2_Things.Encounters.ThingsCoalbellyFurnaceEncounter",
+                    "STS2_Things.Encounters.ThingsCorsairGalleonEncounter"
+                ] : [];
+                foreach (string name in InjectedTypes.Concat(eventModels))
                 {
                     var type = assembly.GetType(name, true)!;
-                    if (ModelDb.Contains(type))
-                        continue;
-                    ModelDb.Inject(type);
-                    scope.injected.Add(type);
-                    scope.CacheSavedProperties(type);
+                    if (!ModelDb.Contains(type))
+                    {
+                        ModelDb.Inject(type);
+                        scope.injected.Add(type);
+                        scope.CacheSavedProperties(type);
+                    }
+                }
+                if (eventOptions)
+                {
+                    scope.eventPool = new Harmony("AllMatters.Tests.JourneyEventRelics");
+                    scope.eventPool.Patch(AccessTools.PropertyGetter(typeof(RelicPoolModel), nameof(RelicPoolModel.AllRelicIds)),
+                        postfix: new HarmonyMethod(typeof(JigsawJourneyTimetableStampsTests), nameof(IncludeEventRelics)) { priority = Priority.Last });
                 }
                 return scope;
             }
@@ -1181,6 +1384,15 @@ internal static class JigsawJourneyTimetableStampsTests
         internal IReadOnlyList<EncounterModel> Pool(string propertyName) =>
             (IReadOnlyList<EncounterModel>)JourneyActType.GetProperty(propertyName)!.GetValue(null)!;
 
+        internal void AddMissingEventKeys(Dictionary<string, string> keys)
+        {
+            var table = LocManager.Instance.GetTable("events");
+            var translations = (Dictionary<string, string>)AccessTools.Field(typeof(LocTable), "_translations").GetValue(table)!;
+            foreach (var (key, text) in keys)
+                if (translations.TryAdd(key, text))
+                    addedEventKeys.Add((translations, key));
+        }
+
         private void CacheSavedProperties(Type type)
         {
             propertyCache ??= AccessTools.Field(typeof(ModelIdSerializationCache), "_savedPropertyCache")
@@ -1200,6 +1412,9 @@ internal static class JigsawJourneyTimetableStampsTests
             if (disposed)
                 return;
             disposed = true;
+            foreach (var (table, key) in addedEventKeys)
+                table.Remove(key);
+            eventPool?.UnpatchAll(eventPool.Id);
             if (propertyCache != null)
                 foreach (var type in cachedProperties)
                     propertyCache.Remove(type);

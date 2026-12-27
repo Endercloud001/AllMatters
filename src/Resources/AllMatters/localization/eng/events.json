@@ -1,4 +1,7 @@
 {
+  "AM_JIGSAW_STAMP_PENALTY.description": "Punished by the Architect",
+  "AM_JIGSAW_STAMP_LEAVE.title": "Leave",
+  "AM_JIGSAW_STAMP_LEAVE.description": "Leave the stamp book behind.",
   "ALL_MATTERS_EVENT_WHEEL_OF_CHANGE.title": "Wheel of Change",
   "ALL_MATTERS_EVENT_WHEEL_OF_CHANGE.pages.INITIAL.description": "You encounter a sharply dressed, grinning gremlin.\n‘It’s time to spin the wheel! [b]Are you ready?[/b] Of course you are!’",
   "ALL_MATTERS_EVENT_WHEEL_OF_CHANGE.pages.INITIAL.options.SPIN.title": "Play a Minigame",

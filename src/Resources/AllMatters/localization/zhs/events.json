@@ -1,4 +1,7 @@
 {
+  "AM_JIGSAW_STAMP_PENALTY.description": "受到建筑师的惩罚",
+  "AM_JIGSAW_STAMP_LEAVE.title": "离开",
+  "AM_JIGSAW_STAMP_LEAVE.description": "不收下集章册。",
   "ALL_MATTERS_EVENT_WHEEL_OF_CHANGE.title": "变化大转盘",
   "ALL_MATTERS_EVENT_WHEEL_OF_CHANGE.pages.INITIAL.description": "你见到一位穿着帅气、满面笑容的地精。\n‘是时候转动转盘了！[b]你准备好了吗？[/b]你当然准备好了！’",
   "ALL_MATTERS_EVENT_WHEEL_OF_CHANGE.pages.INITIAL.options.SPIN.title": "玩小游戏",
