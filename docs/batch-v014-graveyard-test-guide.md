@@ -6,8 +6,8 @@
 
 | 游戏 release_info.json | 目录 | 可测范围 |
 |---|---|---|
-| public-beta v0.115.0，5b7e59a8 | AllMatters-public-beta | 使用 Graveyard 1.1.7 完成下列墓园场景 |
-| public v0.107.1，59260271 | AllMatters-public | 验证基础拼图、手势及普通幕对照。Graveyard 1.1.7 要求 0.115.0，旧版缺少 SetAnimation 重载，勿用该组合验收墓园开战 |
+| public-beta v0.115.0，5b7e59a8 | `dist/public-beta/` | 使用 Graveyard 1.1.7 完成下列墓园场景 |
+| public v0.107.1，59260271 | `dist/public/` | 验证基础拼图、手势及普通幕对照。Graveyard 1.1.7 要求 0.115.0，旧版缺少 SetAnimation 重载，勿用该组合验收墓园开战 |
 
 1. 退出游戏，备份现有模组和需要保留的存档。将所选目录内的 AllMatters.dll、AllMatters.pck、AllMatters.json 放在游戏 `mods/AllMatters/` 下，避免多套版本同时加载。
 2. 独立安装完整 `E:\Godot_v4.5.1-stable_mono_win64\sts2mod\AllMatters\.local\dependencies\RitsuLib-0.6.19\` 到 `mods/STS2-RitsuLib/`，保留 compat 子目录。墓园另用创意工坊 Graveyard 1.1.7。两端核对游戏、模组版本和启用列表后由玩家通过 Steam 开局。

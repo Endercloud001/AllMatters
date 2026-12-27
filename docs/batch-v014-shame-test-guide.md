@@ -1,12 +1,12 @@
 # AllMatters v0.1.4 耻辱（TheShame）批次实机验收
 
-本地集成基线：`integration/v0.1.4` @ `904b176`（未发布，已通过全部实机验收）。本包仅针对 **`public-beta`** 构建（v0.1.4 起不再考虑 `public`），覆盖耻辱（TheShame）全部 9 项工单：`#124`、`#125`、`#126`、`#127`、`#128`、`#129`、`#130`、`#141`、`#142`。
+本地集成基线：`integration/v0.1.4` @ `904b176`（未发布，已通过全部实机验收）。本页的地图适配仅在 **`public-beta`** 生效，覆盖耻辱（TheShame）全部 9 项工单：`#124`、`#125`、`#126`、`#127`、`#128`、`#129`、`#130`、`#141`、`#142`。
 
 ## 安装包与环境核对
 
 | 游戏分支 / `release_info.json` | 安装包路径 | 白名单产物 |
 |---|---|---|
-| `public-beta` v0.115.0（`0.1.0+5b7e59a8`） | `E:\Godot_v4.5.1-stable_mono_win64\sts2mod\AllMatters\dist\public-beta\AllMatters\` | `AllMatters.dll`、`AllMatters.pck`、`AllMatters.json`（仅此 3 项） |
+| `public-beta` v0.115.0（`0.1.0+5b7e59a8`） | `dist/public-beta/` | `AllMatters.dll`、`AllMatters.pck`、`AllMatters.json`（仅此 3 项） |
 
 ### 手动安装步骤（请勿由 Agent 操作游戏目录）
 1. 退出游戏并备份现有模组与需要保留的存档。

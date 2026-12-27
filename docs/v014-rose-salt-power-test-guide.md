@@ -8,8 +8,8 @@
 
 | 游戏版本 | 主仓内的测试包 |
 | --- | --- |
-| public-beta v0.115.0 | `dist/public-beta/AllMatters/` |
-| public v0.107.1 | `dist/public/AllMatters/` |
+| public-beta v0.115.0 | `dist/public-beta/` |
+| public v0.107.1 | `dist/public/` |
 
 退出游戏后，将对应目录中的 `AllMatters.dll`、`AllMatters.pck`、`AllMatters.json` 一起更新到 `mods/AllMatters/`。保留独立安装的完整 RitsuLib 0.6.19 variant-pack（`mods/STS2-RitsuLib/`）。不要混用两版 DLL 或沿用上轮 PCK。
 

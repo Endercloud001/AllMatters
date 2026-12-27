@@ -439,18 +439,33 @@ if ($TaskName -eq 'verify-format' -and (Get-Content (Join-Path $PSScriptRoot 'fa
 '@
 # The push hook sets repository-local environment variables in linked worktrees.
 # Keep the fixture's git init and hooks away from the real repository.
-$repositoryEnvironment = @{}
-foreach ($name in (git rev-parse --local-env-vars)) {
-    $value = [Environment]::GetEnvironmentVariable($name, 'Process')
-    if ($null -ne $value) {
-        $repositoryEnvironment[$name] = $value
-        Remove-Item -LiteralPath "Env:$name"
+function Invoke-GitFixture([string]$Directory, [scriptblock]$Test) {
+    $repositoryEnvironment = @{}
+    $variables = git rev-parse --local-env-vars
+    Assert ($LASTEXITCODE -eq 0 -and 'GIT_DIR' -in $variables) 'Cannot isolate Git environment.'
+    Push-Location -LiteralPath $Directory
+    try {
+        foreach ($name in $variables) {
+            $value = [Environment]::GetEnvironmentVariable($name, 'Process')
+            if ($null -ne $value) {
+                $repositoryEnvironment[$name] = $value
+                Remove-Item -LiteralPath "Env:$name"
+            }
+        }
+        & git init --quiet
+        Assert ($LASTEXITCODE -eq 0) 'Hook fixture must initialize its own repository.'
+        $top = git rev-parse --show-toplevel
+        Assert ($LASTEXITCODE -eq 0 -and [IO.Path]::GetFullPath($top) -eq [IO.Path]::GetFullPath($Directory)) 'Git fixture must own its worktree.'
+        & $Test
+    } finally {
+        Pop-Location
+        foreach ($name in $repositoryEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $repositoryEnvironment[$name], 'Process')
+        }
     }
 }
-Push-Location $fixture
-try {
-    & git init --quiet
-    Assert ($LASTEXITCODE -eq 0) 'Hook fixture must initialize its own repository.'
+
+Invoke-GitFixture $fixture {
     & git config core.hooksPath .husky
     Assert ($LASTEXITCODE -eq 0) 'Hook fixture must select its own Husky configuration.'
     foreach ($scenario in @('empty', 'docs', 'tools', 'csharp', 'format-failure')) {
@@ -473,11 +488,6 @@ try {
         Assert (($hookCalls -join ',') -eq $expected) "Husky $scenario must run only matching tasks in order; see $fixture/$scenario.log"
         Assert (($hookExit -eq 0) -eq ($scenario -ne 'format-failure')) "Husky must preserve formatter failure; see $fixture/$scenario.log"
         "PASS: pre-commit $scenario"
-    }
-} finally {
-    Pop-Location
-    foreach ($name in $repositoryEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $repositoryEnvironment[$name], 'Process')
     }
 }
 
@@ -527,10 +537,7 @@ function Assert-StagedUnchanged([string]$Label, [string]$Index, [string]$Worktre
     Assert ((Get-StagedWorktreeSnapshot) -ceq $Worktree) "$Label must not rewrite the working tree."
 }
 
-Push-Location $stagedFixture
-try {
-    & git init --quiet
-    Assert ($LASTEXITCODE -eq 0) 'Staged-format fixture must initialize its own repository.'
+Invoke-GitFixture $stagedFixture {
     & git config user.email 'fixture@example.invalid'
     & git config user.name 'Staged format fixture'
     & git config core.hooksPath .husky
@@ -902,8 +909,6 @@ public class B
     'PASS: a fully unstaged file is ignored'
 
     "Staged format hook timings: $($script:stagedHookTimings -join '; ')"
-} finally {
-    Pop-Location
 }
 
 $requiresRoot = if ($env:ALLMATTERS_REQUIRES_ROOT) { $env:ALLMATTERS_REQUIRES_ROOT } else { Join-Path $repoDir 'tools' }

@@ -56,7 +56,7 @@ internal static class RoseSaltSelectionTests
     internal static readonly (string Name, Func<Task> Test)[] Cases =
     [
         ("Rose Salt selection click order moves B C A, respects layer limit, and zero confirm cannot reopen", OrderAndZero),
-        ("Rose Salt selection full hand overflow keeps identities, locks hand and extra draws, and allows selected recycle and copies", IdentityAndHandLock),
+        ("Rose Salt selection full hand overflow keeps identities, locks the opening hand and allows extra draws, selected recycle and copies", IdentityAndHandLock),
         ("Rose Salt selection real UI click order, candidate invalidation, zero confirm and full hand overflow", NativeUi),
         ("Rose Salt selection real UI Knowing Skull true order requires local owner authorization", KnowingSkullOrder),
         ("Rose Salt selection replay and remote ordered choices move the same instances in order", ReplayAndRemote),
