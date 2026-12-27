@@ -80,6 +80,11 @@ internal static class JigsawJourneyRailwayNative
             harmony.Patch(api.Proceed, prefix: new HarmonyMethod(owner, nameof(RewardsPrefix)));
             harmony.Patch(api.Resolve, prefix: new HarmonyMethod(AccessTools.Method(owner, nameof(ResolvePrefix)).MakeGenericMethod(plan)));
             harmony.Patch(api.Dual, prefix: new HarmonyMethod(owner, nameof(DualPrefix)));
+            var forcedElite = plan.Assembly.GetType(Journey + "JourneyEncounterRouter")?
+                .GetMethod("HasPendingForcedEliteChoice", BindingFlags.NonPublic | BindingFlags.Static,
+                    null, [typeof(RunState), typeof(MapCoord)], null);
+            if (forcedElite?.ReturnType == typeof(bool))
+                harmony.Patch(forcedElite, prefix: new HarmonyMethod(owner, nameof(ForcedEliteHistoryPrefix)));
             var route = plan.Assembly.GetType("STS2_Things.Audio.JourneyActMusicController")?
                 .GetMethod("ResolveRoute", BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.ExactBinding,
                     null, [typeof(IRunState), typeof(AbstractRoom)], null);
@@ -121,6 +126,16 @@ internal static class JigsawJourneyRailwayNative
 
     private static JigsawRun? Active(IRunState? state) =>
         state is RunState native && JigsawNativeSession.TryGet(native)?.Map is { IsJourneyAct: true } map ? map : null;
+
+    // Things skips the history entry for the destination. Before CreateRoom appends
+    // it, the projection's row still indexes the previous choice or elite. Only
+    // adjust the lookup argument so the router reads all completed history.
+    private static void ForcedEliteHistoryPrefix(RunState __0, ref MapCoord __1)
+    {
+        if (__0.CurrentMapCoord == __1 && JigsawNativeSession.TryGet(__0) is
+            { HasNativeEntryCoordinate: true, Map: { IsJourneyAct: true, PendingEntry: not null } })
+            __1 = new MapCoord(__1.col, __1.row + 1);
+    }
 
     private static bool DualPrefix(IRunState? __0, ref bool __result)
     {
