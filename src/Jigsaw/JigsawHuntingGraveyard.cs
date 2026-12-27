@@ -33,8 +33,7 @@ internal static class JigsawHuntingGraveyard
     {
         if (native is not RunState run)
             return false;
-        int index = run.CurrentActIndex;
-        return index >= 0 && index < run.Acts.Count && run.Acts[index].GetType().FullName == ActType;
+        return JigsawCompatibility.MapModAct(run)?.FullName == ActType;
     }
 
     internal static bool Reinforces(IRunState native, EncounterModel encounter)

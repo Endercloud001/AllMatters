@@ -90,7 +90,7 @@ internal static class JigsawHuntingVaultOpening
     {
         if (!ReferenceEquals(RunManager.Instance.DebugOnlyGetState(), native) || !ReferenceEquals(native.CurrentRoom, room) ||
             !ReferenceEquals(room.CombatState, combatState) || native.Players.FirstOrDefault() is not { } owner ||
-            native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType().FullName != VaultAct || !JigsawHuntingNative.RootIsHunted(owner))
+            JigsawCompatibility.MapModAct(native)?.FullName != VaultAct || !JigsawHuntingNative.RootIsHunted(owner))
             return false;
         if (room.ParentEventId == null)
             return native.CurrentRoomCount == 1 && room.RoomType is RoomType.Monster or RoomType.Elite;

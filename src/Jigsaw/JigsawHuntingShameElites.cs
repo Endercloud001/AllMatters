@@ -28,7 +28,7 @@ internal static class JigsawHuntingShameElites
     {
         if (state is not RunState run || encounter.RoomType != RoomType.Elite ||
             encounter.GetType().FullName is not (Funeral or Dimensions or OverseerEncounter) ||
-            run.Acts.ElementAtOrDefault(run.CurrentActIndex)?.GetType().FullName != JigsawHuntingShame.ActType ||
+            JigsawCompatibility.MapModAct(run)?.FullName != JigsawHuntingShame.ActType ||
             run.Players.Count == 0 || !JigsawHuntingNative.RootIsHunted(run.Players[0]) ||
             run.CurrentRoomCount != 1 || run.CurrentRoom is not CombatRoom { ParentEventId: null } room ||
             !ReferenceEquals(room.Encounter, encounter))

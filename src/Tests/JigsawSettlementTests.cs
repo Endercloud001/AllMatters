@@ -24,6 +24,8 @@ internal static class JigsawSettlementTests
         yield return ("Jigsaw settlement restored legacy automatic layout accepts loss only after confirmation", LegacyAutomatic);
         yield return ("Jigsaw settlement detour counts once and restore cannot reopen the fire", Detour);
         yield return ("Jigsaw settlement vanilla restore needs no optional mod", Vanilla);
+        if (!JigsawCompatibility.MapModsEnabled)
+            yield break;
         if (System.Environment.GetEnvironmentVariable("ALLMATTERS_GRAVEYARD_DLL") is { Length: > 0 } graveyard)
         {
             yield return ("Jigsaw settlement Graveyard native fire and saved outcome", () => Native(graveyard, true));

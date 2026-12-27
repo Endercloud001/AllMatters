@@ -8,7 +8,7 @@ internal static class JigsawShameMachines
     private const int RequiredNeighbors = 9;
     internal static readonly IReadOnlyList<JigsawShameMachine> Kinds = Array.AsReadOnly(Enum.GetValues<JigsawShameMachine>());
 
-    internal static bool IsShameAct(Type? actType) => actType?.FullName == ActType;
+    internal static bool IsShameAct(Type? actType) => JigsawCompatibility.MapModsEnabled && actType?.FullName == ActType;
 
     internal static string Name(JigsawShameMachine kind) => kind switch
     {

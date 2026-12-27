@@ -23,7 +23,7 @@ internal sealed class JigsawVaultGates(RunState run, Func<Player, int> getLedger
 
     internal static JigsawVaultGates? Bind(RunState native)
     {
-        if (native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType() is not { FullName: Act } act)
+        if (JigsawCompatibility.MapModAct(native) is not { FullName: Act } act)
             return null;
         Type Resolve(string name) => act.Assembly.GetType("TreasureVault." + name, true)!;
         MethodInfo Method(string type, string name, params Type[] args) =>

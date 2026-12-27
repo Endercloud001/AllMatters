@@ -14,7 +14,9 @@ internal sealed record JigsawSettlement(string Warning, string HookType, string 
         "没有休息处直连首战 Boss，本幕将失去账本结算机会。仍要继续吗？",
         "TreasureVault.Events.VaultEventHooks", "IsPreBossRestSite");
 
-    internal static JigsawSettlement? For(IRunState run) => run.Acts.ElementAtOrDefault(run.CurrentActIndex)?.GetType().FullName switch
+    internal static JigsawSettlement? For(IRunState run) => ForAct(run.Acts.ElementAtOrDefault(run.CurrentActIndex)?.GetType());
+
+    internal static JigsawSettlement? ForAct(Type? act) => (JigsawCompatibility.MapModsEnabled ? act?.FullName : null) switch
     {
         "Graveyard.Core.Acts.Graveyard" => Graveyard,
         "TreasureVault.Core.Acts.TreasureVault" => Vault,

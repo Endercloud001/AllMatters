@@ -70,10 +70,11 @@ internal static class JigsawEventCombatCheckpoint
             (parent.CanonicalEvent is Colosseum or DenseVegetation ||
                 parent.CanonicalEvent is FieldOfManSizedHoles && combat is
                 { Encounter: HolesEncounter, ShouldResumeParentEventAfterCombat: true } ||
-                JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) ||
-                JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat) ||
-                JigsawHuntingShame.IsEventCombat(parent.CanonicalEvent, combat) ||
-                JigsawHuntingJourney.IsEventCombat(parent.CanonicalEvent, combat)) &&
+                JigsawCompatibility.MapModsEnabled && (
+                    JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) ||
+                    JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat) ||
+                    JigsawHuntingShame.IsEventCombat(parent.CanonicalEvent, combat) ||
+                    JigsawHuntingJourney.IsEventCombat(parent.CanonicalEvent, combat))) &&
             session.Map is { CurrentRoomHunted: true };
     }
 
@@ -192,6 +193,8 @@ internal static class JigsawEventCombatCheckpoint
                   encounter == ModelDb.Encounter<InfestedPrismsElite>().Id;
             return matches ? ModelDb.Event<Colosseum>() : null;
         }
+        if (!JigsawCompatibility.MapModsEnabled)
+            return null;
         return JigsawHuntingGraveyard.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent) ??
             JigsawHuntingVaultOpening.ResolveEvent(parent?.Entry ?? string.Empty, combat.ShouldResumeParentEvent) ??
             JigsawHuntingShame.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent) ??
@@ -220,7 +223,7 @@ internal static class JigsawRestoreGraveyardRewardParent
     private static void Prefix(RunManager __instance, AbstractRoom room)
     {
         // Native load restores the event stack base without displaying it, then enters the reward room.
-        if (room is not CombatRoom { IsPreFinished: true, ParentEventId: not null } combat ||
+        if (!JigsawCompatibility.MapModsEnabled || room is not CombatRoom { IsPreFinished: true, ParentEventId: not null } combat ||
             JigsawNativeSession.Current is not { Map.CurrentRoomHunted: true } session ||
             session.Native.CurrentRoom is not EventRoom parent ||
             combat.ParentEventId != parent.CanonicalEvent.Id ||

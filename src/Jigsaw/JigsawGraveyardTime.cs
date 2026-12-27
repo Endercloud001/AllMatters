@@ -14,7 +14,7 @@ internal static class JigsawGraveyardTime
     private static Func<IRunState, string> forMap = null!;
     private static Func<MapPointHistoryEntry, bool> rested = null!;
 
-    private static Type? ActType(RunState native) => native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType();
+    private static Type? ActType(RunState native) => JigsawCompatibility.MapModAct(native);
 
     internal static void Install(RunState native)
     {

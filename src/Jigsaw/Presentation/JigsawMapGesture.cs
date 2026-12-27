@@ -14,7 +14,7 @@ internal sealed class JigsawMapGesture
         act != null && IsSupportedActType(act.GetType());
 
     internal static bool IsSupportedActType(Type? actType) =>
-        actType != null &&
+        JigsawCompatibility.MapModsEnabled && actType != null &&
         typeof(ActModel).IsAssignableFrom(actType) &&
         actType.FullName is GraveyardActTypeName or ShameActTypeName;
 

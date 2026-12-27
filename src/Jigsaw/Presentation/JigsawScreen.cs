@@ -124,7 +124,7 @@ public partial class JigsawScreen : Control
     private readonly JigsawMapGesture mapGesture = new();
     private bool ExplorationGestureEnabled =>
         map.Phase == JigsawPhase.Exploring && JigsawMapGesture.IsSupportedAct(nativeAct);
-    private bool IsVaultAct => nativeAct?.GetType().FullName == "TreasureVault.Core.Acts.TreasureVault";
+    private bool IsVaultAct => JigsawSettlement.ForAct(nativeAct?.GetType()) == JigsawSettlement.Vault;
     private void ApplyCanvasInset()
     {
         if (canvas == null)
@@ -132,7 +132,7 @@ public partial class JigsawScreen : Control
         // Clip TreasureVault maps to the inner parchment bounds so zoomed or
         // panned nodes and roads cannot render over the burnt paper margin.
         bool vault = IsVaultAct;
-        bool journey = nativeAct?.GetType().FullName == JigsawJourneyBosses.ActType;
+        bool journey = JigsawJourneyBosses.IsJourneyAct(nativeAct?.GetType());
         canvas.AnchorLeft = vault ? .055f : journey ? .045f : .01f;
         canvas.AnchorTop = vault ? .065f : journey ? .055f : .01f;
         canvas.AnchorRight = vault ? .945f : journey ? .955f : .99f;

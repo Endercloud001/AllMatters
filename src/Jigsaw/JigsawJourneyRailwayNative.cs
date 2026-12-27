@@ -22,6 +22,8 @@ internal static class JigsawJourneyRailwayNative
 
     internal static bool EnsureInstalled()
     {
+        if (!JigsawCompatibility.MapModsEnabled)
+            return false;
         var host = AssemblyLoadContext.GetLoadContext(typeof(RunState).Assembly);
         return TryInstall(AppDomain.CurrentDomain.GetAssemblies()
             .Where(a => !a.IsCollectible || AssemblyLoadContext.GetLoadContext(a) == host));
@@ -29,6 +31,8 @@ internal static class JigsawJourneyRailwayNative
 
     internal static bool TryInstall(IEnumerable<Assembly> assemblies)
     {
+        if (!JigsawCompatibility.MapModsEnabled)
+            return false;
         var plans = assemblies.Select(a => a.GetType(Journey + "JourneyRailwayPlan")).OfType<Type>().ToArray();
         if (plans.Length == 0)
             return false;

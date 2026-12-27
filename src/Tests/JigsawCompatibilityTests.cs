@@ -1,4 +1,8 @@
+using System.Reflection;
 using AllMatters.Jigsaw;
+using AllMatters.Jigsaw.Presentation;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
 using MegaCrit.Sts2.Core.Models.Characters;
@@ -11,7 +15,83 @@ using MegaCrit.Sts2.Core.Unlocks;
 internal static class JigsawCompatibilityTests
 {
     internal static readonly (string Name, Func<Task> Test)[] Cases =
-    [ ("Jigsaw compatibility Ancient retains Boots Compass candidates and native draws", Ancient) ];
+    [
+        ("Jigsaw compatibility Ancient retains Boots Compass candidates and native draws", Ancient),
+        ("Jigsaw compatibility map branch classifies four optional act types and vanilla controls", MapActs),
+        ("Jigsaw compatibility map branch keeps standard sessions and scopes Things ledgers and beta checkpoints", MapSession)
+    ];
+
+    // Do not publish lookalike mod types to assembly discovery in later native tests.
+    private sealed class NamedAct(string name) : TypeDelegator(typeof(Overgrowth))
+    {
+        public override string FullName => name;
+    }
+
+    private static Task MapActs()
+    {
+        var graveyard = new NamedAct("Graveyard.Core.Acts.Graveyard");
+        var vault = new NamedAct("TreasureVault.Core.Acts.TreasureVault");
+        var shame = new NamedAct("TheShame.Core.ShameAct");
+        var journey = new NamedAct("STS2_Things.Acts.ThingsJourney");
+#if STS2_PUBLIC
+        const bool enabled = false;
+#else
+        const bool enabled = true;
+#endif
+        NativeEventTests.Check(JigsawSettlement.ForAct(graveyard) == (enabled ? JigsawSettlement.Graveyard : null) &&
+            JigsawGraveyardPaperMap.IsGraveyardActType(graveyard) == enabled && JigsawMapGesture.IsSupportedActType(graveyard) == enabled,
+            "Graveyard settlement, paper and gestures follow the target branch.");
+        NativeEventTests.Check(JigsawSettlement.ForAct(vault) == (enabled ? JigsawSettlement.Vault : null),
+            "Vault settlement follows the target branch.");
+        NativeEventTests.Check(JigsawShameMachines.IsShameAct(shame) == enabled && JigsawShamePaperMap.IsShameActType(shame) == enabled &&
+            JigsawMapGesture.IsSupportedActType(shame) == enabled, "Shame machines, paper and gestures follow the target branch.");
+        NativeEventTests.Check(JigsawJourneyBosses.IsJourneyAct(journey) == enabled, "Journey boss routing follows the target branch.");
+        NativeEventTests.Check(JigsawSettlement.ForAct(typeof(Overgrowth)) == null && !JigsawShameMachines.IsShameAct(typeof(Overgrowth)) &&
+            !JigsawJourneyBosses.IsJourneyAct(typeof(Overgrowth)), "Vanilla acts do not opt into any optional map.");
+        return Task.CompletedTask;
+    }
+
+    private static Task MapSession()
+    {
+        bool previous = JigsawPreferences.Enabled;
+        var player = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1);
+        var run = RunState.CreateForTest([player], acts: [ModelDb.Act<Overgrowth>()], seed: "MAP_SCOPE");
+        try
+        {
+            JigsawPreferences.Enabled = true;
+            RunManager.Instance.SetUpNewSingleplayer(run, false);
+            NativeEventTests.Check(JigsawNativeSession.TryGet(run) != null, "Standard Jigsaw must still activate on both branches.");
+            var save = new SerializableRun();
+            var ledger = new SerializableModifier { Id = new ModelId("MODIFIER", "THINGS_CROSSROADS") };
+            save.Modifiers.Add(ledger);
+            JigsawThingsCrossroads.PrepareForJigsaw(run, save);
+#if STS2_PUBLIC
+            NativeEventTests.Check(save.Modifiers.Single() == ledger && JigsawThingsCrossroads.InstalledCrossroads == null &&
+                !JigsawJourneyRailwayNative.EnsureInstalled() && !JigsawJourneyTimetableStamps.EnsureInstalled(),
+                "Public must preserve the Things ledger and leave the optional adapters uninstalled.");
+            var checkpoint = JigsawRun.Create(145).CreateSave();
+            foreach (var map in new[] { checkpoint with { IsShameAct = true }, checkpoint with { IsJourneyAct = true },
+                checkpoint with { VipTreasureNodes = [] } })
+            {
+                JigsawCheckpoint.Slot.Set(run, new() { Version = 1, Act = run.CurrentActIndex, Map = map });
+                try
+                {
+                    JigsawNativeSession.Restore(run);
+                    throw new Exception("Public accepted a beta map checkpoint.");
+                }
+                catch (InvalidDataException error) when (error.Message.Contains("public-beta", StringComparison.Ordinal)) { }
+            }
+#else
+            NativeEventTests.Check(save.Modifiers.Count == 0, "Beta must remove the legacy Things ledger from Jigsaw saves.");
+#endif
+        }
+        finally
+        {
+            RunManager.Instance.CleanUp(false);
+            JigsawPreferences.Enabled = previous;
+        }
+        return Task.CompletedTask;
+    }
 
     private sealed record Offer(string[] Choices, string[] Candidates, ulong Random, bool Boots, bool Compass);
 

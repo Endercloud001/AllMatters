@@ -10,6 +10,17 @@ namespace AllMatters.Jigsaw;
 
 internal static class JigsawCompatibility
 {
+    // Only the four optional map integrations are beta-only. Standard Jigsaw runs stay available.
+    internal static bool MapModsEnabled =>
+#if STS2_PUBLIC
+        false;
+#else
+        true;
+#endif
+
+    internal static Type? MapModAct(IRunState run) =>
+        MapModsEnabled ? run.Acts.ElementAtOrDefault(run.CurrentActIndex)?.GetType() : null;
+
     internal static void RequireSupportedNewRun(RunState native)
     {
         if (native.Modifiers.Any(modifier => modifier is Flight))

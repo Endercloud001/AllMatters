@@ -30,7 +30,7 @@ internal static class JigsawShamePaperMap
         act != null && IsShameActType(act.GetType());
 
     internal static bool IsShameActType(Type? actType) =>
-        actType != null &&
+        JigsawCompatibility.MapModsEnabled && actType != null &&
         typeof(ActModel).IsAssignableFrom(actType) &&
         actType.FullName == ShameActTypeName;
 

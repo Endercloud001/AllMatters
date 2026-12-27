@@ -98,7 +98,7 @@ internal static class JigsawHuntingJourneyOpening
             !ReferenceEquals(native.CurrentRoom, room) ||
             !ReferenceEquals(room.CombatState, combatState) ||
             native.Players.FirstOrDefault() is not { } owner ||
-            native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType().FullName != JigsawHuntingJourney.ActType ||
+            JigsawCompatibility.MapModAct(native)?.FullName != JigsawHuntingJourney.ActType ||
             !JigsawHuntingNative.RootIsHunted(owner))
             return false;
         if (room.ParentEventId == null)

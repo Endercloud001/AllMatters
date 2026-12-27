@@ -37,8 +37,11 @@ internal static class JigsawHuntingNativeTests
       ("Jigsaw hunting native control command uses ordered action and preserves history", Command),
       ("Jigsaw hunting native final map Boss clears before reward save and restore", BossVictory),
       ("Jigsaw hunting native legacy complete points migrate from primary and selected backup", Legacy),
+#if !STS2_PUBLIC
       ..JigsawGraveyardRestTests.Cases(),
-      ..JigsawVaultRestTests.Cases() ];
+      ..JigsawVaultRestTests.Cases()
+#endif
+    ];
     private static void Require(bool value, string reason) => NativeEventTests.Check(value, reason);
 
     private static Task GraveyardRestFlow()
@@ -70,7 +73,11 @@ internal static class JigsawHuntingNativeTests
             "Graveyard.Core.Events.GySoulSmithRestSiteOption",
             "Graveyard.Core.Events.GyExorciseRestSiteOption"
         ];
+#if STS2_PUBLIC
+        Require(!allowed.Any(JigsawHuntingServices.AllowedGraveyardRestType), "Public does not grant Graveyard service exceptions.");
+#else
         Require(allowed.All(JigsawHuntingServices.AllowedGraveyardRestType), "The four GyLastFire service types are allowed.");
+#endif
         Require(!JigsawHuntingServices.AllowedGraveyardRestType("Graveyard.Core.Events.GyExorciseRestSiteOption+Other") &&
             !JigsawHuntingServices.AllowedGraveyardRestType("Graveyard.Core.Events.GyUnrelatedRestSiteOption") &&
             !JigsawHuntingServices.AllowedGraveyardRestType(null), "Other GY_ options and malformed type names remain closed.");

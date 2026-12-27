@@ -7,7 +7,7 @@ namespace AllMatters.Jigsaw.Presentation;
 // References game-owned resources; no extracted game art is shipped in the mod.
 internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
 {
-    private static bool Journey(ActModel? model) => model?.GetType().FullName == JigsawJourneyBosses.ActType;
+    private static bool Journey(ActModel? model) => JigsawJourneyBosses.IsJourneyAct(model?.GetType());
 
     private static Texture2D? Mounted(ActModel? model, string path)
     {
@@ -187,7 +187,7 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
 
     private void DrawSection(CanvasItem target, Texture2D texture, Rect2 destination)
     {
-        if (act?.GetType().FullName != "TreasureVault.Core.Acts.TreasureVault")
+        if (JigsawSettlement.ForAct(act?.GetType()) != JigsawSettlement.Vault)
         {
             target.DrawTextureRect(texture, destination, false);
             return;

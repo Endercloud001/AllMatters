@@ -18,7 +18,7 @@ internal sealed class JigsawGraveyardGates(RunState run, Func<IRunState, bool> a
 
     internal static JigsawGraveyardGates? Bind(RunState native)
     {
-        if (native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType() is not { FullName: Act } act)
+        if (JigsawCompatibility.MapModAct(native) is not { FullName: Act } act)
             return null;
         Type Resolve(string name) => act.Assembly.GetType("Graveyard.Core.Souls." + name, true)!;
         MethodInfo Method(string type, string name, params Type[] args) =>

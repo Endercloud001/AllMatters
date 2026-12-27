@@ -21,11 +21,13 @@ internal static class JigsawDrawingToolsTests
     [
         ("Jigsaw drawing tools native strokes follow camera and panorama capture restores it", NativeCanvas),
         ("Jigsaw drawing tools editing mode preserves middle-button drag across frames", EditingMiddleDrag),
-        ("Jigsaw drawing tools exploration gesture targets only Graveyard and Shame acts", ActBoundary),
+        ("Jigsaw drawing tools exploration gesture respects branch and act boundaries", ActBoundary),
         ("Jigsaw drawing tools exploration gesture state machine and non-mod guards", ExplorationGuards),
         ("Jigsaw drawing tools modal blocks new strokes, preempts mid-stroke drag, and restores drawing on close", DrawingModalIsolation),
+#if !STS2_PUBLIC
         .. JigsawGraveyardPaperMapTests.Cases(),
         .. OptionalGraveyardCases()
+#endif
     ];
 
     private static IEnumerable<(string Name, Func<Task> Test)> OptionalGraveyardCases()
@@ -333,8 +335,13 @@ internal static class JigsawDrawingToolsTests
         var decoyModule = decoyAssembly.DefineDynamicModule("Main");
         var decoyType = decoyModule.DefineType("Graveyard.Core.Acts.Graveyard", TypeAttributes.Public | TypeAttributes.Class, typeof(object)).CreateType()!;
 
+#if STS2_PUBLIC
+        Check(!JigsawMapGesture.IsSupportedActType(graveyardType) && !JigsawMapGesture.IsSupportedActType(shameType),
+            "Public retains ordinary map input even for both optional ActModel types.");
+#else
         Check(JigsawMapGesture.IsSupportedActType(graveyardType), "Graveyard.Core.Acts.Graveyard deriving from ActModel enables paper-map gestures.");
         Check(JigsawMapGesture.IsSupportedActType(shameType), "TheShame.Core.ShameAct deriving from ActModel enables paper-map gestures.");
+#endif
         Check(!JigsawMapGesture.IsSupportedActType(decoyType), "A non-ActModel type sharing the name is rejected.");
         Check(!JigsawMapGesture.IsSupportedActType(null), "A null act type keeps default immediate press activation.");
         Check(!JigsawMapGesture.IsSupportedActType(typeof(Overgrowth)), "Vanilla Overgrowth keeps immediate press activation.");

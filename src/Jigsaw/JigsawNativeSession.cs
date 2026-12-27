@@ -230,7 +230,7 @@ public sealed class JigsawNativeSession
     }
 
     private static JigsawGateKind? ExpectedGateKind(IRunState native) =>
-        native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType().FullName switch
+        JigsawCompatibility.MapModAct(native)?.FullName switch
         {
             "Graveyard.Core.Acts.Graveyard" => JigsawGateKind.Soul,
             "TreasureVault.Core.Acts.TreasureVault" => JigsawGateKind.VaultToll,
@@ -347,6 +347,11 @@ public sealed class JigsawNativeSession
         if (data.Version is not (1 or 2) || data.Map == null || data.Act != native.CurrentActIndex || data.Version == 2 && data.Map.Hunting == null)
             throw new InvalidDataException("拼图检查点不完整，不能恢复为空地图。");
         JigsawCompatibility.RequireSupportedCheckpoint(native);
+        // Never replay beta-only payments or map decisions as an ordinary public checkpoint.
+        if (!JigsawCompatibility.MapModsEnabled && (data.Map.IsJourneyAct || data.Map.IsShameAct ||
+            data.Map.SoulGates is { Length: > 0 } || data.Map.VaultZones is { Count: > 0 } ||
+            data.Map.VipTreasureNodes != null || data.Map.StaffPreviews is { Count: > 0 }))
+            throw new InvalidDataException("此拼图检查点包含仅 public-beta 支持的地图数据，请切回 public-beta 继续。");
         JigsawThingsCrossroads.PrepareForJigsaw(native, checkpoint);
         JigsawJourneyRailwayNative.EnsureInstalled();
         JigsawJourneyTimetableStamps.EnsureInstalled();
@@ -355,7 +360,7 @@ public sealed class JigsawNativeSession
         var mapData = data.Map.OriginalPlayers == null ? data.Map with { OriginalPlayers = originals } : data.Map;
         if (!originals.ToHashSet().SetEquals(mapData.OriginalPlayers!))
             throw new InvalidDataException("拼图原队员与原生存档角色名单不一致，不能替换角色恢复。");
-        if (mapData.IsShameAct != JigsawShameMachines.IsShameAct(native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType()))
+        if (mapData.IsShameAct != JigsawShameMachines.IsShameAct(JigsawCompatibility.MapModAct(native)))
             throw new InvalidDataException("拼图机房数据与当前幕不匹配。");
         if (mapData.IsJourneyAct != JigsawJourneyBosses.IsJourney(native))
             throw new InvalidDataException("拼图征程数据与当前幕不匹配。");

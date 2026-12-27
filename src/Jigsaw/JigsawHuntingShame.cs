@@ -82,7 +82,7 @@ internal static class JigsawHuntingShame
     {
         if (!ReferenceEquals(RunManager.Instance.DebugOnlyGetState(), native) || !ReferenceEquals(native.CurrentRoom, room) ||
             !ReferenceEquals(room.CombatState, combatState) || native.Players.FirstOrDefault() is not { } owner ||
-            native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType().FullName != ActType ||
+            JigsawCompatibility.MapModAct(native)?.FullName != ActType ||
             !JigsawHuntingNative.RootIsHunted(owner))
             return false;
         if (room.ParentEventId == null)

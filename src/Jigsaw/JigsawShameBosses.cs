@@ -11,7 +11,7 @@ internal static class JigsawShameBosses
     internal static EncounterModel[] Order(RunState native)
     {
         var act = native.Act.GetType();
-        if (act.FullName != "TheShame.Core.ShameAct")
+        if (!JigsawShameMachines.IsShameAct(act))
             return [];
         var map = act.Assembly.GetType("TheShame.Core.ShameActMap", throwOnError: true)!;
         MethodInfo Method(string name) => map.GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic, [typeof(IRunState)])

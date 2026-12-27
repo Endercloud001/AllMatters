@@ -9,12 +9,14 @@ internal static class JigsawJourneyBosses
     internal const string ActType = "STS2_Things.Acts.ThingsJourney";
 
     internal static bool IsJourney(RunState native) =>
-        native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType().FullName == ActType;
+        IsJourneyAct(native.Acts.ElementAtOrDefault(native.CurrentActIndex)?.GetType());
+
+    internal static bool IsJourneyAct(Type? act) => JigsawCompatibility.MapModsEnabled && act?.FullName == ActType;
 
     internal static EncounterModel[] Order(RunState native)
     {
         var act = native.Acts.ElementAtOrDefault(native.CurrentActIndex);
-        if (act?.GetType().FullName != ActType)
+        if (act == null || !IsJourneyAct(act.GetType()))
             return [];
         var rng = native.Rng?.UpFront;
         if (rng == null)

@@ -46,7 +46,7 @@ public static class JigsawThingsCrossroads
 
     internal static void Install()
     {
-        if (installedCrossroads != null)
+        if (!JigsawCompatibility.MapModsEnabled || installedCrossroads != null)
             return;
         var crossroads = FindType(CrossroadsTypeName);
         if (crossroads != null)
@@ -55,7 +55,7 @@ public static class JigsawThingsCrossroads
 
     internal static void Install(Type? crossroadsType)
     {
-        if (crossroadsType == null || crossroadsType.FullName != CrossroadsTypeName)
+        if (!JigsawCompatibility.MapModsEnabled || crossroadsType == null || crossroadsType.FullName != CrossroadsTypeName)
             return;
         lock (installLock)
         {
@@ -87,6 +87,8 @@ public static class JigsawThingsCrossroads
     // of the Jigsaw session and installs the optional-mod guard patches.
     internal static void PrepareForJigsaw(RunState native, SerializableRun? save)
     {
+        if (!JigsawCompatibility.MapModsEnabled)
+            return;
         Install();
         StripNativeLedgerModifiers(native);
         if (save != null)
@@ -457,6 +459,7 @@ public static class JigsawThingsCrossroads
     }
 }
 
+#if !STS2_PUBLIC
 // Native save seams strip a legacy THINGS_CROSSROADS modifier for Jigsaw saves
 // even if the optional mod already extracted or re-injected it. Non-Jigsaw
 // saves keep their crossroad ledger untouched.
@@ -514,3 +517,4 @@ internal static class JigsawStripCrossroadsAnonymized
             JigsawThingsCrossroads.SanitizeJigsawSave(__result);
     }
 }
+#endif

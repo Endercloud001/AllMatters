@@ -429,7 +429,7 @@ internal sealed class JigsawGraveyardPaperMap
         act != null && IsGraveyardActType(act.GetType());
 
     internal static bool IsGraveyardActType(Type? actType) =>
-        actType != null &&
+        JigsawCompatibility.MapModsEnabled && actType != null &&
         typeof(ActModel).IsAssignableFrom(actType) &&
         actType.FullName == GraveyardActTypeName;
 

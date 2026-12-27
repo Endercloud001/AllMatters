@@ -12,7 +12,9 @@ internal static class JigsawPresentationTests
   ..JigsawRecoveryPresentationTests.Cases,
   ..JigsawFeedbackPresentationTests.Cases,
   ..JigsawTranslatedButtonTests.Cases,
+#if !STS2_PUBLIC
   ..JigsawGraveyardTimeUiTests.Cases(),
+#endif
   ("Jigsaw presentation top bar step badge and hover", StepBadge),
   ("Jigsaw presentation native capstone preserves card clicks above the map", CapstoneInput),
   ("Jigsaw presentation native map ping reuses the logical node anchor", MapPing),

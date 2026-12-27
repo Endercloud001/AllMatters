@@ -62,6 +62,8 @@ internal static class JigsawJourneyTimetableStamps
 
     internal static bool EnsureInstalled()
     {
+        if (!JigsawCompatibility.MapModsEnabled)
+            return false;
         lock (Sync)
         {
             bool installed = false;

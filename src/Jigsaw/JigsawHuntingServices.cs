@@ -28,7 +28,8 @@ internal static class JigsawHuntingServices
         option is HealRestSiteOption or MendRestSiteOption || AllowedGraveyardRest(option) || JigsawVaultRestServices.Allows(option);
     internal static bool AllowedGraveyardRest(RestSiteOption option) =>
         AllowedGraveyardRestType(option.GetType().FullName);
-    internal static bool AllowedGraveyardRestType(string? typeName) => typeName is GyLedgerSettle or GySoulHeal or GySoulSmith or GyExorcise;
+    internal static bool AllowedGraveyardRestType(string? typeName) =>
+        JigsawCompatibility.MapModsEnabled && typeName is GyLedgerSettle or GySoulHeal or GySoulSmith or GyExorcise;
     internal static bool RestChoicesRemain(Player player) =>
         MegaCrit.Sts2.Core.Runs.RunManager.Instance.RestSiteSynchronizer.GetOptionsForPlayer(player)
             .Any(option => option.IsEnabled && (!RestBlocked(player) || AllowedRest(option)));

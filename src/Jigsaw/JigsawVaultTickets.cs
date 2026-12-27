@@ -17,6 +17,8 @@ public static class JigsawVaultTickets
 
     public static JigsawVaultTicketFlags ReadFlags(Player player)
     {
+        if (!JigsawCompatibility.MapModsEnabled)
+            return JigsawVaultTicketFlags.None;
         var flags = JigsawVaultTicketFlags.None;
         foreach (var relic in player.Relics)
         {
