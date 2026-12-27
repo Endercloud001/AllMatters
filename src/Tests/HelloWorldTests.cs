@@ -85,6 +85,8 @@ internal static class HelloWorldTests
                 .Concat(JungleMazeAdventureTests.Cases).Concat(WhisperingHollowTests.Cases).Concat(HolesTests.Cases).Concat(TeaTrialTests.Cases)
                 .Concat(NativeLockedOptionTests.Cases).Concat(NativeVegetationTests.Cases).Concat(JigsawDomainTests.Cases)
 #if !STS2_PUBLIC
+                // Journey fixtures load Things into the host context for the rest of the process.
+                .Append(JigsawThingsCrossroadsTests.MissingModCase)
                 .Concat(JigsawJourneyBossTests.Cases())
                 .Concat(JigsawShameLowAscensionBossTests.Cases())
                 .Concat(JigsawShameHighAscensionBossTests.Cases())

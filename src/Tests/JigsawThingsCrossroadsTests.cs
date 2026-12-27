@@ -48,9 +48,11 @@ internal static class JigsawThingsCrossroadsTests
         "CrossroadFromSerializablePatch",
     ];
 
+    internal static (string Name, Func<Task> Test) MissingModCase =>
+        ("Jigsaw Things crossroads missing optional mod skips installation safely", MissingModSafe);
+
     internal static IEnumerable<(string Name, Func<Task> Test)> Cases()
     {
-        yield return ("Jigsaw Things crossroads missing optional mod skips installation safely", MissingModSafe);
         yield return ("Jigsaw Things crossroads Enable and Restore purge pre-existing ledgers across acts",
             () => PurgePreExisting(EnsureThingsLoaded()));
         yield return ("Jigsaw Things crossroads blocks generation purchase enqueue history icon floor and travel",
