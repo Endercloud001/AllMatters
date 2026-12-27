@@ -286,7 +286,7 @@ internal static class JigsawJourneyRailwayTests
         throw new InvalidOperationException("No destination.");
     }
 
-    private sealed class JourneyScope(Assembly assembly) : IDisposable
+    internal sealed class JourneyScope(Assembly assembly) : IDisposable
     {
         private readonly List<Type> injected = [];
         internal Assembly Assembly => assembly;
