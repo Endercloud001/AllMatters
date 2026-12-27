@@ -53,22 +53,28 @@ internal static class RoseSaltShopTests
         foreach (string path in new[] { profile.IconPath, profile.IconOutlinePath, profile.BigIconPath })
             Check(ResourceLoader.Load<Texture2D>(path).GetWidth() > 0, $"Rose Salt texture must load from PCK: {path}");
 
-        foreach (string language in new[] { "eng", "zhs" })
+        try
         {
-            SaveManager.Instance.SettingsSave.Language = language;
-            string expectedTitle = language == "zhs" ? "瑰盐" : "Rose Salt";
-            string expectedDescription = language == "zhs"
-                ? "每回合开始获得[blue]6[/blue]层瑰盐。你的起始手牌[red]无法打出[/red]。改为从[red]抽牌堆[/red]中选择至多等同于瑰盐层数的牌加入手牌。"
-                : "At the start of each turn, gain [blue]6[/blue] layers of Rose Salt. Your starting hand [red]cannot be played[/red]. Instead, choose up to as many cards from your [red]Draw Pile[/red] as you have layers of Rose Salt to add to your hand.";
-            string expectedFlavor = language == "zhs" ? "绝妙的长效药呀。" : "What a wonderful long-lasting medicine.";
-            Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.title").GetFormattedText() == expectedTitle,
-                $"Rose Salt {language} title must match the fixed Q72 text.");
-            Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.description").GetFormattedText() == expectedDescription,
-                $"Rose Salt {language} description must match the fixed Q72 text.");
-            Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.flavor").GetFormattedText() == expectedFlavor,
-                $"Rose Salt {language} flavor must match the fixed Q72 text.");
+            foreach (string language in new[] { "eng", "zhs" })
+            {
+                LocManager.Instance.SetLanguage(language);
+                string expectedTitle = language == "zhs" ? "瑰盐" : "Rose Salt";
+                string expectedDescription = language == "zhs"
+                    ? "每回合开始获得[blue]6[/blue]层瑰盐。你的起始手牌[red]无法打出[/red]。改为从[red]抽牌堆[/red]中选择至多等同于瑰盐层数的牌加入手牌。"
+                    : "At the start of each turn, gain [blue]6[/blue] layers of Rose Salt. Your starting hand [red]cannot be played[/red]. Instead, choose up to as many cards from your [red]Draw Pile[/red] as you have layers of Rose Salt to add to your hand.";
+                string expectedFlavor = language == "zhs" ? "绝妙的长效药呀。" : "What a wonderful long-lasting medicine.";
+                Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.title").GetFormattedText() == expectedTitle,
+                    $"Rose Salt {language} title must match the fixed Q72 text.");
+                Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.description").GetFormattedText() == expectedDescription,
+                    $"Rose Salt {language} description must match the fixed Q72 text.");
+                Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.flavor").GetFormattedText() == expectedFlavor,
+                    $"Rose Salt {language} flavor must match the fixed Q72 text.");
+            }
         }
-        SaveManager.Instance.SettingsSave.Language = "eng";
+        finally
+        {
+            LocManager.Instance.SetLanguage("eng");
+        }
         return Task.CompletedTask;
     }
 
