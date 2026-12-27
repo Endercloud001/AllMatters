@@ -2,9 +2,9 @@
 
 ## 安装
 
-退出游戏，按主菜单版本选择 `dist/public-beta/`（v0.115.0）或 `dist/public/`（v0.107.1）。将同一目录里的 `AllMatters.dll`、`AllMatters.pck`、`AllMatters.json` 一起更新到游戏的 `mods/AllMatters/`。三项修复共用一个包，每个版本只需安装一次。
+本轮只更新 public-beta v0.115.0。退出游戏，将 `dist/public-beta/` 里的 `AllMatters.dll`、`AllMatters.pck`、`AllMatters.json` 一起更新到游戏的 `mods/AllMatters/`。三项修复共用一个包，Public 无需更新。
 
-保留独立安装的 [RitsuLib 0.6.19 完整 variant-pack](https://github.com/BAKAOLC/STS2-RitsuLib/releases/download/v0.6.19/STS2-RitsuLib.0.6.19.variant-pack.zip)，目录为 `mods/STS2-RitsuLib/`，包含 `assets.rpak` 和原有子目录。征程测试使用 Beta 和创意工坊「尖塔：琐事」3.4.1（3747607944），开启拼图。Public 只复验普通第三幕。联机两端保持版本及模组一致。
+保留独立安装的 [RitsuLib 0.6.19 完整 variant-pack](https://github.com/BAKAOLC/STS2-RitsuLib/releases/download/v0.6.19/STS2-RitsuLib.0.6.19.variant-pack.zip)，目录为 `mods/STS2-RitsuLib/`，包含 `assets.rpak` 和原有子目录。使用创意工坊「尖塔：琐事」3.4.1（3747607944），开启拼图。联机两端保持版本及模组一致。
 
 ## 修复后验证项
 
