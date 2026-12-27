@@ -112,6 +112,8 @@ pwsh -NoProfile -File ./tools/GitRemote.ps1 -Operation fetch
 
 pre-commit 的 Husky 任务以 `filteringRule: staged` 匹配 C#；docs/tools-only 暂存跳过 formatter 和 C# 回暂存，C# 格式化失败仍阻止提交。Husky 0.9.1 从 `core.hooksPath` 读取任务配置；若该值是另一棵树的绝对目录，当前树的配置不会自动生效，按下节设置本树路径。`git hook run pre-commit` 可单独验证正常提交入口。
 
+默认执行完整检查。只需复验一组用例时，可运行 `pwsh -NoProfile -File ./tools/Check.ps1 -TestFilter 'Jigsaw presentation'`。推送时可在当前 PowerShell 进程设置 `$env:ALLMATTERS_PUSH_FILTER = 'Jigsaw presentation'`，推送后用 `Remove-Item Env:ALLMATTERS_PUSH_FILTER` 清除。筛选只影响宿主用例，启用严格诊断，保留脚本检查、资源导出和双版构建。专项结果不代表完整套件通过。
+
 `Check.ps1` 分步骤汇总 PASS/FAIL/SKIP，任一步失败或跳过均返回非零，详细日志在 `.local/checks/last-run.log`。空白问题不阻止其他独立检查，单目标测试失败也继续另一目标及开发包构建；新资源导出失败则明确跳过依赖它的测试和打包，避免使用旧包。脚本流程测试使用隔离临时目录和命令替身验证执行顺序、资源复用与失败传播，不启动游戏。pre-push 自动调用同一命令，将输出留在 `.local/checks/hook-console.log`，失败会警示但仍允许推送。它不是强制合并条件，也不启动正式游戏或安装产物。安装器遇到已有 hook 或 hooksPath 时保留它们并停止，避免覆盖安全措施。其他 clone 需要自行运行安装器；GitHub Actions 在 Windows 上执行脚本、打包和钩子流程测试。需要游戏依赖的完整双版检查由本机执行。
 
 开始新工单前先刷新目标分支并查看 `ReviewScope.ps1`，选择相对 main 的独立分支或明确已有提交的处理方式。准备 PR 时再核对同一范围；审查起点覆盖不到的额外提交由 reviewer 补审或拆分。工具只展示差异，不替代范围判断。

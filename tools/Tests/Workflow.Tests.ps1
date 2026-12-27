@@ -34,13 +34,16 @@ function Run-Fixture {
     $script:calls = @(Get-Content (Join-Path $fixture 'calls.txt') | Where-Object { $_ })
 }
 
-foreach ($scenario in @('whitespace', 'tests-public-beta', 'export', 'success')) {
+foreach ($scenario in @('whitespace', 'tests-public-beta', 'export', 'success', 'filtered')) {
     New-Fixture "check-$scenario"
     Copy-Item -LiteralPath (Join-Path $repoDir 'tools/Check.ps1') -Destination (Join-Path $fixture 'tools/Check.ps1')
     Write-FixtureFile 'failure.txt' $scenario
     Write-FixtureFile 'tools/Test.ps1' @'
-param($Branch, [switch]$SkipResourceExport)
+param($Branch, [switch]$SkipResourceExport, [string]$Filter, [switch]$StrictDiagnostics)
 $root = Split-Path -Parent $PSScriptRoot
+if ((Get-Content (Join-Path $root 'failure.txt')) -eq 'filtered') {
+    if ($Filter -ne 'Jigsaw presentation' -or !$StrictDiagnostics) { throw 'Expected strict targeted host tests.' }
+} elseif ($Filter -or $StrictDiagnostics) { throw 'Default check must run the complete suite.' }
 if (!$SkipResourceExport) { throw 'Check must reuse its exported resources' }
 Add-Content (Join-Path $root 'calls.txt') "tests-$Branch"
 if ((Get-Content (Join-Path $root 'failure.txt')) -eq "tests-$Branch") { throw 'injected test failure' }
@@ -54,11 +57,13 @@ Add-Content (Join-Path (Split-Path -Parent $PSScriptRoot) 'calls.txt') "build-$B
 function global:git {
     $global:LASTEXITCODE = if ((Get-Content (Join-Path $PSScriptRoot 'failure.txt')) -eq 'whitespace') { 1 } else { 0 }
 }
-& (Join-Path $PSScriptRoot 'tools/Check.ps1')
+$options = @{}
+if ((Get-Content (Join-Path $PSScriptRoot 'failure.txt')) -eq 'filtered') { $options.TestFilter = 'Jigsaw presentation' }
+& (Join-Path $PSScriptRoot 'tools/Check.ps1') @options
 exit $LASTEXITCODE
 '@
     Run-Fixture
-    Assert ($code -eq $(if ($scenario -eq 'success') { 0 } else { 1 })) "Check must preserve $scenario exit status; see $fixture/output.log"
+    Assert ($code -eq $(if ($scenario -in 'success', 'filtered') { 0 } else { 1 })) "Check must preserve $scenario exit status; see $fixture/output.log"
     $expected = if ($scenario -eq 'export') { 'export' } else { 'export,tests-public-beta,tests-public,build-public-beta,build-public' }
     Assert (($calls -join ',') -eq $expected) "Check must export once and continue independent branches after $scenario. Calls: $calls"
     if ($scenario -eq 'export') {
