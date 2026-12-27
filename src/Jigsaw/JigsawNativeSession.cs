@@ -2003,25 +2003,49 @@ internal static class JigsawTerminalRoomCompletion
     }
 }
 
-// Only staged fights need the logical map. A terminal first choice leaves
-// the native rewards screen in charge of its single act-change readiness vote.
+// Projection slots identify encounters. In Journey either slot can be the last fight.
 [HarmonyPatch(typeof(NRewardsScreen), "OnProceedButtonPressed")]
-internal static class JigsawFirstBossReturnsToMap
+internal static class JigsawBossRewardsProceed
 {
-    private static bool Prefix(bool ____isTerminal)
-    {
-        if (!____isTerminal || JigsawNativeSession.Current is not { Map: { CurrentNode: int node } map } session)
-            return true;
-        if (session.Native.CurrentRoom?.RoomType != RoomType.Boss)
-            return true;
-        if (!map.ShouldReturnToMapAfterBoss(node))
-            return true;
-#if STS2_PUBLIC
-        TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreen());
-#else
-        TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreenAsync());
+    private static bool Prefix(
+#if !STS2_PUBLIC
+        NProceedButton ____proceedButton, Control ____waitingForOtherPlayersOverlay, ref bool ____disableProceedForever,
 #endif
-        return false;
+        bool ____isTerminal, IRunState ____runState)
+    {
+        if (!____isTerminal || RunManager.Instance.debugAfterCombatRewardsOverride != null ||
+            JigsawNativeSession.Current is not { Map: { CurrentNode: int node } map } session ||
+            !ReferenceEquals(session.Native, ____runState) || session.Native.CurrentRoomCount != 1 ||
+            session.Native.CurrentRoom?.RoomType != RoomType.Boss)
+            return true;
+        if (map.ShouldReturnToMapAfterBoss(node))
+        {
+#if STS2_PUBLIC
+            TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreen());
+#else
+            TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreenAsync());
+#endif
+            return false;
+        }
+#if !STS2_PUBLIC
+        // The native screen always sends the first slot back to a two-slot map,
+        // even after the other Boss was defeated. Preserve its normal readiness vote.
+        if (map.IsEndgame && ____runState.Map.SecondBossMapPoint != null &&
+            ____runState.CurrentMapPoint == ____runState.Map.BossMapPoint)
+        {
+            if (!____disableProceedForever)
+            {
+                ____disableProceedForever = true;
+                ____proceedButton.Disable();
+                var sync = RunManager.Instance.ActChangeSynchronizer;
+                if (sync.IsWaitingForOtherPlayers())
+                    ____waitingForOtherPlayersOverlay.Visible = true;
+                sync.SetLocalPlayerReady();
+            }
+            return false;
+        }
+#endif
+        return true;
     }
 }
 
