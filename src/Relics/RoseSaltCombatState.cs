@@ -35,6 +35,7 @@ internal sealed class RoseSaltCombatState(Player owner)
     internal bool Active { get; private set; }
     internal bool ForcedEndRequested { get; private set; }
     internal CardModel? PendingDrawPileAutoPlayCard { get; set; }
+    internal int PendingDrawPileAutoPlayIndex { get; set; } = -1;
     internal Action<List<CardModel>>? PendingShuffleCheck { get; set; }
     // A selected instance stays eligible across pile changes. Membership is independent
     // of the ordered choice result used for movement and synchronization.
@@ -57,6 +58,7 @@ internal sealed class RoseSaltCombatState(Player owner)
         PendingShuffleCheck = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
+        PendingDrawPileAutoPlayIndex = -1;
         DrawAttempts = 0;
         RandomSamples = 0;
         Shuffles = 0;
@@ -88,6 +90,7 @@ internal sealed class RoseSaltCombatState(Player owner)
         PendingShuffleCheck = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
+        PendingDrawPileAutoPlayIndex = -1;
         DrawAttempts = 0;
         RandomSamples = 0;
         Shuffles = 0;
@@ -331,8 +334,11 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
                 card.Pile != drawPile || (cardModification != null && !IsLegalCandidate(player, card)))
                 break;
 
-            // OnPlayWrapper moves the accepted instance from Draw to Play on both branches.
+            // Native AutoPlay expects draw-pile callers to move the card into Play first.
+            // This is the visible draw-to-play movement and keeps pile counts truthful.
             bool previousExhaust = card.ExhaustOnNextPlay;
+            state.PendingDrawPileAutoPlayIndex = drawPile.Cards.IndexOf(card);
+            await CardPileCmd.Add(card, PileType.Play);
             card.ExhaustOnNextPlay = forceExhaust;
             state.PendingDrawPileAutoPlayCard = card;
             try
@@ -346,6 +352,7 @@ internal static class RoseSaltAutoPlayFromDrawPilePatch
                 if (state.PendingDrawPileAutoPlayCard == card)
                     card.ExhaustOnNextPlay = previousExhaust;
                 state.PendingDrawPileAutoPlayCard = null;
+                state.PendingDrawPileAutoPlayIndex = -1;
             }
         }
     }
@@ -371,9 +378,18 @@ internal static class RoseSaltRejectedAutoPlayPatch
 {
     private static bool Prefix(CardModel card, ref Task __result)
     {
-        if (card.Pile?.Type != PileType.Draw || !card.Owner.Relics.OfType<RoseSalt>().Any() ||
+        if (!card.Owner.Relics.OfType<RoseSalt>().Any() ||
             RoseSaltCombatState.For(card.Owner).PendingDrawPileAutoPlayCard != card)
             return true;
+        // Late native rejection happens after the real draw-to-play move. Restore
+        // the exact instance silently so an over-limit attempt remains in Draw.
+        if (card.Pile?.Type == PileType.Play)
+        {
+            var state = RoseSaltCombatState.For(card.Owner);
+            int index = state.PendingDrawPileAutoPlayIndex;
+            card.Pile.RemoveInternal(card);
+            PileType.Draw.GetPile(card.Owner).AddInternal(card, index, silent: true);
+        }
         __result = Task.CompletedTask;
         return false;
     }

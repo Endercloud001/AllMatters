@@ -320,9 +320,10 @@ internal static class RoseSaltCombatTests
             LateBlock.Target = null;
         }
         Check(cards[0].Keywords.Contains(CardKeyword.Unplayable) && !cards[0].ExhaustOnNextPlay &&
-            b.Draw.Cards.SequenceEqual(cards) && b.Moves.Count == 0 && b.Owner.Creature.Block == 0 &&
+            b.Draw.Cards.SequenceEqual(cards) && b.Moves.SequenceEqual(new[] { cards[0] }) && b.Owner.Creature.Block == 0 &&
             b.Salt.Remaining == 1 && !b.Salt.ForcedEndRequested && b.Salt.StartedCards.Count == 0 &&
-            b.Salt.PendingDrawPileAutoPlayCard == null, "A native rejection must leave the attempted instance in place and uncharged.");
+            b.Salt.PendingDrawPileAutoPlayCard == null,
+            "A native rejection must leave the attempted instance in place and uncharged.");
     }
 
     private static async Task ForcedEnd()

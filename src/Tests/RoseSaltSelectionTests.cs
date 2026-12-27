@@ -311,16 +311,15 @@ internal static class RoseSaltSelectionTests
             (copyReason & UnplayableReason.BlockedByHook) != 0 && copyPreventer is RoseSalt,
             "A locked copy in hand cannot be manually played.");
 
-        // Cards drawn during this turn are locked too.
+        // Cards drawn during this turn are ordinary hand cards and stay playable.
         await CardPileCmd.Add(initialHand[6], PileType.Discard);
         var drawn = b.State.CreateCard<DefendIronclad>(b.Owner);
         b.Draw.AddInternal(drawn);
         var drawnCard = await CardPileCmd.Draw(new ThrowingPlayerChoiceContext(), b.Owner);
         Check(ReferenceEquals(drawnCard, drawn) && b.Hand.Cards.Contains(drawn) &&
-            b.Salt.LockedCards.Contains(drawn) && !b.Salt.SelectedCards.Contains(drawn) &&
-            !drawn.CanPlay(out var drawnReason, out var drawnPreventer) &&
-            (drawnReason & UnplayableReason.BlockedByHook) != 0 && drawnPreventer is RoseSalt,
-            "An extra card drawn during the turn is locked and cannot be manually played.");
+            !b.Salt.LockedCards.Contains(drawn) && !b.Salt.SelectedCards.Contains(drawn) &&
+            drawn.CanPlay(out var drawnReason, out _) && drawnReason == UnplayableReason.None,
+            "An extra card drawn during the turn stays manually playable.");
 
         // Zero layers blocks every manual hand play (including selected/free cards) but
         // leaves CanPlay for cards outside the hand untouched for automatic effects.

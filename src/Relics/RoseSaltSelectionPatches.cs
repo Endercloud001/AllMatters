@@ -203,30 +203,13 @@ internal static class RoseSaltManualPlayLockPatch
     private static void Postfix(CardModel __instance, ref UnplayableReason reason,
         ref AbstractModel? preventer, ref bool __result)
     {
-        if (!__result)
-            return;
         if (!RoseSaltSelection.IsManualPlayLocked(__instance))
             return;
+        // Keep the native blocked-by-hook dialogue path, and make Rose Salt the
+        // preventer even when another native check already made CanPlay false.
         __result = false;
         reason |= UnplayableReason.BlockedByHook;
-        preventer ??= RoseSaltSelection.HolderRelic(__instance.Owner);
-    }
-}
-
-[HarmonyPatch(typeof(Hook), nameof(Hook.AfterCardDrawn))]
-internal static class RoseSaltSelectionExtraDrawPatch
-{
-    private static void Postfix(CardModel card)
-    {
-        var owner = card?.Owner;
-        if (owner == null || !RoseSaltSelection.HoldsRoseSalt(owner))
-            return;
-        var state = RoseSaltCombatState.For(owner);
-        if (!state.Active || state.SelectedCards.Contains(card))
-            return;
-        if (!RoseSaltSelection.IsHandLocked(owner))
-            return;
-        state.LockedCards.Add(card);
+        preventer = RoseSaltSelection.HolderRelic(__instance.Owner);
     }
 }
 
