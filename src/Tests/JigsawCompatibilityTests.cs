@@ -1,7 +1,11 @@
 using System.Reflection;
 using AllMatters.Jigsaw;
 using AllMatters.Jigsaw.Presentation;
+using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Saves.Managers;
+using MegaCrit.Sts2.Core.Saves.Migrations;
+using MegaCrit.Sts2.Core.Saves.Test;
 using MegaCrit.Sts2.Core.Saves.Runs;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Acts;
@@ -18,6 +22,9 @@ internal static class JigsawCompatibilityTests
     [
         ("Jigsaw compatibility Ancient retains Boots Compass candidates and native draws", Ancient),
         ("Jigsaw compatibility map branch classifies four optional act types and vanilla controls", MapActs),
+#if STS2_PUBLIC
+        ("Jigsaw compatibility public lobby rejects beta soul gates without moving either save file", BetaLobbySave),
+#endif
         ("Jigsaw compatibility map branch keeps standard sessions and scopes Things ledgers and beta checkpoints", MapSession)
     ];
 
@@ -50,6 +57,45 @@ internal static class JigsawCompatibilityTests
             !JigsawJourneyBosses.IsJourneyAct(typeof(Overgrowth)), "Vanilla acts do not opt into any optional map.");
         return Task.CompletedTask;
     }
+
+#if STS2_PUBLIC
+    private static async Task BetaLobbySave()
+    {
+        var player = Player.CreateForNewRun(ModelDb.Character<Ironclad>(), UnlockState.all, 1);
+        var run = RunState.CreateForTest([player], acts: [ModelDb.Act<Overgrowth>()], seed: "MAP_LOBBY");
+        RunManager.Instance.SetUpTest(run, new NetSingleplayerGameService());
+        var io = new MockGodotFileIo("map-compatibility");
+        var saves = new RunSaveManager(145, io, new MigrationManager(io), forceSynchronous: true);
+        try
+        {
+            RunManager.Instance.GenerateRooms();
+            await RunManager.Instance.GenerateMap();
+            async Task SaveMap(JigsawRun map)
+            {
+                JigsawCheckpoint.Capture(run, map);
+                var save = RunManager.Instance.ToSave(null);
+                save.Modifiers.Add(ModelDb.Modifier<AllMattersJigsawMode>().ToMutable().ToSerializable());
+                JigsawSaveSource.CaptureDocument(save, run);
+                await saves.SaveRun(save, true);
+            }
+
+            string path = RunSaveManager.GetRunSavePath(145, "current_run_mp.save");
+            await SaveMap(JigsawRun.Create(145));
+            string backup = io.ReadFile(path)!;
+            NativeEventTests.Check(saves.LoadAndCanonicalizeMultiplayerRunSave(1).Success,
+                "A regular public Jigsaw checkpoint passes native lobby validation.");
+            await SaveMap(JigsawSoulGateTests.PendingTreasure([1UL]));
+            string primary = io.ReadFile(path)!;
+            io.WriteFile(path + ".backup", backup);
+            var result = saves.LoadAndCanonicalizeMultiplayerRunSave(1);
+            NativeEventTests.Check(result.Status == ReadSaveStatus.ValidationFailed &&
+                result.ErrorMessage?.Contains("public-beta", StringComparison.Ordinal) == true &&
+                primary != backup && io.ReadFile(path) == primary && io.ReadFile(path + ".backup") == backup,
+                "Public must report the beta requirement and preserve the distinct primary and backup in place.");
+        }
+        finally { RunManager.Instance.CleanUp(false); }
+    }
+#endif
 
     private static Task MapSession()
     {

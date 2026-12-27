@@ -60,13 +60,12 @@ internal static class JigsawSaveSource
     private static readonly MethodInfo documentEntries = typeof(RunSavedDataStore).Assembly
         .GetType("STS2RitsuLib.RunData.RunSavedDataDocument", true)!.GetMethod("Entries")!;
 
-    internal static bool TryReadRevisitedHistoryIndices(SerializableRun save, out Dictionary<int, HashSet<int>>? indices)
+    private static JsonObject? ReadCheckpoint(SerializableRun save)
     {
-        indices = null;
         Attach(save);
         object?[] arguments = [save, null];
         if (!(bool)tryGetDocument.Invoke(null, arguments)!)
-            return false;
+            return null;
         var entries = (IEnumerable<(string ModId, string Key, JsonObject Entry)>)documentEntries.Invoke(arguments[1], null)!;
         foreach (var (modId, key, entry) in entries)
         {
@@ -75,15 +74,26 @@ internal static class JigsawSaveSource
                 continue;
             if (entry["data"] is not JsonObject checkpoint)
                 throw new InvalidDataException("拼图检查点缺少原生扩展数据。");
-            if (checkpoint[nameof(JigsawCheckpointData.RevisitedHistoryIndices)] is { } value)
-            {
-                try
-                { indices = value.Deserialize<Dictionary<int, HashSet<int>>>(); }
-                catch (JsonException error) { throw new InvalidDataException("拼图重访历史不可读。", error); }
-            }
-            return true;
+            return checkpoint;
         }
-        return false;
+        return null;
+    }
+
+    internal static JigsawSave? ReadMap(SerializableRun save) =>
+        ReadCheckpoint(save)?[nameof(JigsawCheckpointData.Map)]?.Deserialize<JigsawSave>();
+
+    internal static bool TryReadRevisitedHistoryIndices(SerializableRun save, out Dictionary<int, HashSet<int>>? indices)
+    {
+        indices = null;
+        if (ReadCheckpoint(save) is not { } checkpoint)
+            return false;
+        if (checkpoint[nameof(JigsawCheckpointData.RevisitedHistoryIndices)] is { } value)
+        {
+            try
+            { indices = value.Deserialize<Dictionary<int, HashSet<int>>>(); }
+            catch (JsonException error) { throw new InvalidDataException("拼图重访历史不可读。", error); }
+        }
+        return true;
     }
 
     public static void Observe(string content, ReadSaveResult<SerializableRun> result)

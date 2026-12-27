@@ -348,10 +348,8 @@ public sealed class JigsawNativeSession
             throw new InvalidDataException("拼图检查点不完整，不能恢复为空地图。");
         JigsawCompatibility.RequireSupportedCheckpoint(native);
         // Never replay beta-only payments or map decisions as an ordinary public checkpoint.
-        if (!JigsawCompatibility.MapModsEnabled && (data.Map.IsJourneyAct || data.Map.IsShameAct ||
-            data.Map.SoulGates is { Length: > 0 } || data.Map.VaultZones is { Count: > 0 } ||
-            data.Map.VipTreasureNodes != null || data.Map.StaffPreviews is { Count: > 0 }))
-            throw new InvalidDataException("此拼图检查点包含仅 public-beta 支持的地图数据，请切回 public-beta 继续。");
+        if (!JigsawCompatibility.MapModsEnabled && JigsawCompatibility.RequiresBeta(data.Map))
+            throw new InvalidDataException(JigsawCompatibility.BetaMapMessage);
         JigsawThingsCrossroads.PrepareForJigsaw(native, checkpoint);
         JigsawJourneyRailwayNative.EnsureInstalled();
         JigsawJourneyTimetableStamps.EnsureInstalled();
