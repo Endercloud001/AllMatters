@@ -22,7 +22,7 @@ public sealed partial class JigsawRun
             return JigsawResult.Reject("当前阶段不能设置步数，或步数超出0至2147483647范围。");
         RemainingSteps = remaining;
         if (!bossChecked && !HuntingActive && CurrentNode is { } node &&
-            Nodes.Single(n => n.Id == node).Room is not (JigsawRoom.Boss or JigsawRoom.SecondBoss))
+            EffectiveRoom(node) is not (JigsawRoom.Boss or JigsawRoom.SecondBoss))
             huntingPending = remaining == 0 && !players.All(roomCompleted.Contains);
         return JigsawResult.Ok;
     }
@@ -32,8 +32,8 @@ public sealed partial class JigsawRun
         CurrentRoomHunted = HuntingActive;
         bool hadStep = RemainingSteps > 0;
         RemainingSteps = Math.Max(0, RemainingSteps - 1);
-        var room = Nodes.Single(n => n.Id == node).Room;
-        if (room == JigsawRoom.Boss && !bossChecked)
+        var room = EffectiveRoom(node);
+        if ((Bosses.Journey && Bosses.First.Concat(Bosses.Second).Contains(node) || Bosses.First.Contains(node)) && !bossChecked)
         {
             bossChecked = true;
             BossReachedOnTime = !HuntingActive && hadStep;

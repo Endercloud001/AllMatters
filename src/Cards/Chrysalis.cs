@@ -28,7 +28,8 @@ public sealed class Chrysalis : ModCardTemplate
             if (card.EnergyCost.CostsX)
                 ChrysalisFreeX.Cards[card] = true;
         }
-        await CardPileCmd.AddGeneratedCardsToCombat(cards, PileType.Draw, Owner);
+        var results = await CardPileCmd.AddGeneratedCardsToCombat(cards, PileType.Draw, Owner);
+        CardCmd.PreviewCardPileAdd(results);
     }
     protected override void OnUpgrade() => DynamicVars.Cards.UpgradeValueBy(2);
 }

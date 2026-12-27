@@ -11,23 +11,28 @@ $arguments = @('build', (Join-Path $repoDir 'AllMatters.csproj'), '-c', $Configu
 if ($GameDataDir) { $arguments += "-p:GameDataDir=$GameDataDir" }
 & dotnet @arguments
 if ($LASTEXITCODE -ne 0) { throw "Build failed for $Branch (exit $LASTEXITCODE)." }
-if ($SkipResourceExport) {
-    if (!(Test-Path -LiteralPath (Join-Path $repoDir 'dist/AllMatters.pck') -PathType Leaf)) {
-        throw 'No resource pack to reuse. Run without -SkipResourceExport first.'
-    }
-}
-else {
+$pack = Join-Path $repoDir 'obj/resources/AllMatters.pck'
+if (!$SkipResourceExport) {
     & (Join-Path $PSScriptRoot 'ExportResources.ps1') -GodotPath $GodotPath
 }
+if (!(Test-Path -LiteralPath $pack -PathType Leaf)) {
+    throw 'No resource pack to reuse. Run without -SkipResourceExport first.'
+}
 $outputDir = Join-Path $repoDir "bin/$Branch/$Configuration/net9.0"
-$packageDir = Join-Path $repoDir "dist/$Branch/AllMatters"
+$packageDir = Join-Path $repoDir "dist/$Branch"
 New-Item -ItemType Directory -Path $packageDir -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $outputDir 'AllMatters.dll'), (Join-Path $outputDir 'AllMatters.json') -Destination $packageDir
-Copy-Item -LiteralPath (Join-Path $repoDir 'dist/AllMatters.pck') -Destination $packageDir
-foreach ($name in @('LICENSE', 'THIRD_PARTY_NOTICES.md')) {
-    $legacyFile = Join-Path $packageDir $name
-    if (Test-Path -LiteralPath $legacyFile -PathType Leaf) {
-        Remove-Item -LiteralPath $legacyFile -Force
+# Keep old layouts and stray symbols outside the three-file install directory.
+$names = @('AllMatters.dll', 'AllMatters.json', 'AllMatters.pck')
+$legacy = Join-Path $repoDir 'dist/AllMatters.pck'
+$extras = @(Get-ChildItem -LiteralPath $packageDir -Force | Where-Object { $_.PSIsContainer -or $_.Name -cnotin $names })
+if ($extras.Count -or (Test-Path -LiteralPath $legacy -PathType Leaf)) {
+    $backup = New-Item -ItemType Directory -Path (Join-Path $repoDir ".local/previous-packages/$Branch-$([guid]::NewGuid())") -Force
+    foreach ($item in $extras) {
+        Move-Item -LiteralPath $item.FullName -Destination $backup.FullName
+    }
+    if (Test-Path -LiteralPath $legacy -PathType Leaf) {
+        Move-Item -LiteralPath $legacy -Destination (Join-Path $backup.FullName 'legacy-root.pck')
     }
 }
+Copy-Item -LiteralPath (Join-Path $outputDir 'AllMatters.dll'), (Join-Path $outputDir 'AllMatters.json'), $pack -Destination $packageDir
 Write-Output "Development build packaged at $packageDir"

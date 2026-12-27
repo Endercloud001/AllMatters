@@ -1,0 +1,26 @@
+name: Packaging and workflow tests
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, integration/v0.1.4]
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-tests:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+      - run: dotnet tool restore
+      - name: Check packaging, scripts and hooks without game files
+        shell: pwsh
+        run: ./tools/Tests/Workflow.Tests.ps1

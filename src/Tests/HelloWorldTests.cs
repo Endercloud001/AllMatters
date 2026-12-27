@@ -79,16 +79,40 @@ internal static class HelloWorldTests
             var selected = cases.Concat(FeedbackArchiveTests.Cases).Concat(FeedbackUiTests.Cases).Concat(ClericTests.Cases).Concat(BeggarFountainTests.Cases).Concat(AugmenterTests.Cases).Concat(CursedTomeTests.Cases).Concat(KnowingSkullTests.Cases).Concat(VampiresTests.Cases).Concat(SensoryStoneTests.Cases).Concat(WheelOfChangeTests.Cases).Concat(TombOfLordRedMaskTests.Cases)
                 .Concat(LibraryTests.Cases).Concat(BestiaryTests.Cases).Concat(MaskedBanditsTests.Cases).Concat(MindBloomTests.Cases).Concat(ColosseumTests.Cases).Concat(NativeEventTests.Cases).Concat(NativeProbabilityTests.Cases).Concat(NativeRadianceTests.Cases).Concat(NativeNlothTests.Cases).Concat(NativeCandleTests.Cases).Concat(NativeSelectionTests.Cases).Concat(NativeRelicEventTests.Cases)
                 .Concat(NativeCounterTests.Cases).Concat(TrashHeapTests.Cases).Concat(TrashHeapDefectTests.Cases).Concat(TrashHeapRedGreenTests.Cases).Concat(TrashHeapColorlessTests.Cases).Concat(OmniscienceTests.Cases).Concat(TrashHeapRelicTests.Cases)
+                .Concat(RoseSaltCombatTests.Cases)
+                .Concat(RoseSaltReplayTests.Cases)
                 .Concat(EventFeedbackTests.Cases).Concat(AmbrosiaTests.Cases)
                 .Concat(JungleMazeAdventureTests.Cases).Concat(WhisperingHollowTests.Cases).Concat(HolesTests.Cases).Concat(TeaTrialTests.Cases)
-                .Concat(NativeLockedOptionTests.Cases).Concat(NativeVegetationTests.Cases).Concat(JigsawDomainTests.Cases).Concat(JigsawNativeTests.Cases).Concat(JigsawPresentationTests.Cases)
+                .Concat(NativeLockedOptionTests.Cases).Concat(NativeVegetationTests.Cases).Concat(JigsawDomainTests.Cases)
+#if !STS2_PUBLIC
+                .Concat(JigsawJourneyBossTests.Cases())
+                .Concat(JigsawShameLowAscensionBossTests.Cases())
+                .Concat(JigsawShameHighAscensionBossTests.Cases())
+                .Concat(JigsawVaultZoneTests.Cases())
+                .Concat(JigsawVaultVipTests.Cases())
+                .Concat(JigsawVaultStaffTests.Cases())
+                .Concat(JigsawVaultDualTicketTests.Cases())
+#endif
+                .Concat(JigsawNativeTests.Cases).Concat(JigsawPresentationTests.Cases)
+#if !STS2_PUBLIC
+                .Concat(JigsawJourneyRailwayTests.Cases)
+                .Concat(JigsawJourneyRoomsTests.Cases)
+#endif
                 .Concat(JigsawHuntingTests.Cases).Concat(JigsawHuntingNativeTests.Cases).Concat(JigsawHuntingTreasureTests.Cases).Concat(JigsawCompatibilityTests.Cases).Concat(JigsawFlightCompatibilityTests.Cases).Concat(JigsawCombatCheckpointTests.Cases).Concat(JigsawHuntingUnderdocksTests.Cases).Concat(JigsawHuntingCombatTests.Cases).Concat(JigsawRecoveryNetworkTests.Cases)
 #if !STS2_PUBLIC
                 .Concat(NativeMuseumOfTortureTests.Cases)
+                .Concat(JigsawShameMachineRoomTests.Cases())
+                .Concat(JigsawShameRegionsTests.Cases())
+                .Concat(JigsawShameTvTests.Cases())
+                .Concat(JigsawShameGovernorMapShowTests.Cases())
+                .Concat(JigsawShamePaperMapTests.Cases())
 #endif
                 .Concat(JigsawHuntingRestRelicTests.Cases)
                 .Concat(JigsawMapDrawingSaveTests.Cases)
                 .Concat(JigsawDrawingToolsTests.Cases)
+#if !STS2_PUBLIC
+                .Concat(JigsawGraveyardFlagsTests.Cases)
+#endif
                 .Concat(JigsawHuntingActTwoTests.Cases)
                 .Concat(JigsawHuntingHiveRecoveryTests.Cases)
                 .Concat(JigsawKnowledgeUiTests.Cases)
@@ -124,6 +148,13 @@ internal static class HelloWorldTests
             .Concat(JigsawHuntingTestSubjectLayoutTests.Cases)
                 .Concat(JigsawHuntingHiveEliteTests.Cases)
                 .Concat(JigsawHuntingHiveEventTests.Cases)
+#if !STS2_PUBLIC
+                .Concat(JigsawHuntingVaultTests.Cases)
+                .Concat(JigsawHuntingShameStallTests.Cases)
+                .Concat(JigsawHuntingShameEliteTests.Cases)
+                .Concat(JigsawThingsCrossroadsTests.Cases())
+                .Concat(JigsawHuntingJourneyTests.Cases())
+#endif
                 .Concat(JigsawHuntingHolesCheckpointTests.Cases)
                 .Concat(JigsawHuntingActThreeTests.Cases)
                 .Concat(JigsawHuntingBossTests.Cases)
@@ -133,7 +164,17 @@ internal static class HelloWorldTests
                 .Concat(JigsawHuntingWitherTests.Cases)
                 .Concat(HeadlessProcessOutputTests.Cases)
                 .Concat(JigsawWinnerEvidenceTests.Cases)
+#if !STS2_PUBLIC
+                .Concat(JigsawSoulGateTests.Cases())
+                .Concat(JigsawHuntingGraveyardTests.Cases())
+#endif
                 .Concat(JigsawRecoveryNetworkTests.RewardCases)
+#if !STS2_PUBLIC
+                .Concat(JigsawJourneyTimetableStampsTests.Cases())
+#endif
+                .Concat(EventPortraitScalingTests.Cases)
+                .Concat(RoseSaltShopTests.Cases)
+                .Concat(RoseSaltSelectionTests.Cases)
                 .Where(test => args.Length == 0 || test.Name.Contains(args[0], StringComparison.OrdinalIgnoreCase)).ToArray();
             Check(selected.Length > 0, "No test matches the supplied filter.");
             foreach (var test in selected)

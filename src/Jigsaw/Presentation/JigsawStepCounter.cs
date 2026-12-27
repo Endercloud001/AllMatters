@@ -52,7 +52,8 @@ public partial class JigsawStepCounter : HBoxContainer
         float right = rect.End.X;
         if (potionRow is { } potions)
             right = Math.Max(right, VisibleBounds(potions).End.X);
-        Position = bar.GetGlobalTransformWithCanvas().AffineInverse() * new Vector2(right, anchor.GetGlobalRect().Position.Y) + new Vector2(12, 0);
+        right = Math.Max(right, LeftTopBarRightEdge(bar, right));
+        Position = bar.GetGlobalTransformWithCanvas().AffineInverse() * new Vector2(right, rect.Position.Y) + new Vector2(12, 0);
         Size = new(Math.Max(72, GetCombinedMinimumSize().X), Math.Max(36, anchor.Size.Y));
     }
     private static Rect2 VisibleBounds(Control control)
@@ -62,6 +63,37 @@ public partial class JigsawStepCounter : HBoxContainer
             if (child.IsVisibleInTree())
                 bounds = bounds.Merge(child.GetGlobalRect());
         return bounds;
+    }
+    private float LeftTopBarRightEdge(Control bar, float currentRight)
+    {
+        float left = bar.GetGlobalRect().Position.X;
+        float width = bar.GetGlobalRect().Size.X;
+        float rightSideStart = left + width * .65f;
+        foreach (var control in bar.FindChildren("*", "Control", true, false).OfType<Control>())
+        {
+            if (IsIgnoredTopBarControl(control))
+                continue;
+            var bounds = control.GetGlobalRect();
+            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0 || bounds.Size.X >= width * .45f || bounds.Position.X >= rightSideStart || IsRightTopBarControl(control))
+                continue;
+            if (bounds.End.X > currentRight && bounds.Position.X < rightSideStart)
+                currentRight = bounds.End.X;
+        }
+        return currentRight;
+    }
+    private bool IsIgnoredTopBarControl(Control control) =>
+        control == this || IsAncestorOf(control) || control.IsAncestorOf(this) ||
+        control.IsAncestorOf(anchor) || (potionRow != null && control.IsAncestorOf(potionRow)) ||
+        !control.IsVisibleInTree() || control is Container ||
+        control.SizeFlagsHorizontal.HasFlag(SizeFlags.Expand);
+    private static bool IsRightTopBarControl(Control control)
+    {
+        var name = control.Name.ToString();
+        return name.Contains("map", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("deck", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("pause", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("setting", StringComparison.OrdinalIgnoreCase) ||
+            name.Contains("option", StringComparison.OrdinalIgnoreCase);
     }
     private void MatchFloorText()
     {
@@ -93,7 +125,26 @@ public partial class JigsawStepCounter : HBoxContainer
         description.Add("Remaining", map.RemainingSteps);
         description.Add("Budget", map.Budget);
         var tip = new HoverTip(new LocString("static_hover_tips", "AM_JIGSAW_STEPS.title"), description);
-        NHoverTipSet.CreateAndShow(this, tip)?.SetGlobalPosition(GlobalPosition + new Vector2(0, Size.Y + 20));
+        float bottom = GetGlobalRect().End.Y;
+        if (GetParent() is Control bar)
+            bottom = Math.Max(bottom, LeftTopBarBottom(bar, bottom));
+        NHoverTipSet.CreateAndShow(this, tip)?.SetGlobalPosition(new Vector2(GlobalPosition.X, bottom + 20));
+    }
+    private float LeftTopBarBottom(Control bar, float currentBottom)
+    {
+        float left = bar.GetGlobalRect().Position.X;
+        float width = bar.GetGlobalRect().Size.X;
+        float rightSideStart = left + width * .65f;
+        foreach (var control in bar.FindChildren("*", "Control", true, false).OfType<Control>())
+        {
+            if (IsIgnoredTopBarControl(control))
+                continue;
+            var bounds = control.GetGlobalRect();
+            if (bounds.Size.X <= 0 || bounds.Size.Y <= 0 || bounds.Size.X >= width * .45f || bounds.Position.X >= rightSideStart || IsRightTopBarControl(control))
+                continue;
+            currentBottom = Math.Max(currentBottom, bounds.End.Y);
+        }
+        return currentBottom;
     }
     private void HideTip() { hovering = false; NHoverTipSet.Remove(this); }
     public override void _Process(double delta) => UpdateCounter();
@@ -102,5 +153,9 @@ public partial class JigsawStepCounter : HBoxContainer
 [HarmonyPatch(typeof(NTopBar), nameof(NTopBar._Ready))]
 internal static class JigsawTopBarPatch
 {
-    private static void Postfix(NTopBar __instance) => JigsawStepCounter.Attach(__instance, __instance.BossIcon, floor: __instance.FloorIcon?.GetNodeOrNull<Label>("FloorNumLabel"), potions: __instance.PotionContainer);
+    private static void Postfix(NTopBar __instance)
+    {
+        JigsawStepCounter.Attach(__instance, __instance.BossIcon, floor: __instance.FloorIcon?.GetNodeOrNull<Label>("FloorNumLabel"), potions: __instance.PotionContainer);
+        JigsawGraveyardTimeSlip.Attach(__instance);
+    }
 }

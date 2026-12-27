@@ -36,7 +36,7 @@ public static class JigsawAutomatic
                                 var next = new JigsawLayout([.. current.Placements, new(piece.Id, anchor, rotation)], [.. current.Edges, new(from.Id, to.Id)]);
                                 var all = Nodes(original, next);
                                 var edges = original.Pool.Where(p => next.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.InternalEdges).Concat(next.Edges).ToArray();
-                                if (JigsawGeometry.Validate(all, edges).Success && Visit(next))
+                                if (JigsawGeometry.Validate(all, edges, original.Bosses).Success && Visit(next))
                                     return true;
                             }
             return false;
@@ -56,27 +56,16 @@ public static class JigsawAutomatic
     {
         if (!Validate(original, layout).Success)
             return [];
-        var nodes = Nodes(original, layout);
-        var boss = nodes.Single(n => n.Room == JigsawRoom.Boss).Id;
-        var blocked = nodes.Where(n => n.Room == JigsawRoom.SecondBoss).Select(n => n.Id).ToHashSet();
         var edges = original.Pool.Where(p => layout.Placements.Any(v => v.PieceId == p.Id)).SelectMany(p => p.InternalEdges).Concat(layout.Edges).ToArray();
-        int[] Neighbors(int id) => edges.Where(e => e.Touches(id)).Select(e => e.First == id ? e.Second : e.First).Where(n => !blocked.Contains(n)).Distinct().Order().ToArray();
-        var parent = new Dictionary<int, int> { { 0, -1 } };
-        var queue = new Queue<int>();
-        queue.Enqueue(0);
-        while (queue.TryDequeue(out int id))
-            foreach (int next in Neighbors(id))
-                if (parent.TryAdd(next, id))
-                    queue.Enqueue(next);
-        var path = new List<int>();
-        for (int id = boss; id != 0; id = parent[id])
-            path.Add(id);
-        path.Reverse();
-        path.RemoveAt(path.Count - 1);
+        var route = original.Bosses.ShortestRoute(edges);
+        int boss = route[^1];
+        var path = route[..^1].ToList();
+        int[] Neighbors(int id) => edges.Where(e => e.Touches(id)).Select(e => e.First == id ? e.Second : e.First)
+            .Where(n => !original.Bosses.First.Contains(n) && !original.Bosses.Second.Contains(n)).Distinct().Order().ToArray();
         var seen = path.Append(0).ToHashSet();
         while (path.Count < original.Budget - 1)
         {
-            int next = seen.Order().SelectMany(Neighbors).First(n => n != boss && !seen.Contains(n));
+            int next = seen.Order().SelectMany(Neighbors).First(n => !seen.Contains(n));
             seen.Add(next);
             path.Add(next);
         }
@@ -84,7 +73,25 @@ public static class JigsawAutomatic
     }
     public static JigsawLayout? Witness(JigsawRun original)
     {
-        bool doubled = original.Pool.SelectMany(p => p.Nodes).Any(n => n.Room == JigsawRoom.SecondBoss);
+        if (original.IsJourneyAct)
+        {
+            JigsawPlacement[] journeyPlaces = [new(0, new(3, 0), 0), new(1, new(-3, 0), 2), new(2, new(-6, 2), 0), new(3, new(-5, -4), 0), new(4, new(3, 6), 3), new(5, new(8, -2), 2)];
+            JigsawEdge[] journeyEdges = [new(0, 1), new(0, 5), new(6, 9), new(5, 16), new(2, 22), new(1, 19)];
+            var journey = new JigsawLayout(journeyPlaces, journeyEdges);
+            return Validate(original, journey).Success ? journey : null;
+        }
+        if (original.Bosses.Cross)
+        {
+            // The T trades piece 5 for a longer I. Keep both ordinary arms
+            // independent of the boss piece, with a single approach from 20.
+            bool funnel = original.Bosses.First.Count == 3;
+            var cross = new JigsawLayout(
+                [new(0, new(5, 5), 0), new(1, new(-3, 0), 2), new(2, new(-13, 0), 0),
+                 new(3, new(-15, 0), 2), new(4, new(3, 0), 0), new(5, new(9, 0), 0), new(6, new(funnel ? 17 : 15, 0), 0)],
+                [new(0, 5), new(8, 10), new(9, 13), new(0, 17), new(19, 21), new(funnel ? 24 : 23, 25), new(20, 1)]);
+            return Validate(original, cross).Success ? cross : null;
+        }
+        bool doubled = original.Bosses.Parallel || original.Bosses.Second.Count != 0;
         JigsawPlacement[] places = doubled
             ? [new(0, new(3, 0), 0), new(1, new(-3, 0), 2), new(2, new(-11, 0), 1), new(3, new(-15, 0), 2), new(4, new(7, 2), 1), new(5, new(3, -2), 3)]
             : [new(0, new(3, 0), 0), new(1, new(-3, 0), 2), new(2, new(-11, 0), 1), new(3, new(-15, 0), 2), new(4, new(3, 6), 3), new(5, new(8, -2), 2)];
@@ -96,15 +103,17 @@ public static class JigsawAutomatic
         return Validate(original, layout).Success ? layout : null;
     }
 
-    public static JigsawResult Validate(JigsawRun original, JigsawLayout layout)
+    public static JigsawResult Validate(JigsawRun original, JigsawLayout layout) => Validate(original, layout, out _);
+    internal static JigsawResult Validate(JigsawRun original, JigsawLayout layout, out int? settlementNode)
     {
+        settlementNode = null;
         try
         {
             if (layout.Placements == null || layout.Edges == null || layout.Placements.Any(p => p == null) || layout.Edges.Any(e => e == null))
                 return JigsawResult.Reject("自动候选缺少完整布局或边。");
             if (layout.Placements.Any(p => p.Rotation < 0 || p.Rotation > 3) || layout.Placements.Select(p => p.PieceId).Distinct().Count() != layout.Placements.Length || layout.Edges.Select(e => (Math.Min(e.First, e.Second), Math.Max(e.First, e.Second))).Distinct().Count() != layout.Edges.Length)
                 return JigsawResult.Reject("自动候选含非法旋转、重复碎块或重复边。");
-            var candidate = new JigsawRun(original.Pool, original.Budget);
+            var candidate = new JigsawRun(original.Pool, original.Budget, null, null, original.IsJourneyAct, original.JourneyHighAscension) { IsShameAct = original.IsShameAct };
             foreach (var p in layout.Placements)
             {
                 var take = candidate.Take(1, p.PieceId);
@@ -125,7 +134,7 @@ public static class JigsawAutomatic
                     return added;
             }
             candidate.ChooseEnd(1, EndChoice.Manual);
-            var inspect = candidate.Inspect();
+            var inspect = candidate.Inspect(out settlementNode, assignShameRegions: false);
             if (!inspect.Success)
                 return inspect;
             if (candidate.Placements.Count != layout.Placements.Length)
@@ -137,12 +146,14 @@ public static class JigsawAutomatic
             var edges = candidate.Edges;
             if (nodes.Count(n => n.Room is not (JigsawRoom.Ancient or JigsawRoom.Boss or JigsawRoom.SecondBoss)) < original.Budget - 1)
                 return JigsawResult.Reject("自动候选没有满额度探索机会。");
-            var boss = nodes.Single(n => n.Room == JigsawRoom.Boss).PieceId;
             var owner = nodes.ToDictionary(n => n.Id, n => n.PieceId);
-            bool direct = layout.Edges.Any(e => e.First == 0 && owner[e.Second] == boss || e.Second == 0 && owner[e.First] == boss);
-            var neighbors = layout.Edges.Where(e => owner[e.First] == boss || owner[e.Second] == boss).Select(e => owner[e.First] == boss ? owner[e.Second] : owner[e.First]).Where(p => p != null && p != boss).Distinct().Count();
-            if (direct && neighbors < 2)
-                return JigsawResult.Reject("Boss碎块需要两个不同直连邻块。");
+            foreach (var boss in nodes.Where(n => n.Room == JigsawRoom.Boss).Select(n => n.PieceId).Distinct())
+            {
+                bool direct = layout.Edges.Any(e => e.First == 0 && owner[e.Second] == boss || e.Second == 0 && owner[e.First] == boss);
+                var neighbors = layout.Edges.Where(e => owner[e.First] == boss || owner[e.Second] == boss).Select(e => owner[e.First] == boss ? owner[e.Second] : owner[e.First]).Where(p => p != null && p != boss).Distinct().Count();
+                if (direct && neighbors < 2)
+                    return JigsawResult.Reject("Boss碎块需要两个不同直连邻块。");
+            }
             return JigsawResult.Ok;
         }
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or KeyNotFoundException)

@@ -13,7 +13,12 @@ else
     echo "AllMatters: PowerShell unavailable; run tools/Check.ps1 manually." >&2
     exit 0
 fi
-if "$shell" -NoProfile -File tools/Check.ps1 >.local/checks/hook-console.log 2>&1; then
+set -- -NoProfile -File tools/Check.ps1
+if [ -n "$ALLMATTERS_PUSH_FILTER" ]; then
+    echo "AllMatters: targeted host tests matching '$ALLMATTERS_PUSH_FILTER' on both branches."
+    set -- "$@" -TestFilter "$ALLMATTERS_PUSH_FILTER"
+fi
+if "$shell" "$@" >.local/checks/hook-console.log 2>&1; then
     echo "AllMatters: automated checks passed."
 else
     echo "AllMatters: checks FAILED; inspect .local/checks/hook-console.log before using this push." >&2

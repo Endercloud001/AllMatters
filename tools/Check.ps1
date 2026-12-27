@@ -1,5 +1,8 @@
 #Requires -Version 7
-param([ValidateSet('public', 'public-beta', 'All')][string]$Branch = 'All')
+param(
+    [ValidateSet('public', 'public-beta', 'All')][string]$Branch = 'All',
+    [string]$TestFilter
+)
 $ErrorActionPreference = 'Stop'
 $repoDir = Split-Path -Parent $PSScriptRoot
 $logDir = Join-Path $repoDir '.local/checks'
@@ -62,8 +65,13 @@ try {
         Invoke-Check 'Resources' { & (Join-Path $PSScriptRoot 'ExportResources.ps1') }
         $skipReason = if ($results[-1].Status -ne 'PASS') { 'Fresh resource export failed.' } else { '' }
         $branches = if ($Branch -eq 'All') { @('public-beta', 'public') } else { @($Branch) }
+        $testOptions = @{}
+        if ($TestFilter) {
+            Write-Output "Targeted host tests matching '$TestFilter' (strict diagnostics)."
+            $testOptions = @{ Filter = $TestFilter; StrictDiagnostics = $true }
+        }
         foreach ($target in $branches) {
-            Invoke-Check "Tests $target" { & (Join-Path $PSScriptRoot 'Test.ps1') -Branch $target -SkipResourceExport } -SkipReason $skipReason
+            Invoke-Check "Tests $target" { & (Join-Path $PSScriptRoot 'Test.ps1') -Branch $target -SkipResourceExport @testOptions } -SkipReason $skipReason
         }
         foreach ($target in $branches) {
             Invoke-Check "Build $target" { & (Join-Path $PSScriptRoot 'Build.ps1') -Branch $target -SkipResourceExport } -SkipReason $skipReason

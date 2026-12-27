@@ -10,6 +10,7 @@ using System.Runtime.CompilerServices;
 using Godot;
 using MegaCrit.Sts2.Core.Assets;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.Rooms;
 
 namespace AllMatters.Jigsaw;
 
@@ -17,8 +18,16 @@ internal static class JigsawHuntingCombat
 {
     internal const string AdditionSlot = "all_matters_hunting_addition";
     private static readonly ConditionalWeakTable<EncounterModel, object> layouts = new();
+    private static readonly ConditionalWeakTable<EncounterModel, MonsterModel> graveyardAdditions = new();
     internal static void RegisterLayout(EncounterModel encounter) => layouts.GetValue(encounter, _ => new object());
     internal static bool HasLayout(EncounterModel encounter) => layouts.TryGetValue(encounter, out _);
+    internal static void RecordGraveyardAddition(EncounterModel encounter, MonsterModel addition)
+    {
+        graveyardAdditions.Remove(encounter);
+        graveyardAdditions.Add(encounter, addition);
+    }
+    internal static bool IsRecordedGraveyardAddition(EncounterModel encounter, MonsterModel monster) =>
+        graveyardAdditions.TryGetValue(encounter, out var addition) && ReferenceEquals(addition, monster);
     internal static bool IsVantomBossRoot(IRunState native, EncounterModel encounter)
     {
         if (encounter is not VantomBoss || native is not RunState run ||
@@ -38,6 +47,13 @@ internal static class JigsawHuntingCombat
         int? nodeId = map.CurrentNode ?? map.PendingEntry?.NodeId;
         return nodeId != null && map.Nodes.Single(node => node.Id == nodeId).Room is JigsawRoom.Combat or JigsawRoom.Unknown;
     }
+
+    internal static bool IsNativeActThreeReinforcement(IRunState native) =>
+        native is RunState run && run.Act is Overgrowth or Underdocks or Glory;
+
+    internal static bool IsGraveMist(MonsterModel monster) =>
+        monster.GetType().FullName == "Graveyard.Core.Monsters.GyGraveMist";
+    internal static float GraveMistGap(Vector2 mist, Vector2 addition) => MathF.Abs(addition.X - mist.X);
 }
 
 // Generate on the mutable encounter before native asset preloading and creature
@@ -50,7 +66,7 @@ internal static class JigsawHuntingOpeningEnemies
         if (JigsawHuntingCombat.IsVantomBossRoot(runState, __instance))
             ____monstersWithSlots = [(ModelDb.Monster<Inklet>().ToMutable(), null),
                 .. ____monstersWithSlots, (ModelDb.Monster<Inklet>().ToMutable(), null)];
-        if (JigsawHuntingCombat.IsOrdinaryRoot(runState) && runState.Act is Overgrowth or Underdocks or Glory)
+        if (JigsawHuntingCombat.IsOrdinaryRoot(runState) && JigsawHuntingCombat.IsNativeActThreeReinforcement(runState))
         {
             JigsawHuntingCombat.RegisterLayout(__instance);
             MonsterModel addition = runState.Act switch
@@ -60,6 +76,16 @@ internal static class JigsawHuntingOpeningEnemies
                 _ => ModelDb.Monster<FungusBeast>().ToMutable()
             };
             ____monstersWithSlots = [.. ____monstersWithSlots, (addition,
+                __instance.HasScene ? JigsawHuntingCombat.AdditionSlot : null)];
+        }
+        // Graveyard battles roll one pool monster from the encounter's native
+        // deterministic RNG before asset preloading and creature creation.
+        if (JigsawHuntingGraveyard.Reinforces(runState, __instance) &&
+            JigsawHuntingGraveyard.CreateAddition(__instance, runState) is { } graveyardAddition)
+        {
+            JigsawHuntingCombat.RegisterLayout(__instance);
+            JigsawHuntingCombat.RecordGraveyardAddition(__instance, graveyardAddition);
+            ____monstersWithSlots = [.. ____monstersWithSlots, (graveyardAddition,
                 __instance.HasScene ? JigsawHuntingCombat.AdditionSlot : null)];
         }
     }
@@ -84,6 +110,11 @@ internal static class JigsawHuntingEncounterLayout
         float left = originalMarkers.Length == 0 ? 1200 : originalMarkers.Min(marker => marker!.Position.X);
         float ground = originalMarkers.Length == 0 ? 740 : originalMarkers.Max(marker => marker!.Position.Y);
         var position = new Vector2(left - 260, ground);
+        var mistSlot = __instance.MonstersWithSlots
+            .Where(pair => pair.Item2 != null && IsGraveMist(pair.Item1))
+            .Select(pair => pair.Item2!).FirstOrDefault();
+        if (mistSlot != null && __result.GetNodeOrNull<Marker2D>(mistSlot) is { } mistMarker)
+            position.X = Mathf.Min(position.X, mistMarker.Position.X - 320f);
         if (additionMonster is Mystic mystic)
         {
             // Keep the Forest addition unchanged. Glory's scene markers are
@@ -127,4 +158,36 @@ internal static class JigsawHuntingEncounterLayout
         }
         __result.AddChild(new Marker2D { Name = JigsawHuntingCombat.AdditionSlot, Position = position });
     }
+
+    private static bool IsGraveMist(MonsterModel monster) => JigsawHuntingCombat.IsGraveMist(monster);
+}
+
+[HarmonyPatch(typeof(NCombatRoom), "CreateEnemyNodes")]
+internal static class JigsawHuntingGraveyardLayout
+{
+    private static readonly System.Reflection.MethodInfo updateNavigation =
+        AccessTools.Method(typeof(NCombatRoom), "UpdateCreatureNavigation");
+
+    private static void Postfix(NCombatRoom __instance)
+    {
+        var enemies = __instance.CreatureNodes.Where(node => node.Entity.IsEnemy).ToArray();
+        var combat = enemies.FirstOrDefault()?.Entity.CombatState;
+        if (combat?.RunState is not RunState run || !JigsawHuntingGraveyard.IsAct(run) ||
+            !JigsawHuntingCombat.IsOrdinaryRoot(run) || combat.Encounter is not { HasScene: false } encounter ||
+            !JigsawHuntingCombat.HasLayout(encounter))
+            return;
+        var mist = enemies.FirstOrDefault(node => node.Entity.Monster is { } monster && JigsawHuntingCombat.IsGraveMist(monster));
+        var addition = enemies.FirstOrDefault(node => node.Entity.SlotName == null &&
+            !ReferenceEquals(node, mist) && node.Entity.Monster is { } monster &&
+            JigsawHuntingCombat.IsRecordedGraveyardAddition(encounter, monster));
+        if (mist == null || addition == null)
+            return;
+        float distance = JigsawHuntingCombat.GraveMistGap(mist.GlobalPosition, addition.GlobalPosition);
+        if (distance >= 320f)
+            return;
+        float direction = addition.GlobalPosition.X >= mist.GlobalPosition.X ? 1f : -1f;
+        addition.GlobalPosition += new Vector2(direction * (320f - distance), 0f);
+        updateNavigation.Invoke(__instance, null);
+    }
+
 }

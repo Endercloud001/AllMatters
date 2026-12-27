@@ -5,6 +5,18 @@ using MegaCrit.Sts2.Core.ControllerInput;
 // It does not call _Input, substitute event dispatch, or install production callbacks.
 internal static class HeadlessUiHost
 {
+    private static bool scriptsRegistered;
+
+    // Godot indexes script paths globally, even when each test mounts a fresh scene.
+    internal static void RegisterGameScripts()
+    {
+        if (scriptsRegistered)
+            return;
+        HarmonyLib.AccessTools.Method(typeof(Node).Assembly.GetType("Godot.Bridge.ScriptManagerBridge")!,
+            "LookupScriptsInAssembly")!.Invoke(null, [typeof(MegaInput).Assembly]);
+        scriptsRegistered = true;
+    }
+
     internal static void EnsureInputActions()
     {
         foreach (var action in MegaInput.AllInputs)

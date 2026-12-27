@@ -69,7 +69,12 @@ internal static class JigsawEventCombatCheckpoint
             combat.ParentEventId == parent.CanonicalEvent.Id &&
             (parent.CanonicalEvent is Colosseum or DenseVegetation ||
                 parent.CanonicalEvent is FieldOfManSizedHoles && combat is
-                { Encounter: HolesEncounter, ShouldResumeParentEventAfterCombat: true }) &&
+                { Encounter: HolesEncounter, ShouldResumeParentEventAfterCombat: true } ||
+                JigsawCompatibility.MapModsEnabled && (
+                    JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) ||
+                    JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat) ||
+                    JigsawHuntingShame.IsEventCombat(parent.CanonicalEvent, combat) ||
+                    JigsawHuntingJourney.IsEventCombat(parent.CanonicalEvent, combat))) &&
             session.Map is { CurrentRoomHunted: true };
     }
 
@@ -115,7 +120,8 @@ internal static class JigsawEventCombatCheckpoint
             point.Combat == null || point.Owners == null ||
             point.Combat.IsPreFinished ||
             point.Combat.EncounterId == null || !point.Owners.Keys.ToHashSet().SetEquals(session.Native.Players.Select(player => player.NetId)) ||
-            !ValidEncounter(point) || session.Native.CurrentMapPointHistoryEntry?.Rooms.LastOrDefault()?.ModelId != point.Combat.EncounterId)
+            ResolveParent(point.Combat) is not { } parent ||
+            session.Native.CurrentMapPointHistoryEntry?.Rooms.LastOrDefault()?.ModelId != point.Combat.EncounterId)
             throw new InvalidDataException("事件战前点的父事件、初始遭遇或队员不匹配。");
         var manager = RunManager.Instance;
         var map = session.Map;
@@ -130,15 +136,6 @@ internal static class JigsawEventCombatCheckpoint
         }
         RequireOwner();
         var enter = AccessTools.Method(typeof(RunManager), "EnterRoomInternal", [typeof(AbstractRoom), typeof(bool)]);
-        EventModel parent;
-        if (point.Combat.ParentEventId == ModelDb.Event<Colosseum>().Id)
-            parent = ModelDb.Event<Colosseum>();
-        else if (point.Combat.ParentEventId == ModelDb.Event<DenseVegetation>().Id)
-            parent = ModelDb.Event<DenseVegetation>();
-        else if (point.Combat.ParentEventId == ModelDb.Event<FieldOfManSizedHoles>().Id)
-            parent = ModelDb.Event<FieldOfManSizedHoles>();
-        else
-            throw new InvalidDataException("事件战前点的父事件不受支持。");
         var parentRoom = new EventRoom(parent);
         await (Task)enter.Invoke(manager, [parentRoom, true])!;
         RequireOwner(parentRoom);
@@ -155,8 +152,14 @@ internal static class JigsawEventCombatCheckpoint
                 NativeDenseVegetation.RestoreCombatPhase(vegetation);
             else if (model is FieldOfManSizedHoles holes)
                 HolesFightReturn.RestoreCombatPhase(holes);
+            else if (JigsawHuntingVaultOpening.IsVaultEvent(model))
+                JigsawHuntingVaultOpening.RestoreEventPhase(model, victory: false);
+            else if (JigsawHuntingShame.IsShameEvent(model))
+                JigsawHuntingShame.RestoreEventPhase(model, victory: false);
+            else if (JigsawHuntingJourney.IsJourneyEvent(model))
+                JigsawHuntingJourney.RestoreEventPhase(model, victory: false);
             else
-                throw new InvalidDataException("事件战前点的重建父事件不受支持。");
+                JigsawHuntingGraveyard.RestoreEventPhase(model, victory: false);
             AccessTools.Property(typeof(EventModel), nameof(EventModel.Rng)).SetValue(model, Restore(point.Owners[model.Owner!.NetId]));
         }
         var room = CombatRoom.FromSerializable(point.Combat, session.Native);
@@ -171,15 +174,32 @@ internal static class JigsawEventCombatCheckpoint
         await (Task)enter.Invoke(manager, [room, false])!;
     }
 
-    private static bool ValidEncounter(JigsawEventCombatPoint point) => point.Combat.ParentEventId == ModelDb.Event<FieldOfManSizedHoles>().Id
-        ? point.Combat.ShouldResumeParentEvent && point.Combat.EncounterId == ModelDb.Encounter<HolesEncounter>().Id
-        : point.Combat.ParentEventId == ModelDb.Event<DenseVegetation>().Id
-        ? !point.Combat.ShouldResumeParentEvent && point.Combat.EncounterId == ModelDb.Encounter<DenseVegetationEventEncounter>().Id
-        : point.Combat.ParentEventId == ModelDb.Event<Colosseum>().Id && (point.Combat.ShouldResumeParentEvent
-        ? point.Combat.EncounterId == ModelDb.Encounter<ColosseumFirstEncounter>().Id
-        : point.Combat.EncounterId == ModelDb.Encounter<DecimillipedeElite>().Id ||
-          point.Combat.EncounterId == ModelDb.Encounter<EntomancerElite>().Id ||
-          point.Combat.EncounterId == ModelDb.Encounter<InfestedPrismsElite>().Id);
+    private static EventModel? ResolveParent(SerializableRoom combat)
+    {
+        var parent = combat.ParentEventId;
+        var encounter = combat.EncounterId;
+        if (parent == ModelDb.Event<FieldOfManSizedHoles>().Id)
+            return combat.ShouldResumeParentEvent && encounter == ModelDb.Encounter<HolesEncounter>().Id
+                ? ModelDb.Event<FieldOfManSizedHoles>() : null;
+        if (parent == ModelDb.Event<DenseVegetation>().Id)
+            return !combat.ShouldResumeParentEvent && encounter == ModelDb.Encounter<DenseVegetationEventEncounter>().Id
+                ? ModelDb.Event<DenseVegetation>() : null;
+        if (parent == ModelDb.Event<Colosseum>().Id)
+        {
+            bool matches = combat.ShouldResumeParentEvent
+                ? encounter == ModelDb.Encounter<ColosseumFirstEncounter>().Id
+                : encounter == ModelDb.Encounter<DecimillipedeElite>().Id ||
+                  encounter == ModelDb.Encounter<EntomancerElite>().Id ||
+                  encounter == ModelDb.Encounter<InfestedPrismsElite>().Id;
+            return matches ? ModelDb.Event<Colosseum>() : null;
+        }
+        if (!JigsawCompatibility.MapModsEnabled)
+            return null;
+        return JigsawHuntingGraveyard.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent) ??
+            JigsawHuntingVaultOpening.ResolveEvent(parent?.Entry ?? string.Empty, combat.ShouldResumeParentEvent) ??
+            JigsawHuntingShame.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent) ??
+            JigsawHuntingJourney.ResolveEventCombat(parent, encounter, combat.ShouldResumeParentEvent);
+    }
 
     private static JigsawEventCombatRng Capture(Rng rng) => new()
     {
@@ -195,6 +215,29 @@ internal static class JigsawEventCombatCheckpoint
 #else
         new(rng.State);
 #endif
+}
+
+[HarmonyPatch(typeof(RunManager), "EnterRoomInternal", [typeof(AbstractRoom), typeof(bool)])]
+internal static class JigsawRestoreGraveyardRewardParent
+{
+    private static void Prefix(RunManager __instance, AbstractRoom room)
+    {
+        // Native load restores the event stack base without displaying it, then enters the reward room.
+        if (!JigsawCompatibility.MapModsEnabled || room is not CombatRoom { IsPreFinished: true, ParentEventId: not null } combat ||
+            JigsawNativeSession.Current is not { Map.CurrentRoomHunted: true } session ||
+            session.Native.CurrentRoom is not EventRoom parent ||
+            combat.ParentEventId != parent.CanonicalEvent.Id ||
+            combat.ShouldResumeParentEventAfterCombat ||
+            !(JigsawHuntingGraveyard.IsEventCombat(parent.CanonicalEvent, combat) ||
+              JigsawHuntingVaultOpening.IsEventCombat(parent.CanonicalEvent, combat)))
+            return;
+        foreach (var model in __instance.EventSynchronizer.Events)
+            if (!model.IsFinished)
+                if (JigsawHuntingVaultOpening.IsVaultEvent(model))
+                    JigsawHuntingVaultOpening.RestoreEventPhase(model, victory: true);
+                else
+                    JigsawHuntingGraveyard.RestoreEventPhase(model, victory: true);
+    }
 }
 
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.EnterRoomWithoutExitingCurrentRoom))]

@@ -1,4 +1,7 @@
 {
+  "ALL_MATTERS_POWER_ROSE_SALT_POWER.title": "Rose Salt",
+  "ALL_MATTERS_POWER_ROSE_SALT_POWER.description": "Whenever you [gold]play[/gold] a card chosen with Rose Salt (or a copy of it) or [gold]play[/gold] a card directly from your Draw Pile, lose [blue]1[/blue] layer. [red]When you have no layers left, end your turn[/red]. Before choosing cards, if there are too few cards in your Draw Pile, [gold]shuffle[/gold] your Discard Pile into your Draw Pile.",
+  "ALL_MATTERS_POWER_ROSE_SALT_POWER.smartDescription": "Whenever you [gold]play[/gold] a card chosen with Rose Salt (or a copy of it) or [gold]play[/gold] a card directly from your Draw Pile, lose [blue]1[/blue] layer. [red]When you have no layers left, end your turn[/red]. Before choosing cards, if there are too few cards in your Draw Pile, [gold]shuffle[/gold] your Discard Pile into your Draw Pile.",
   "ALL_MATTERS_POWER_SPORE_CLOUD_POWER.title": "Spore Cloud",
   "ALL_MATTERS_POWER_SPORE_CLOUD_POWER.description": "On death, apply {Amount} [gold]Vulnerable[/gold] to all living players.",
   "ALL_MATTERS_POWER_MUTAGENIC_DECAY_POWER.title": "Mutagenic Decay",

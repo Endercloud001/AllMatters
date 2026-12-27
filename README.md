@@ -2,6 +2,11 @@
 
 你好，欢迎来到AllMatters！
 
+## v0.1.4 mod兼容
+
+- **两个分支都加入了商店遗物「瑰盐」。** 每局第一次进入普通商店时看看第三个遗物位。每回合开始重置为 6 层，起始手牌无法手动打出，你可以从抽牌堆按顺序挑牌。回合中额外抽到的牌仍可使用。
+- **public-beta 新增四款地图的拼图适配。** 墓园的昼夜与灵魂门、藏宝窟的门票和展区、耻辱的三座机房、琐事·征程的双铁路与双 Boss 都会跟随拼出的路线。各地图需另装对应模组。详见[地图规则](docs/v0.1.4-scope.md)。
+
 ## v0.1.2 拼图更新
 
 在 AllMatters 模组设置中默认会打开「局内启用拼图模式」。拼图适用于标准模式和 public-beta 的恐惧模式。
@@ -32,12 +37,12 @@
 
 ## 下载与安装
 
-v0.1.3a 需要 [RitsuLib 0.6.19 完整 variant-pack](https://github.com/BAKAOLC/STS2-RitsuLib/releases/download/v0.6.19/STS2-RitsuLib.0.6.19.variant-pack.zip)。按游戏主菜单显示的版本选择安装包。本次兼容更新的模组清单沿用 `v0.1.3`。联机玩家应使用相同的游戏版本和兼容模组组合。
+v0.1.4 需要 [RitsuLib 0.6.19 完整 variant-pack](https://github.com/BAKAOLC/STS2-RitsuLib/releases/download/v0.6.19/STS2-RitsuLib.0.6.19.variant-pack.zip)。按游戏主菜单显示的版本选择安装包。联机玩家应使用相同的游戏版本和兼容模组组合。
 
-| 游戏版本 | v0.1.3a 安装包 |
+| 游戏版本 | v0.1.4 安装包 |
 | --- | --- |
-| public / 0.107.1 | [AllMatters-v0.1.3a-public.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.3a/AllMatters-v0.1.3a-public.zip) |
-| public-beta / 0.115.0 | [AllMatters-v0.1.3a-public-beta.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.3a/AllMatters-v0.1.3a-public-beta.zip) |
+| public / 0.107.1 | [AllMatters-v0.1.4-public.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.4/AllMatters-v0.1.4-public.zip) |
+| public-beta / 0.115.0 | [AllMatters-v0.1.4-public-beta.zip](https://github.com/Endercloud001/AllMatters/releases/download/v0.1.4/AllMatters-v0.1.4-public-beta.zip) |
 
 1. 退出游戏，解压对应游戏分支的 AllMatters 安装包。
 2. 在 Steam 的游戏「管理 → 浏览本地文件」打开安装目录。放入解压后的模组，确保清单位于 `mods/AllMatters/AllMatters.json`。
@@ -53,7 +58,7 @@ v0.1.3a 需要 [RitsuLib 0.6.19 完整 variant-pack](https://github.com/BAKAOLC/
 ./tools/Build.ps1 -Branch public-beta
 ```
 
-构建输出位于 `dist/<branch>/AllMatters/`。运行 `./tools/Check.ps1 -Branch All` 可执行完整双版自动检查。
+构建输出位于 `dist/<branch>/`。运行 `./tools/Check.ps1 -Branch All` 可执行完整双版自动检查。
 
 ## 反馈入口
 

@@ -59,6 +59,7 @@ public sealed class JigsawNativeSession
             return;
         JigsawNativeExploration.StopNewTreasureTasks(this);
         closed = true;
+        Map?.RollbackPayment();
         netService.Disconnected -= OnDisconnected;
         closedCancellation.Cancel();
         if (boundLobby != null)
@@ -110,6 +111,7 @@ public sealed class JigsawNativeSession
     private bool entryConfirmQueued;
     internal Task? EntryRecoveryTask { get; private set; }
     private readonly HashSet<ulong> entryReadyPlayers = [];
+    private readonly HashSet<ulong> paymentReadyPlayers = [];
     private long nativeReadyAttempt;
     private TaskCompletionSource<bool>? entryDecision;
     private readonly HashSet<ulong> entryFadePlayers = [];
@@ -124,6 +126,7 @@ public sealed class JigsawNativeSession
     public bool AncientReady => Map is { } map && ActivePlayerIds.All(map.CreateSave().AncientCompleted.Contains);
     internal bool CanSetRemainingSteps => Map is { Phase: JigsawPhase.Exploring, PendingEntry: null, HasDeferredAncient: false } &&
         Native.CurrentRoomCount == 1 && Native.CurrentRoom is not CombatRoom && !paused;
+    internal bool IsScreenOpen => GodotObject.IsInstanceValid(screen) && screen!.IsVisibleInTree();
     public bool CanResetLayout => Map?.Phase == JigsawPhase.Editing && Native.CurrentRoom is MapRoom &&
         !paused && (TestMode.IsOn || screen is { Visible: true } && screen.IsProcessingInput());
 
@@ -131,6 +134,9 @@ public sealed class JigsawNativeSession
     public static JigsawNativeSession Enable(RunState native)
     {
         JigsawCompatibility.RequireSupportedNewRun(native);
+        JigsawThingsCrossroads.PrepareForJigsaw(native, null);
+        JigsawJourneyRailwayNative.EnsureInstalled();
+        JigsawJourneyTimetableStamps.EnsureInstalled();
         if (native.Players.Count != 1)
         {
             var net = RunManager.Instance.NetService;
@@ -193,6 +199,9 @@ public sealed class JigsawNativeSession
             return JigsawResult.Reject(JigsawFailure.UnknownPlayer);
         Map.Disconnect(player);
         entryReadyPlayers.Remove(player);
+        paymentReadyPlayers.Remove(player);
+        if (Map.PaymentReady && Map.ActivePlayers.Count > 0 && Map.ActivePlayers.All(paymentReadyPlayers.Contains))
+            ConfirmSharedEntry();
         entryFadePlayers.Remove(player);
         CompleteEntryFadeIfReady();
         MaybeConfirmSharedEntry();
@@ -220,15 +229,82 @@ public sealed class JigsawNativeSession
         }
     }
 
+    private static JigsawGateKind? ExpectedGateKind(IRunState native) =>
+        JigsawCompatibility.MapModAct(native)?.FullName switch
+        {
+            "Graveyard.Core.Acts.Graveyard" => JigsawGateKind.Soul,
+            "TreasureVault.Core.Acts.TreasureVault" => JigsawGateKind.VaultToll,
+            _ => null
+        };
+
+    private static bool GateKindAllowed(JigsawGateKind? expected, JigsawSoulGate[] gates) =>
+        gates.All(g => g != null && Enum.IsDefined(g.Kind) &&
+            (expected is { } required
+                ? g.Kind == required
+                : g.Kind == JigsawGateKind.Soul));
+
     private bool actMasksPending;
+    private void SetActMap(JigsawRun map, EncounterModel[]? order = null)
+    {
+        if (map.IsJourneyAct)
+            JigsawJourneyBosses.Bind(map, order ?? JigsawJourneyBosses.Order(Native));
+        else
+            JigsawShameBosses.Bind(map, order ?? JigsawShameBosses.Order(Native));
+        act = Native.CurrentActIndex;
+        Map = map;
+        map.Settlement = JigsawSettlement.For(Native);
+        map.Settlement?.Install(Native.Act.GetType());
+        if (map.IsShameAct)
+        {
+            JigsawShameRegionNative.Install(Native.Act.GetType());
+            JigsawShameTvNative.Install(Native.Act.GetType());
+            JigsawShameGovernorShow.Install(Native.Act.GetType());
+            Presentation.JigsawShamePaperMap.InstallPerspectiveBypass(Native.Act.GetType());
+        }
+        EnsureVaultPreviews();
+        var party = JigsawGraveyardGates.Bind(Native) ?? (IJigsawSoulParty?)JigsawVaultGates.Bind(Native);
+        if (party != null && map.SoulGates.Any(g => g.Kind != party.GateKind) ||
+            party == null && map.SoulGates.Any(g => g.Kind == JigsawGateKind.VaultToll))
+            throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");
+        map.SoulParty = party;
+        JigsawGraveyardTime.Install(Native);
+    }
+
+    internal void EnsureVaultPreviews()
+    {
+        if (Map?.Settlement != JigsawSettlement.Vault || Map.Phase is not (JigsawPhase.Ancient or JigsawPhase.Exploring))
+            return;
+        var flags = JigsawVaultTickets.TeamFlags(Native.Players);
+        int revealUntil = 0;
+        foreach (var relic in Native.Players.SelectMany(player => player.Relics))
+        {
+            if (relic.GetType().FullName != JigsawVaultTickets.AdmissionTicket)
+                continue;
+            if (relic.GetType().GetProperty("VaultRevealUntilFloor")?.GetValue(relic) is int value)
+                revealUntil = Math.Max(revealUntil, value);
+        }
+        Map.SyncVaultTickets(flags, revealUntil);
+    }
+
     private bool EnsureActMap()
     {
         if (act == Native.CurrentActIndex && Map != null)
             return false;
-        act = Native.CurrentActIndex;
+        int index = Native.CurrentActIndex;
         int seed = unchecked((int)Native.Rng.Seed);
-        Map = JigsawRun.Create(unchecked(seed + act * 7919), 15 - Math.Min(2, act),
-            act == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId));
+        bool journey = JigsawJourneyBosses.IsJourney(Native);
+        var journeyOrder = journey ? JigsawJourneyBosses.Order(Native) : [];
+        if (journey && journeyOrder.Length != 2)
+            throw new InvalidDataException("征程双 Boss 遭遇未能正确分配。");
+        var order = journey ? [] : JigsawShameBosses.Order(Native);
+        int firstCount = JigsawShameBosses.FirstCount(order);
+        var entries = order.Select(e => e.Id.Entry).ToArray();
+        SetActMap(JigsawRun.CreateForAct(JigsawSettlement.For(Native), unchecked(seed + index * 7919), 15 - Math.Min(2, index),
+            journey ? true : order.Length == 4 || index == 2 && Native.AscensionLevel >= 10, ActivePlayerIds, Native.Players.Select(p => p.NetId),
+            isShameAct: JigsawShameMachines.IsShameAct(Native.Acts.ElementAtOrDefault(index)?.GetType()),
+            firstEncounters: journey ? journeyOrder[..1].Select(e => e.Id.Entry).ToArray() : entries.Length == 0 ? null : entries[..firstCount],
+            secondEncounters: journey ? journeyOrder[1..].Select(e => e.Id.Entry).ToArray() : entries.Length == firstCount ? null : entries[firstCount..],
+            journey: journey, journeyHighAscension: journey && Native.AscensionLevel >= 10), journey ? journeyOrder : order);
         actMasksPending = true;
         return true;
     }
@@ -237,6 +313,7 @@ public sealed class JigsawNativeSession
     {
         AttachLobby();
         EnsureActMap();
+        EnsureVaultPreviews();
         if (actMasksPending)
         {
             await JigsawHuntingNative.SynchronizeMasks(this);
@@ -270,23 +347,39 @@ public sealed class JigsawNativeSession
         if (data.Version is not (1 or 2) || data.Map == null || data.Act != native.CurrentActIndex || data.Version == 2 && data.Map.Hunting == null)
             throw new InvalidDataException("拼图检查点不完整，不能恢复为空地图。");
         JigsawCompatibility.RequireSupportedCheckpoint(native);
+        // Never replay beta-only payments or map decisions as an ordinary public checkpoint.
+        if (!JigsawCompatibility.MapModsEnabled && JigsawCompatibility.RequiresBeta(data.Map))
+            throw new InvalidDataException(JigsawCompatibility.BetaMapMessage);
+        JigsawThingsCrossroads.PrepareForJigsaw(native, checkpoint);
+        JigsawJourneyRailwayNative.EnsureInstalled();
+        JigsawJourneyTimetableStamps.EnsureInstalled();
         data.Map = JigsawHuntingMigration.FromLegacy(data.Map);
         var originals = native.Players.Select(p => p.NetId).ToArray();
         var mapData = data.Map.OriginalPlayers == null ? data.Map with { OriginalPlayers = originals } : data.Map;
         if (!originals.ToHashSet().SetEquals(mapData.OriginalPlayers!))
             throw new InvalidDataException("拼图原队员与原生存档角色名单不一致，不能替换角色恢复。");
+        if (mapData.IsShameAct != JigsawShameMachines.IsShameAct(JigsawCompatibility.MapModAct(native)))
+            throw new InvalidDataException("拼图机房数据与当前幕不匹配。");
+        if (mapData.IsJourneyAct != JigsawJourneyBosses.IsJourney(native))
+            throw new InvalidDataException("拼图征程数据与当前幕不匹配。");
+        if (mapData.SoulGates is { Length: > 0 } savedGates &&
+            !GateKindAllowed(ExpectedGateKind(native), savedGates))
+            throw new InvalidDataException("拼图收费通路类型与当前幕不匹配，不能按错误代价恢复。");
         bool canActivate = !JigsawLobbyCheckpoint.IsValidating &&
             ReferenceEquals(RunManager.Instance.DebugOnlyGetState(), native);
         if (!canActivate)
         {
             // Only native setup can supply the live roster and network service.
-            JigsawRun.Restore(mapData);
+            var restored = JigsawRun.Restore(mapData);
+            if (mapData.IsJourneyAct)
+                JigsawJourneyBosses.Bind(restored, JigsawJourneyBosses.Order(native));
+            else
+                JigsawShameBosses.Bind(restored, JigsawShameBosses.Order(native));
             return;
         }
         var restoredMap = JigsawRun.RestoreForDeferredAncient(mapData, ActivePlayers(native));
         var session = Enable(native);
-        session.act = data.Act;
-        session.Map = restoredMap;
+        session.SetActMap(restoredMap);
         if (restoredMap.HasDeferredAncient)
         {
             if (checkpoint == null)
@@ -294,7 +387,7 @@ public sealed class JigsawNativeSession
             session.DeferredAncient = new(session, checkpoint);
         }
         session.BeginExploration();
-        if (session.Map.PendingEntry != null && checkpoint != null)
+        if (restoredMap.PendingEntry != null && checkpoint != null)
             session.entryCheckpoint = JigsawSaveSource.Copy(checkpoint);
         JigsawEventCombatCheckpoint.RestoreSource(native, checkpoint);
     }
@@ -303,6 +396,7 @@ public sealed class JigsawNativeSession
     {
         if (Map == null || act != Native.CurrentActIndex)
             return;
+        EnsureVaultPreviews();
         if (screen == null || !GodotObject.IsInstanceValid(screen))
         {
             if (TestMode.IsOn || NRun.Instance == null)
@@ -935,6 +1029,8 @@ public sealed class JigsawNativeSession
     private void MarkEntryFailed()
     {
         entryFailed = true;
+        paymentReadyPlayers.Clear();
+        Map?.RollbackPayment();
         entryConfirmQueued = false;
         entryReadyPlayers.Clear();
         entryDecision?.TrySetResult(false);
@@ -949,11 +1045,42 @@ public sealed class JigsawNativeSession
             if (netService is not NetSingleplayerGameService)
             {
                 RunManager.Instance.RunLocationTargetedBuffer.OnLocationChanged(Native.RunLocation);
-                JigsawEditorAction.Submit(this, JigsawEditorOperation.EntryFailed, completedOwner: LocalPlayerId);
+                if (!SubmitEntryNotice(JigsawEditorOperation.EntryFailed).Success && Map?.PendingEntry is { } pending)
+                    JigsawEntryAbort.Send(netService, Map.ActivePlayers, Native.CurrentActIndex, pending.Id, EntryRound);
                 RunManager.Instance.ActionExecutor.Unpause();
             }
         }
         ShowMap();
+    }
+
+    internal Func<JigsawEditorOperation, JigsawResult?>? EntryNoticeOverride { get; set; }
+
+    private JigsawResult SubmitEntryNotice(JigsawEditorOperation operation)
+    {
+        try
+        {
+            if (TestMode.IsOn && EntryNoticeOverride?.Invoke(operation) is { } result)
+                return result;
+            return JigsawEditorAction.Submit(this, operation, completedOwner: LocalPlayerId);
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine($"Jigsaw {operation} submission failed: {error.Message}");
+            return JigsawResult.Reject(JigsawFailure.StaleEntry);
+        }
+    }
+
+    // Only the host orders cancellation so late readiness and cancellation
+    // are serialized in the same queue when a failure notice is lost.
+    private async Task WatchPayment(JigsawRun map, long attempt, long round)
+    {
+        var decision = WaitForEntryDecision();
+        await Task.WhenAny(decision, Task.Delay(TimeSpan.FromSeconds(10)));
+        if (decision.IsCompleted || Current != this || Map != map || EntryRound != round ||
+            map.PendingEntry?.Id != attempt || !map.PaymentReady)
+            return;
+        if (!SubmitEntryNotice(JigsawEditorOperation.EntryFailed).Success)
+            ReportLocalEntryFailure();
     }
 
     private TaskCompletionSource<bool> EntryFadeDecision()
@@ -986,16 +1113,62 @@ public sealed class JigsawNativeSession
             entryFadeDecision?.TrySetResult(true);
     }
 
+    private async Task<bool> PayForEntry(JigsawRun map, long id)
+    {
+        try
+        {
+            if (entryCheckpoint != null && await map.PayForEntry(id) && Current == this &&
+                Map == map && map.PendingEntry?.Id == id && !entryFailed)
+                return true;
+        }
+        catch (Exception error) { Console.Error.WriteLine($"Jigsaw gate payment failed: {error}"); }
+        if (Current == this && Map == map && map.PendingEntry?.Id == id)
+            ReportLocalEntryFailure();
+        else
+            map.RollbackPayment();
+        return false;
+    }
+
+    internal async Task<JigsawResult> ConfirmOrderedEntry()
+    {
+        if (Map is not { PaymentPending: true, PendingEntry: { } pending } map)
+            return ConfirmSharedEntry();
+        if (map.PaymentStarted || entryFailed || nativeReadyAttempt != pending.Id ||
+            Native.CurrentRoom is null or MapRoom || !map.ActivePlayers.All(entryReadyPlayers.Contains))
+            return JigsawResult.Reject(JigsawFailure.StaleEntry);
+        if (!await PayForEntry(map, pending.Id))
+            return JigsawResult.Reject(JigsawFailure.StaleEntry);
+        var result = SubmitEntryNotice(JigsawEditorOperation.PaymentReady);
+        if (result.Success && netService is NetHostGameService)
+            TaskHelper.RunSafely(WatchPayment(map, pending.Id, EntryRound));
+        if (!result.Success)
+            ReportLocalEntryFailure();
+        return result;
+    }
+
+    internal JigsawResult AcceptPaymentReady(ulong player)
+    {
+        if (Map is not { PaymentReady: true } map || entryFailed || !map.ActivePlayers.Contains(player))
+            return JigsawResult.Reject(JigsawFailure.StaleEntry);
+        paymentReadyPlayers.Add(player);
+        return map.ActivePlayers.All(paymentReadyPlayers.Contains) ? ConfirmSharedEntry() : JigsawResult.Ok;
+    }
+
     internal JigsawResult ConfirmSharedEntry()
     {
         if (Map?.PendingEntry is not { } pending || entryFailed || nativeReadyAttempt != pending.Id ||
+            Map.PaymentPending && (!Map.PaymentReady || !Map.ActivePlayers.All(paymentReadyPlayers.Contains)) ||
             JigsawEditorAction.IsHost(LocalPlayerId) && !Map.ActivePlayers.All(entryReadyPlayers.Contains) ||
             Native.CurrentRoom is null or MapRoom)
             return JigsawResult.Reject(JigsawFailure.StaleEntry);
-        var declared = Map.Nodes.Single(node => node.Id == pending.NodeId).Room;
+        var declared = Map.EffectiveRoom(pending.NodeId);
         if (!Map.ConfirmEnter(pending.Id).Success)
+        {
+            ReportLocalEntryFailure();
             return JigsawResult.Reject(JigsawFailure.StaleEntry);
+        }
         Map.RecordResolvedRoom(pending.NodeId, ActualRoom(Native.CurrentRoom, declared));
+        paymentReadyPlayers.Clear();
         RetainRoomCheckpoint();
         entryCheckpoint = null;
         entryFailed = false;
@@ -1198,7 +1371,8 @@ public sealed class JigsawNativeSession
             if (!CanEnter())
                 throw new OperationCanceledException("进入目标或会话已改变。");
             entryCheckpoint ??= JigsawSaveSource.Copy(RunManager.Instance.ToSave(null));
-            var projection = JigsawEntryProjection.Append(Native.Map, NextProjectionRow, Map.ResolvedRoom(node));
+            EnsureVaultPreviews();
+            var projection = JigsawEntryProjection.Append(Native.Map, NextProjectionRow, Map.ResolvedRoom(node), Map.Bosses.Parallel);
             JigsawCheckpoint.Capture(Native, Map);
 
             if (fadeDecision != null)
@@ -1253,13 +1427,18 @@ public sealed class JigsawNativeSession
         if (GodotObject.IsInstanceValid(screen))
             screen?.SetProcessInput(false);
         bool ready = false;
+        using var abort = netService is NetSingleplayerGameService ? null :
+            JigsawEntryAbort.Listen(netService, this, attempt.Id, EntryRound);
+        bool deferPayment = Map.PaymentPending;
+        bool observed = false;
         AbstractRoom? previous = Native.CurrentRoom;
         void RoomReady()
         {
             if (Current == this && Native.CurrentRoom is { } room && room != previous && room is not MapRoom &&
                 Native.CurrentMapPoint?.coord == coordinate)
             {
-                if (ready)
+                observed = true;
+                if (ready || deferPayment || entryFailed || Map.PendingEntry?.Id != attempt.Id)
                     return;
                 // RoomEntered is the native readiness seam on each endpoint.
                 if (netService is NetSingleplayerGameService)
@@ -1267,7 +1446,8 @@ public sealed class JigsawNativeSession
                     ready = Map.ConfirmEnter(attempt.Id).Success;
                     if (ready)
                     {
-                        Map.RecordResolvedRoom(node, ActualRoom(room, destination.Room));
+                        entryDecision?.TrySetResult(true);
+                        Map.RecordResolvedRoom(node, ActualRoom(room, Map.EffectiveRoom(node)));
                         HideMap();
                     }
                 }
@@ -1288,11 +1468,23 @@ public sealed class JigsawNativeSession
         }
         try
         {
+            Map.PrepareBoss(Native.Act, node);
             startingNative();
             using (transition?.NativeEntry())
                 await RunManager.Instance.EnterMapCoord(coordinate);
             if (Current != this)
                 return;
+            // RoomEntered can fire before EnterMapCoord faults. A paid entry
+            // cannot promise readiness to the party until that task succeeds.
+            if (deferPayment && observed)
+            {
+                if (netService is NetSingleplayerGameService && !await PayForEntry(Map, attempt.Id))
+                    throw new IOException(Map.PaymentKind == JigsawGateKind.VaultToll
+                        ? "收费通路付款失败，已保留进房检查点。"
+                        : "灵魂门付款失败，已保留进房检查点。");
+                deferPayment = false;
+                RoomReady();
+            }
             if (!ready)
                 throw new InvalidOperationException("原生房间尚未确认就绪；本次未计步。");
             if (netService is not NetSingleplayerGameService && !await WaitForEntryDecision())
@@ -1336,7 +1528,7 @@ public sealed class JigsawNativeSession
 
     internal bool DeferCombatStart(CombatManager manager)
     {
-        if (netService is NetSingleplayerGameService || Map?.PendingEntry == null ||
+        if (Map?.PendingEntry == null || netService is NetSingleplayerGameService && !Map.PaymentPending ||
             Native.CurrentRoom is not CombatRoom { IsPreFinished: false, ParentEventId: null } room)
             return false;
 
@@ -1355,7 +1547,7 @@ public sealed class JigsawNativeSession
 
     internal void CapturePendingEntry(SerializableRun checkpoint)
     {
-        if (Map?.PendingEntry != null && Native.CurrentRoomCount == 0)
+        if (Map is { PendingEntry: not null, PaymentStarted: false } && !entryFailed && Native.CurrentRoomCount == 0)
             entryCheckpoint = JigsawSaveSource.Copy(checkpoint);
     }
 
@@ -1416,7 +1608,7 @@ public sealed class JigsawNativeSession
     // Before native entry the latest coordinate is still the completed source;
     // the before-roll point has the chronological target coordinate but no new history yet.
     internal bool HasNativeEntryCoordinate => Native.CurrentMapCoord == new MapCoord(0, NextProjectionRow);
-    internal SerializableRun? FailedEntryCheckpoint => entryFailed && Map?.PendingEntry != null ? entryCheckpoint : null;
+    internal SerializableRun? FailedEntryCheckpoint => Map?.PendingEntry != null && (entryFailed || Map.PaymentStarted) ? entryCheckpoint : null;
 
     private async Task RetryEntry()
     {
@@ -1508,7 +1700,10 @@ public sealed class JigsawNativeSession
         foreach (var inventory in JigsawNativeShopPersistence.Inventories(room))
         {
             nativeShops[(nodeId, inventory.Player.NetId)] = inventory;
-            Map.RecordShopInventory(nodeId, inventory.Player.NetId, JigsawNativeShopPersistence.Capture(inventory));
+            var captured = JigsawNativeShopPersistence.Capture(inventory);
+            if (Map.Settlement == JigsawSettlement.Vault && captured.NativeStock is { } stock)
+                captured = captured with { NativeStock = JigsawVaultStaff.FilterStock(stock, JigsawVaultTickets.ReadFlags(inventory.Player)) };
+            Map.RecordShopInventory(nodeId, inventory.Player.NetId, captured);
         }
         Map.CommitShopTransaction();
     }
@@ -1550,6 +1745,14 @@ public sealed class JigsawNativeSession
         Native.Map.GetPoint(coord)?.PointType == MapPointType.Ancient &&
           (Map == null || act != Native.CurrentActIndex || Map.Phase is JigsawPhase.Editing or JigsawPhase.Inspecting or JigsawPhase.Generating);
 
+    internal async Task ConfirmPaidRestore()
+    {
+        if (Map is not { PendingEntry: { } pending } map || entryFailed || map.PaymentStarted)
+            return;
+        if (netService is not NetSingleplayerGameService || await PayForEntry(map, pending.Id))
+            ConfirmRestoredEntry();
+    }
+
     public void ConfirmRestoredEntry()
     {
         if (Current == this && Map?.PendingEntry is { } pending && Native.CurrentRoom is not (null or MapRoom))
@@ -1566,8 +1769,12 @@ public sealed class JigsawNativeSession
                 return;
             }
             if (!Map.ConfirmEnter(pending.Id).Success)
+            {
+                ReportLocalEntryFailure();
                 return;
-            var declared = Map.Nodes.Single(node => node.Id == pending.NodeId).Room;
+            }
+            entryDecision?.TrySetResult(true);
+            var declared = Map.EffectiveRoom(pending.NodeId);
             Map.RecordResolvedRoom(pending.NodeId, ActualRoom(Native.CurrentRoom, declared));
             RetainRoomCheckpoint();
             entryCheckpoint = null;
@@ -1796,10 +2003,8 @@ internal static class JigsawTerminalRoomCompletion
     }
 }
 
-// Native NRewardsScreen returns to the map after the first of two bosses only when
-// CurrentMapCoord == BossMapPoint.coord. Jigsaw projects every entry to (0,row), so
-// that check never matches and the first boss fell through to ActChangeSynchronizer
-// (EnterNextAct → ending). Route the logical first boss of a dual-boss act back to the map.
+// Only staged fights need the logical map. A terminal first choice leaves
+// the native rewards screen in charge of its single act-change readiness vote.
 [HarmonyPatch(typeof(NRewardsScreen), "OnProceedButtonPressed")]
 internal static class JigsawFirstBossReturnsToMap
 {
@@ -1809,9 +2014,7 @@ internal static class JigsawFirstBossReturnsToMap
             return true;
         if (session.Native.CurrentRoom?.RoomType != RoomType.Boss)
             return true;
-        if (map.Nodes.Single(n => n.Id == node).Room != JigsawRoom.Boss)
-            return true;
-        if (!map.Nodes.Any(n => n.Room == JigsawRoom.SecondBoss))
+        if (!map.ShouldReturnToMapAfterBoss(node))
             return true;
 #if STS2_PUBLIC
         TaskHelper.RunSafely(RunManager.Instance.ProceedFromTerminalRewardsScreen());
@@ -1916,7 +2119,21 @@ internal static class JigsawCaptureNativePoint
 [HarmonyPatch(typeof(RunManager), nameof(RunManager.LoadIntoLatestMapCoord))]
 internal static class JigsawResumePhase
 {
-    private static bool Prefix(AbstractRoom? preFinishedRoom, ref Task __result, out Action? __state)
+    private sealed class Observation(JigsawNativeSession session, MapCoord? coordinate)
+    {
+        internal bool Deferred { get; private set; }
+
+        internal void Handler()
+        {
+            if (session.Native.CurrentMapCoord != coordinate)
+                return;
+            if (session.Map?.PaymentPending == true)
+                Deferred = true;
+            else
+                session.ConfirmRestoredEntry();
+        }
+    }
+    private static bool Prefix(AbstractRoom? preFinishedRoom, ref Task __result, out Observation? __state)
     {
         __state = null;
         if (JigsawNativeSession.Current is not { Map: not null } session)
@@ -1940,9 +2157,8 @@ internal static class JigsawResumePhase
         }
         if (map.PendingEntry != null)
         {
-            var coordinate = session.Native.CurrentMapCoord;
-            __state = () => { if (session.Native.CurrentMapCoord == coordinate) session.ConfirmRestoredEntry(); };
-            RunManager.Instance.RoomEntered += __state;
+            __state = new(session, session.Native.CurrentMapCoord);
+            RunManager.Instance.RoomEntered += __state.Handler;
         }
         // A completed root room is represented by the logical map. Re-entering
         // native's latest coordinate here would run treasure/shop rewards again.
@@ -1956,7 +2172,7 @@ internal static class JigsawResumePhase
         }
         return true;
     }
-    private static void Postfix(ref Task __result, Action? __state)
+    private static void Postfix(ref Task __result, Observation? __state)
     {
         if (JigsawNativeSession.Current is { Map: not null } session)
         {
@@ -1964,9 +2180,9 @@ internal static class JigsawResumePhase
                 __result = Resume(__result, session, __state);
         }
         else if (__state != null)
-            RunManager.Instance.RoomEntered -= __state;
+            RunManager.Instance.RoomEntered -= __state.Handler;
     }
-    private static async Task Resume(Task original, JigsawNativeSession session, Action? observe)
+    private static async Task Resume(Task original, JigsawNativeSession session, Observation? observe)
     {
         try
         { await original; }
@@ -1978,9 +2194,11 @@ internal static class JigsawResumePhase
                 session.RestoredEntryFailed();
             throw;
         }
-        finally { if (observe != null) RunManager.Instance.RoomEntered -= observe; }
+        finally { if (observe != null) RunManager.Instance.RoomEntered -= observe.Handler; }
         if (JigsawNativeSession.Current != session)
             return;
+        if (observe?.Deferred == true)
+            await session.ConfirmPaidRestore();
         if (session.Map?.PendingEntry != null)
         {
             if (session.NativeEntryWasReady && await session.WaitForEntryDecision())

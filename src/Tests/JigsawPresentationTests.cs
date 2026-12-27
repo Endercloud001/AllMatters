@@ -12,11 +12,15 @@ internal static class JigsawPresentationTests
   ..JigsawRecoveryPresentationTests.Cases,
   ..JigsawFeedbackPresentationTests.Cases,
   ..JigsawTranslatedButtonTests.Cases,
+#if !STS2_PUBLIC
+  ..JigsawGraveyardTimeUiTests.Cases(),
+#endif
   ("Jigsaw presentation top bar step badge and hover", StepBadge),
   ("Jigsaw presentation native capstone preserves card clicks above the map", CapstoneInput),
   ("Jigsaw presentation native map ping reuses the logical node anchor", MapPing),
   ("Jigsaw presentation exploration visit ring and visible pulse", ExplorationVisuals),
   ("Jigsaw presentation real viewport buttons and Escape", ViewportAndEscape),
+  ("Jigsaw presentation Graveyard time slip hides behind foreground and event UI", GraveyardSlipVisibility),
   ("Jigsaw presentation approved editor controls and help wheel isolation", ApprovedControls),
   ("Jigsaw presentation keyboard hints follow the actual device", KeyboardHints),
   ("Jigsaw presentation native art and paused input ownership", NativeArtAndPause),
@@ -76,6 +80,32 @@ internal static class JigsawPresentationTests
   }
   finally {nativeMap.Free();}
  });
+ private static Task GraveyardSlipVisibility()
+ {
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState()),
+   "A normal room without foreground UI keeps the Graveyard time slip visible.");
+  Require(JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:true)),
+   "An ordinary event page hides the time slip.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:true,MapOpen:true)),
+   "Opening the Jigsaw map from an event restores the time slip.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:true,EventRoomInEmbeddedCombat:true)),
+   "An event-embedded combat keeps the time slip visible.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(EventRoomVisible:false,EventRoomInEmbeddedCombat:true)),
+   "Ordinary combat, shop, rest, chest and Ancient rooms keep the time slip visible.");
+  Require(JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(OverlayVisible:true)),
+   "A visible native overlay hides the time slip.");
+  Require(!JigsawGraveyardTimeSlip.ShouldHideForUiState(new JigsawGraveyardTimeSlip.UiState(OverlayVisible:true,MapOpen:true)),
+   "The open Jigsaw map covers native overlays instead of hiding the time slip.");
+  foreach(var foreground in new[]{
+   new JigsawGraveyardTimeSlip.UiState(CapstoneInUse:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(SubmenuOpen:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(ModalOpen:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(InspectRelicVisible:true,MapOpen:true),
+   new JigsawGraveyardTimeSlip.UiState(InspectCardVisible:true,MapOpen:true)})
+   Require(JigsawGraveyardTimeSlip.ShouldHideForUiState(foreground),
+    "Capstone, Escape submenu, modal and inspect screens always hide the slip even over the map.");
+  return Task.CompletedTask;
+ }
  private static Task CapstoneInput()=>JigsawHuntingTreasureTests.WithTreasure(false,async(session,room)=>
  {
   using var ui=new JigsawNativeMapUiHost();
@@ -121,6 +151,11 @@ internal static class JigsawPresentationTests
   var secondBoss=new TextureRect {Position=new(34,0),Size=new(46,48),MouseFilter=Control.MouseFilterEnum.Ignore};boss.AddChild(secondBoss);
   var floor=new Label {Text="11"};floor.AddThemeFontOverride("font",new SystemFont {FontNames=["Arial"]});floor.AddThemeFontSizeOverride("font_size",32);floor.AddThemeConstantOverride("outline_size",3);bar.AddChild(floor);
   var potions=new Control {Position=new(180,8),Size=new(128,48)};bar.AddChild(potions);
+  var shameBadge=new Control {Name="ShameHorseBadge",Position=new(560,0),Size=new(56,80)};bar.AddChild(shameBadge);
+  var wideContainer=new HBoxContainer {Name="LeftContainer",Position=new(0,0),Size=new(820,80)};bar.AddChild(wideContainer);
+  var expandSpacer=new Control {Name="TopBarSpacer",Position=new(620,0),Size=new(200,80),SizeFlagsHorizontal=Control.SizeFlags.ExpandFill};bar.AddChild(expandSpacer);
+  var hiddenBadge=new Control {Name="HiddenShameBadge",Position=new(620,0),Size=new(56,80),Visible=false};bar.AddChild(hiddenBadge);
+  var farRightButton=new Control {Name="MapButton",Position=new(1100,0),Size=new(80,80)};bar.AddChild(farRightButton);
   var badge=JigsawStepCounter.Attach(bar,boss,()=>map,floor,potions);var view=View(map,new(){Sentence=6});
   var hoverFactory=typeof(NHoverTipSet).GetMethods().Single(m=>m.Name=="CreateAndShow"&&m.GetParameters()[1].ParameterType==typeof(IHoverTip));
   var tipHost=new Harmony("AllMatters.StepTipHost");capturedStepTip=null;
@@ -137,6 +172,7 @@ internal static class JigsawPresentationTests
     hostPatch.Patch(nativeReady,prefix:new HarmonyLib.HarmonyMethod(typeof(JigsawPresentationTests),nameof(SkipNativeTopBarSetup)));
     await HeadlessUiHost.Mount(nativeBar);
     Require(nativeBar.GetNodeOrNull<JigsawStepCounter>("AllMattersSteps")!=null,"The engine's actual native Ready callback invokes the production top-bar hook.");
+    Require(nativeBar.GetNodeOrNull<JigsawGraveyardTimeSlip>("AllMattersGraveyardTime") is {Visible:false},"An ordinary top bar without a Graveyard session keeps the time slip hidden.");
    }
    finally {hostPatch.Unpatch(nativeReady,HarmonyLib.HarmonyPatchType.Prefix,"AllMatters.StepCounterHost");nativeBar.Free();nativeBoss.Free();}
    await HeadlessUiHost.Mount(bar,view);
@@ -155,6 +191,17 @@ internal static class JigsawPresentationTests
    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
    Require(badge.GetGlobalRect().Position.X>=potions.GetGlobalRect().End.X+10,"A larger potion row cannot extend beneath the step badge.");
    potions.Size=new(128,48);boss.Position=new(500,8);
+   await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+   Require(badge.GetGlobalRect().Position.X>=shameBadge.GetGlobalRect().End.X+10,"A visible left-side Shame badge clears the step badge.");
+   Require(badge.GetGlobalRect().Position.X<=shameBadge.GetGlobalRect().End.X+20,"Wide top-bar containers and expanding spacers do not push the step badge far to the right.");
+   Require(badge.GetGlobalRect().End.X<farRightButton.GetGlobalRect().Position.X,"Far-right top-bar buttons do not pull the step badge into the right control cluster.");
+   float stableX=badge.GetGlobalRect().Position.X;
+   for(int frame=0;frame<5;frame++)
+   {
+    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+    Require(Math.Abs(badge.GetGlobalRect().Position.X-stableX)<.01f,"Repeated top-bar updates keep the step badge stable instead of drifting through its own children.");
+   }
+   hiddenBadge.Show();hiddenBadge.Hide();
    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
    var stepNumber=badge.GetChild<Label>(1);
    Require(stepNumber.GetThemeFont("font")==floor.GetThemeFont("font")&&stepNumber.GetThemeFontSize("font_size")==floor.GetThemeFontSize("font_size")&&stepNumber.GetThemeConstant("outline_size")==floor.GetThemeConstant("outline_size"),"The step number matches the floor number's resolved font, size and outline.");
@@ -203,7 +250,8 @@ internal static class JigsawPresentationTests
    Require(view.MapControl.GetNodeOrNull<Sprite2D>($"Room{entered}/Visited") is {Visible:true,Texture:not null},"A completed ordinary destination has a visible native visit ring in the production map.");
    int available=map.AvailableDestinations.First(id=>map.Nodes.First(n=>n.Id==id).Room is not (JigsawRoom.Boss or JigsawRoom.SecondBoss));
    var icon=view.MapControl.GetNodeOrNull<Sprite2D>($"Room{available}");Require(icon!=null,"Available ordinary room has a rendered icon.");
-   Require(view.MapControl.GetChildren().OfType<JigsawOverlay>().Single().ZIndex>icon!.ZIndex,"Focus and holding markers render above icons and visit rings.");
+   var mapOverlay=view.MapControl.GetChildren().OfType<JigsawOverlay>().Single();
+   Require(mapOverlay.ZIndex==0 && view.MapControl.GetChildren().IndexOf(mapOverlay)>view.MapControl.GetChildren().IndexOf(icon!),"Focus and holding markers render above icons and visit rings without using a higher canvas layer.");
    tree.Paused=true;view.SetProcess(false);
    var scales=new List<float>();for(int i=0;i<12;i++){await tree.ToSignal(tree.CreateTimer(.15),SceneTreeTimer.SignalName.Timeout);scales.Add(icon!.Scale.X);}
    view.SetProcess(true);
@@ -265,6 +313,11 @@ internal static class JigsawPresentationTests
   try
   {
    await HeadlessUiHost.Mount(view);
+   var paper=view.FindChildren("*","Control",true,false).OfType<JigsawPaper>().Single();
+   Require(paper.ClipContents,"The puzzle paper clips its tiled background so the pool and top help controls remain visible.");
+   var lighting=paper.GetChildren().OfType<ColorRect>().Single();
+   Require(lighting.Material is ShaderMaterial {Shader:{Code: var code}} && code.Contains("smoothstep",StringComparison.Ordinal),"Graveyard lighting is rendered by a smooth shader overlay instead of hard-edged rectangles.");
+   Require(!lighting.Visible,"A non-Graveyard act keeps the Graveyard lighting layer hidden.");
    Vector2 Spacing()=>view.GridToCanvas(new(1,0))-view.GridToCanvas(new(0,0));
    void Wheel()=>tree.Root.PushInput(new InputEventMouseButton {Position=view.MapControl.GetGlobalRect().GetCenter(),GlobalPosition=view.MapControl.GetGlobalRect().GetCenter(),ButtonIndex=MouseButton.WheelDown,Pressed=true},true);
    var before=Spacing(); Wheel();
@@ -286,6 +339,7 @@ internal static class JigsawPresentationTests
    var wide=JigsawRun.Create(74);Require(wide.Take(1,0).Success&&wide.Drop(1,new(100,0)).Success,"Prepare a widely spread editable map.");
    view.SetMap(wide);
    await tree.ToSignal(tree,SceneTree.SignalName.ProcessFrame);
+   Require(view.MapControl.Size.X>tree.Root.Size.X*.4f,"The expanded map canvas keeps a substantial share of the viewport.");
    Require(view.GridToCanvas(new(1,0)).DistanceTo(view.GridToCanvas(new(0,0)))>=30,"Wide maps keep readable nodes; panning replaces forced tiny whole-map fitting.");
   }
   finally {view.Free();tree.Root.Size=originalSize;}
@@ -424,6 +478,10 @@ internal static class JigsawPresentationTests
   Require(!view.PoolControl.Visible,"The exploration map must not retain the editor piece pool.");
   Require(!view.FindChildren("*","Button",true,false).OfType<Button>().Any(b=>b.Text=="继续前行"&&b.IsVisibleInTree()),"Exploration has no redundant Continue button.");
   Require(!view.FindChildren("*","Label",true,false).OfType<Label>().Any(l=>l.Text.Contains("你的愿望实现了")&&l.IsVisibleInTree()),"Exploration hides the completed Ancient dialogue.");
+  Require(view.MapControl.AnchorLeft<=.02f&&view.MapControl.AnchorTop<=.02f&&view.MapControl.AnchorRight>=.98f&&view.MapControl.AnchorBottom>=.98f,"Map canvas leaves only a narrow paper-edge clip inset.");
+  var root=(HBoxContainer)AccessTools.Field(typeof(JigsawScreen),"root").GetValue(view)!;
+  float scale=Math.Max(.75f,view.Size.Y/1080f);
+  Require(Math.Abs(root.OffsetLeft)<=4*scale+.1f&&Math.Abs(root.OffsetRight)<=4*scale+.1f&&Math.Abs(root.OffsetBottom)<=4*scale+.1f,"Exploration layout removes the thick outer root frame.");
   } finally {view.Free();}
  }
  private static Task RetryInput()=>EntryActionInput(false);

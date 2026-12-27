@@ -26,19 +26,57 @@ internal sealed class JigsawDrawingTools : IDisposable
     private readonly Node drawingsParent;
     private readonly Node toolsParent;
     private readonly Vector2 toolsPosition;
+    private readonly HBoxContainer? flagContainer;
+    private readonly Control? toolsHotkey;
+    private readonly float toolsRight, containerLeft, containerRight, hotkeyLeft, hotkeyRight;
     private readonly Control share;
     private readonly Node? shareParent;
+    private readonly JigsawGraveyardFlags graveyardFlags = new();
+    private readonly Button flagButton;
     private readonly List<(Node Node, Node? Owner)> borrowedOwners = [];
     private NMapDrawingInput? input;
     private Rect2 bounds;
     private bool sharing;
+    private bool flagLayoutExpanded;
     private Vector2 oldPaperSize, oldPaperPosition, oldNativeSize;
     private float oldLeft, oldTop, oldRight, oldBottom;
 
     internal bool IsDrawing => input != null;
     internal bool IsSharing => sharing;
+    internal JigsawGraveyardFlags GraveyardFlags => graveyardFlags;
+    internal Button FlagButton => flagButton;
+    internal Func<InputEvent, bool>? PriorityInput { get; set; }
+    internal bool TryConsumePriorityInput(InputEvent inputEvent) =>
+        PriorityInput != null
+            ? PriorityInput(inputEvent)
+            : graveyardFlags.TryConsumeInput(inputEvent, screen, this, screen.CurrentMap, Time.GetTicksMsec() / 1000f);
+    internal bool IsOverToolbar(Vector2 viewportPosition)
+    {
+        if (!tools.IsVisibleInTree() && !share.IsVisibleInTree())
+            return false;
+        foreach (var control in new Control[] { drawButton, eraseButton, clearButton, share, flagButton })
+        {
+            if (!GodotObject.IsInstanceValid(control) || !control.IsVisibleInTree())
+                continue;
+            var local = control.GetGlobalTransformWithCanvas().AffineInverse() * viewportPosition;
+            if (new Rect2(Vector2.Zero, control.Size).HasPoint(local))
+                return true;
+        }
+        return false;
+    }
     internal static bool IsMoving(NMapDrawings layer) => moving > 0 && layers.TryGetValue(layer, out _);
     internal static bool UsesLayer(NMapDrawings layer) => layers.TryGetValue(layer, out _);
+    internal static bool ShouldBlockMouseInput(NMapDrawings layer, NMouseModeMapDrawingInput inputInstance)
+    {
+        if (!layers.TryGetValue(layer, out var adapter))
+            return false;
+        return !ReferenceEquals(adapter.input, inputInstance) ||
+               inputInstance.IsQueuedForDeletion() ||
+               adapter.sharing ||
+               adapter.screen.IsGenerating ||
+               adapter.screen.IsBlockedByForegroundUi() ||
+               layer.GetLocalDrawingMode(true) == DrawingMode.None;
+    }
     private static void Move(Node node, Node parent)
     {
         moving++;
@@ -70,6 +108,13 @@ internal sealed class JigsawDrawingTools : IDisposable
         drawingsParent = drawings.GetParent();
         toolsParent = tools.GetParent();
         toolsPosition = tools.Position;
+        flagContainer = tools.GetNodeOrNull<HBoxContainer>("HBoxContainer");
+        toolsHotkey = tools.GetNodeOrNull<Control>("DrawingToolsHotkey");
+        toolsRight = tools.OffsetRight;
+        containerLeft = flagContainer?.OffsetLeft ?? 0;
+        containerRight = flagContainer?.OffsetRight ?? 0;
+        hotkeyLeft = toolsHotkey?.OffsetLeft ?? 0;
+        hotkeyRight = toolsHotkey?.OffsetRight ?? 0;
         maps.Add(native, this);
         layers.Add(drawings, this);
         RememberOwners(drawings);
@@ -90,17 +135,45 @@ internal sealed class JigsawDrawingTools : IDisposable
         screen.AddChild(button);
         button.Pressed += () => MegaCrit.Sts2.Core.Helpers.TaskHelper.RunSafely(SharePublic());
 #endif
+        flagButton = graveyardFlags.CreateToolButton(flagContainer ?? tools);
+        graveyardFlags.ModeChanged += OnFlagModeChanged;
         screen.TreeExiting += Dispose;
-        screen.VisibilityChanged += Stop;
+        screen.VisibilityChanged += OnScreenVisibilityChanged;
         Update(false);
+    }
+
+    private void OnFlagModeChanged()
+    {
+        if (!graveyardFlags.FlagMode)
+            return;
+        Stop();
+        screen.CancelMapGesture();
+    }
+
+    private void OnScreenVisibilityChanged()
+    {
+        Stop();
+        graveyardFlags.SetMode(false);
     }
 
     internal void Update(bool exploring)
     {
         tools.Visible = share.Visible = exploring;
         drawings.Visible = exploring;
+        bool showFlags = exploring && screen.IsGraveyardAct;
+        UpdateFlagLayout(showFlags);
+        flagButton.Visible = showFlags;
+        graveyardFlags.SyncMap(screen.CurrentMap, screen.CurrentAct, Time.GetTicksMsec() / 1000f);
+        if (!showFlags)
+            graveyardFlags.SetMode(false);
+        else
+            graveyardFlags.RefreshToolIcon(flagButton);
         if (!exploring)
-        { Stop(); return; }
+        {
+            if (IsDrawing)
+                Stop();
+            return;
+        }
         PositionToolbar();
         share.Position = new(screen.Size.X - share.Size.X - 24, screen.Size.Y - share.Size.Y - 24);
         var nextBounds = screen.DrawingBounds.Grow(2);
@@ -112,6 +185,25 @@ internal sealed class JigsawDrawingTools : IDisposable
         }
         drawings.Scale = Vector2.One * screen.DrawingCell / 64;
         drawings.Position = screen.DrawingOrigin + bounds.Position * screen.DrawingCell;
+    }
+
+    private void UpdateFlagLayout(bool enabled)
+    {
+        if (flagLayoutExpanded == enabled)
+            return;
+        flagLayoutExpanded = enabled;
+        float delta = enabled ? 60f : -60f;
+        tools.OffsetRight += delta;
+        if (flagContainer != null)
+        {
+            flagContainer.OffsetLeft -= delta * 0.5f;
+            flagContainer.OffsetRight += delta * 0.5f;
+        }
+        if (toolsHotkey != null)
+        {
+            toolsHotkey.OffsetLeft -= delta * 0.5f;
+            toolsHotkey.OffsetRight -= delta * 0.5f;
+        }
     }
 
     private void PositionToolbar()
@@ -127,6 +219,12 @@ internal sealed class JigsawDrawingTools : IDisposable
         }
         var origin = tools.GlobalPosition - bounds.Position;
         tools.GlobalPosition = screen.GlobalPosition + origin + new Vector2(32, screen.Size.Y - bounds.Size.Y - 20);
+        if (flagContainer == null && GodotObject.IsInstanceValid(flagButton) && flagButton.Visible)
+        {
+            var clearRect = clearButton.GetGlobalRect();
+            flagButton.Size = new Vector2(Math.Max(40f, clearRect.Size.Y), Math.Max(40f, clearRect.Size.Y));
+            flagButton.GlobalPosition = new Vector2(clearRect.End.X + 8f, clearRect.Position.Y);
+        }
     }
 
     private void ResizeDrawingCoordinates(Vector2 size)
@@ -173,9 +271,11 @@ internal sealed class JigsawDrawingTools : IDisposable
     internal void Toggle(DrawingMode mode)
     {
         bool wasActive = input?.DrawingMode == mode;
+        graveyardFlags.SetMode(false);
         Stop();
         if (!wasActive)
         {
+            screen.CancelMapGesture();
             input = NMapDrawingInput.Create(drawings, mode);
             input.Finished += () => { input = null; UpdateButtons(); };
             screen.AddChild(input);
@@ -191,14 +291,18 @@ internal sealed class JigsawDrawingTools : IDisposable
 
     internal void Stop()
     {
+        bool wasDrawing = input != null;
         if (input != null && GodotObject.IsInstanceValid(input))
             input.StopDrawing();
         input = null;
+        if (wasDrawing)
+            screen.CancelMapGesture();
     }
 
     internal void Clear()
     {
         Stop();
+        graveyardFlags.SetMode(false);
         drawings.ClearDrawnLinesLocal();
         SfxCmd.Play("event:/sfx/ui/map/map_erase");
     }
@@ -215,6 +319,8 @@ internal sealed class JigsawDrawingTools : IDisposable
     internal void BeginShare()
     {
         Stop();
+        graveyardFlags.SetMode(false);
+        screen.CancelMapGesture();
         sharing = true;
         oldPaperSize = paper.Size;
         oldPaperPosition = paper.Position;
@@ -292,12 +398,20 @@ internal sealed class JigsawDrawingTools : IDisposable
     public void Dispose()
     {
         Stop();
+        graveyardFlags.ModeChanged -= OnFlagModeChanged;
+        graveyardFlags.ResetAll();
         screen.TreeExiting -= Dispose;
-        screen.VisibilityChanged -= Stop;
+        screen.VisibilityChanged -= OnScreenVisibilityChanged;
+        if (GodotObject.IsInstanceValid(flagButton))
+        {
+            MegaCrit.Sts2.Core.Nodes.HoverTips.NHoverTipSet.Remove(flagButton);
+            flagButton.GetParent()?.RemoveChild(flagButton);
+            flagButton.QueueFree();
+        }
         if (GodotObject.IsInstanceValid(drawings) && GodotObject.IsInstanceValid(drawingsParent))
             Move(drawings, drawingsParent);
         if (GodotObject.IsInstanceValid(tools) && GodotObject.IsInstanceValid(toolsParent))
-        { tools.Reparent(toolsParent, false); tools.Position = toolsPosition; }
+        { UpdateFlagLayout(false); tools.Reparent(toolsParent, false); tools.Position = toolsPosition; }
         if (GodotObject.IsInstanceValid(share))
         {
             if (GodotObject.IsInstanceValid(shareParent))
@@ -344,6 +458,12 @@ internal static class JigsawDrawingMouseCoordinates
     {
         if (!JigsawDrawingTools.UsesLayer(____drawings) || !__instance.IsVisibleInTree())
             return true;
+        if (JigsawDrawingTools.ShouldBlockMouseInput(____drawings, __instance))
+        {
+            if (____drawings.IsLocalDrawing())
+                ____drawings.StopLineLocal();
+            return false;
+        }
         // Native mouse input uses Inverse(), which assumes an orthonormal basis.
         // Puzzle strokes need the full inverse of the scaled drawing layer.
         if (inputEvent is InputEventMouseButton { ButtonIndex: MouseButton.Left } button)
