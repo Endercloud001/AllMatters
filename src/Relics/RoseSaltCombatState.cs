@@ -19,6 +19,7 @@ internal sealed class RoseSaltCombatState(Player owner)
     private static readonly ConditionalWeakTable<Player, RoseSaltCombatState> States = new();
     private ICombatState? _combat;
     private RoseSaltPower? _power;
+    private RoseSaltPower? _pendingRemoval;
 
     internal static RoseSaltCombatState For(Player player)
     {
@@ -48,6 +49,7 @@ internal sealed class RoseSaltCombatState(Player owner)
 
     internal void BeginTurn(int amount = 6)
     {
+        _pendingRemoval = null;
         Active = true;
         SelectionConfirmed = false;
         SelectedCards.Clear();
@@ -62,20 +64,23 @@ internal sealed class RoseSaltCombatState(Player owner)
 
         // This runs synchronously before the first native turn listener. Applying a delta
         // through PowerCmd would let modifiers change the reset value or stack it twice.
-        _power = owner.Creature.GetPower<RoseSaltPower>();
+        var existing = owner.Creature.GetPower<RoseSaltPower>();
+        TrackPower(existing);
         if (amount <= 0)
             RemovePower();
-        else if (_power != null)
-            _power.SetAmount(amount);
+        else if (existing != null)
+            existing.SetAmount(amount);
         else
         {
-            _power = (RoseSaltPower)ModelDb.Power<RoseSaltPower>().ToMutable();
-            _power.ApplyInternal(owner.Creature, amount);
+            var power = (RoseSaltPower)ModelDb.Power<RoseSaltPower>().ToMutable();
+            TrackPower(power);
+            power.ApplyInternal(owner.Creature, amount);
         }
     }
 
     internal void Clear(bool keepPower = false)
     {
+        _pendingRemoval = null;
         Active = false;
         SelectionConfirmed = false;
         SelectedCards.Clear();
@@ -91,24 +96,44 @@ internal sealed class RoseSaltCombatState(Player owner)
             RemovePower();
     }
 
+    private void TrackPower(RoseSaltPower? power)
+    {
+        if (_power == power)
+            return;
+        if (_power != null)
+            _power.Removed -= OnPowerRemoving;
+        _power = power;
+        if (_power != null)
+            _power.Removed += OnPowerRemoving;
+    }
+
     private void RemovePower(bool spent = false)
     {
         var power = _power;
-        _power = null;
+        TrackPower(null);
         if (spent)
             power?.SetAmount(0);
         if (power != null && owner.Creature.GetPower<RoseSaltPower>() == power)
             power.RemoveInternal();
     }
 
+    // Removed runs before Creature.PowerRemoved. Close the budget immediately, but
+    // wait for this instance's AfterRemoved before dispatching the end of the turn.
+    private void OnPowerRemoving()
+    {
+        var power = _power;
+        TrackPower(null);
+        if (power == null || !Active || !owner.Relics.OfType<RoseSalt>().Any())
+            return;
+        _pendingRemoval = power;
+        ForcedEndRequested = true;
+    }
+
     internal void OnPowerRemoved(RoseSaltPower power)
     {
-        if (_power != power)
+        if (_pendingRemoval != power)
             return;
-        _power = null;
-        if (!Active || !owner.Relics.OfType<RoseSalt>().Any())
-            return;
-        ForcedEndRequested = true;
+        _pendingRemoval = null;
         RoseSaltReplay.TryConsumeForcedEndIfIdle(owner);
     }
 
@@ -142,7 +167,7 @@ internal sealed class RoseSaltCombatState(Player owner)
     // The outer play resolution consumes this once, after nested effects and victory checks.
     internal bool TryConsumeForcedEndRequest(bool combatWon)
     {
-        if (!ForcedEndRequested)
+        if (!ForcedEndRequested || (_pendingRemoval != null && !combatWon))
             return false;
         ForcedEndRequested = false;
         return !combatWon && !CombatManager.Instance.IsOverOrEnding;

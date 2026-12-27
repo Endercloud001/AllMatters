@@ -48,7 +48,7 @@ internal static class RoseSaltCombatTests
         ("Rose Salt power is visible with six layers, textures and bilingual hover text at turn start", PowerPresentation),
         ("Rose Salt power creates a native status icon and refreshes its label from six to five", PowerHud),
         ("Rose Salt power follows actual plays, persists through the enemy turn and resets on the next player turn", PowerTurns),
-        ("Rose Salt power external reduction and removal exhaust the holder but relic loss releases them", PowerRemoval),
+        ("Rose Salt power removal blocks starts at notification, over-reduction clamps and relic loss releases the holder", PowerRemoval),
         ("Rose Salt power doubled by PowerCmd pays for twelve starts and disappears at zero", Twelve),
     ];
 
@@ -596,7 +596,28 @@ internal static class RoseSaltCombatTests
         RequireSalt(b, 6).SetAmount(-1);
         Check(VisibleSalt(b) == null && b.Salt.ForcedEndRequested, "A direct negative write must also exhaust the power.");
         await b.Begin();
-        await PowerCmd.Remove(RequireSalt(b, 6));
+        var removed = RequireSalt(b, 6);
+        var atRemoval = new List<(int Remaining, bool CanStart, bool EndRequested)>();
+        void ObserveRemoval(PowerModel model)
+        {
+            if (model == removed)
+            {
+                atRemoval.Add((b.Salt.Remaining, b.Salt.CanStart, b.Salt.ForcedEndRequested));
+                Check(!b.Salt.TryConsumeForcedEndRequest(combatWon: false) && b.Salt.ForcedEndRequested,
+                    "The native removal notification cannot consume the pending end before AfterRemoved.");
+            }
+        }
+        b.Owner.Creature.PowerRemoved += ObserveRemoval;
+        try
+        {
+            await PowerCmd.Remove(removed);
+        }
+        finally
+        {
+            b.Owner.Creature.PowerRemoved -= ObserveRemoval;
+        }
+        Check(atRemoval.SequenceEqual([(0, false, true)]),
+            $"Native PowerRemoved must already see zero, no new starts and a pending end, got {string.Join(", ", atRemoval)}.");
         Check(VisibleSalt(b) == null && b.Salt.Remaining == 0 && b.Salt.ForcedEndRequested,
             "Removing the power while holding the relic exhausts the current turn.");
         await b.Begin();
