@@ -10,8 +10,7 @@ internal static class JigsawShameBosses
     // settings here would let two clients generate different pieces.
     internal static EncounterModel[] Order(RunState native)
     {
-        var act = native.Act.GetType();
-        if (!JigsawShameMachines.IsShameAct(act))
+        if (JigsawCompatibility.MapModAct(native) is not { } act || !JigsawShameMachines.IsShameAct(act))
             return [];
         var map = act.Assembly.GetType("TheShame.Core.ShameActMap", throwOnError: true)!;
         MethodInfo Method(string name) => map.GetMethod(name, BindingFlags.Static | BindingFlags.NonPublic, [typeof(IRunState)])
