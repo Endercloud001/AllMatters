@@ -36,9 +36,10 @@ internal static class JigsawJourneyBossTests
         Ok(map.Drop(1, placement.Anchor));
     }
 
-    private static JigsawRun Accepted(bool high = false)
+    private static JigsawRun Accepted(bool high = false) => Accepted(Create(high));
+
+    internal static JigsawRun Accepted(JigsawRun map)
     {
-        var map = Create(high);
         FinishLayout(map);
         Ok(map.ChooseEnd(1, EndChoice.Manual));
         Ok(map.Inspect());
@@ -85,7 +86,7 @@ internal static class JigsawJourneyBossTests
         return path.ToArray();
     }
 
-    private static JigsawEnterAttempt EnterBoss(JigsawRun map, int boss, bool lastStep = false)
+    internal static JigsawEnterAttempt EnterBoss(JigsawRun map, int boss, bool lastStep = false)
     {
         if (map.AvailableDestinations.Contains(boss))
         {

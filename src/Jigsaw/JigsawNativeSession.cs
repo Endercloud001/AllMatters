@@ -2025,6 +2025,35 @@ internal static class JigsawFirstBossReturnsToMap
     }
 }
 
+#if !STS2_PUBLIC
+// Journey's corridor Boss keeps the first slot even when it ends the run.
+// The native screen would reopen the map instead of submitting its readiness vote.
+[HarmonyPatch(typeof(NRewardsScreen), "OnProceedButtonPressed")]
+internal static class JigsawJourneyFinalBossProceed
+{
+    private static bool Prefix(bool ____isTerminal, IRunState ____runState, NProceedButton ____proceedButton,
+        Control ____waitingForOtherPlayersOverlay, ref bool ____disableProceedForever)
+    {
+        if (!____isTerminal || JigsawNativeSession.Current is not { Map: { IsJourneyAct: true, IsEndgame: true } } session ||
+            !ReferenceEquals(session.Native, ____runState) || session.Native.CurrentRoomCount != 1 ||
+            session.Native.CurrentRoom?.RoomType != RoomType.Boss || RunManager.Instance.debugAfterCombatRewardsOverride != null ||
+            ____runState.Map.SecondBossMapPoint == null || ____runState.CurrentMapPoint != ____runState.Map.BossMapPoint)
+            return true;
+
+        if (!____disableProceedForever)
+        {
+            ____disableProceedForever = true;
+            ____proceedButton.Disable();
+            var sync = RunManager.Instance.ActChangeSynchronizer;
+            if (sync.IsWaitingForOtherPlayers())
+                ____waitingForOtherPlayersOverlay.Visible = true;
+            sync.SetLocalPlayerReady();
+        }
+        return false;
+    }
+}
+#endif
+
 [HarmonyPatch(typeof(EventRoom), "OnEventStateChanged")]
 internal static class JigsawAncientCompletion
 {
