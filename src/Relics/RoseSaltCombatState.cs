@@ -1,3 +1,4 @@
+using AllMatters.Powers;
 using HarmonyLib;
 using System.Runtime.CompilerServices;
 using MegaCrit.Sts2.Core.Commands;
@@ -13,14 +14,15 @@ using MegaCrit.Sts2.Core.Random;
 
 namespace AllMatters.Relics;
 
-internal sealed class RoseSaltCombatState
+internal sealed class RoseSaltCombatState(Player owner)
 {
     private static readonly ConditionalWeakTable<Player, RoseSaltCombatState> States = new();
     private ICombatState? _combat;
+    private RoseSaltPower? _power;
 
     internal static RoseSaltCombatState For(Player player)
     {
-        var state = States.GetValue(player, _ => new RoseSaltCombatState());
+        var state = States.GetValue(player, static p => new RoseSaltCombatState(p));
         if (!ReferenceEquals(state._combat, player.Creature.CombatState))
         {
             state.Clear();
@@ -38,7 +40,7 @@ internal sealed class RoseSaltCombatState
     internal HashSet<CardModel> SelectedCards { get; } = new(ReferenceEqualityComparer.Instance);
     internal HashSet<CardModel> LockedCards { get; } = new(ReferenceEqualityComparer.Instance);
     internal bool SelectionConfirmed { get; set; }
-    internal int Remaining { get; private set; }
+    internal int Remaining => Active ? _power?.Amount ?? 0 : 0;
     internal int DrawAttempts { get; private set; }
     internal int RandomSamples { get; private set; }
     internal int Shuffles { get; private set; }
@@ -53,14 +55,26 @@ internal sealed class RoseSaltCombatState
         PendingShuffleCheck = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
-        Remaining = Math.Max(0, amount);
         DrawAttempts = 0;
         RandomSamples = 0;
         Shuffles = 0;
         StartedCards.Clear();
+
+        // This runs synchronously before the first native turn listener. Applying a delta
+        // through PowerCmd would let modifiers change the reset value or stack it twice.
+        _power = owner.Creature.GetPower<RoseSaltPower>();
+        if (amount <= 0)
+            RemovePower();
+        else if (_power != null)
+            _power.SetAmount(amount);
+        else
+        {
+            _power = (RoseSaltPower)ModelDb.Power<RoseSaltPower>().ToMutable();
+            _power.ApplyInternal(owner.Creature, amount);
+        }
     }
 
-    internal void Clear()
+    internal void Clear(bool keepPower = false)
     {
         Active = false;
         SelectionConfirmed = false;
@@ -69,11 +83,33 @@ internal sealed class RoseSaltCombatState
         PendingShuffleCheck = null;
         ForcedEndRequested = false;
         PendingDrawPileAutoPlayCard = null;
-        Remaining = 0;
         DrawAttempts = 0;
         RandomSamples = 0;
         Shuffles = 0;
         StartedCards.Clear();
+        if (!keepPower)
+            RemovePower();
+    }
+
+    private void RemovePower(bool spent = false)
+    {
+        var power = _power;
+        _power = null;
+        if (spent)
+            power?.SetAmount(0);
+        if (power != null && owner.Creature.GetPower<RoseSaltPower>() == power)
+            power.RemoveInternal();
+    }
+
+    internal void OnPowerRemoved(RoseSaltPower power)
+    {
+        if (_power != power)
+            return;
+        _power = null;
+        if (!Active || !owner.Relics.OfType<RoseSalt>().Any())
+            return;
+        ForcedEndRequested = true;
+        RoseSaltReplay.TryConsumeForcedEndIfIdle(owner);
     }
 
     internal bool CanStart => Remaining > 0;
@@ -90,9 +126,16 @@ internal sealed class RoseSaltCombatState
     {
         if (!CanStart)
             return false;
-        Remaining--;
-        if (Remaining == 0)
+        var power = _power!;
+        if (power.Amount == 1)
+        {
+            // Precharged autoplay has no play frame yet. Only CompletePlay may dispatch
+            // this request once the final card and its nested effects have settled.
             ForcedEndRequested = true;
+            RemovePower(spent: true);
+        }
+        else
+            power.SetAmount(power.Amount - 1);
         return true;
     }
 
@@ -340,7 +383,7 @@ internal static class RoseSaltTurnStartPatch
             if (side == CombatSide.Player && participants.Contains(player.Creature))
                 state.BeginTurn();
             else
-                state.Clear();
+                state.Clear(keepPower: true);
         }
     }
 }

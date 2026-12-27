@@ -76,13 +76,7 @@ internal static class JigsawHuntingNativeTests
             !JigsawHuntingServices.AllowedGraveyardRestType(null), "Other GY_ options and malformed type names remain closed.");
         return Task.CompletedTask;
     }
-    private static bool scriptsRegistered;
-    internal static void RegisterScripts()
-    {
-        if (scriptsRegistered) return;
-        AccessTools.Method(typeof(Node).Assembly.GetType("Godot.Bridge.ScriptManagerBridge"), "LookupScriptsInAssembly").Invoke(null, [typeof(NRestSiteButton).Assembly]);
-        scriptsRegistered = true;
-    }
+    internal static void RegisterScripts() => HeadlessUiHost.RegisterGameScripts();
     private static MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext.IScreenContext? activeUi;
     private static bool UiContext(ref MegaCrit.Sts2.Core.Nodes.Screens.ScreenContext.IScreenContext? __result) { __result = activeUi is NMerchantInventory { IsOpen: false } ? null : activeUi; return false; }
     private static bool SkipProfile() => false;

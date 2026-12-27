@@ -42,6 +42,7 @@ internal static class RoseSaltReplayTests
         ("Rose Salt replay lethal victory skips second round cancels forced end and clears selection", LethalVictoryCancelsForcedEnd),
         ("Rose Salt replay early victory with spare layers skips second round and clears state", EarlyVictorySkipsSecondRound),
         ("Rose Salt replay two-player forced end ends only holder turn", TwoPlayerForcedEndEndsHolderOnly),
+        ("Rose Salt power removal during play ends only the holder turn once", ExternalPowerEnd),
         ("Rose Salt replay no real turn host leaves forced end unconsumed", NoRealTurnLeavesForcedEnd),
         ("Rose Salt replay auto pre-play exhaustion ends holder turn when entering play phase", AutoPrePlayExhaustionEndsOnPlay),
         ("Rose Salt replay separate holders account power and attack rounds independently", SeparateHoldersAccountIndependently),
@@ -764,6 +765,34 @@ internal static class RoseSaltReplayTests
               "Both public and beta skip the second round after victory.");
         Check(!b.Salt.Active && b.Salt.SelectedCards.Count == 0 && !CombatManager.Instance.IsPlayerReadyToEndTurn(b.Holder),
               "Victory clears Rose Salt state without ending turn.");
+    }
+
+    private static async Task ExternalPowerEnd()
+    {
+        using var b = new Battle(players: 2, holderAtSecondSlot: true);
+        var holder = b.Run.Players[1];
+        var teammate = b.Run.Players[0];
+        await Hook.BeforeSideTurnStart(b.State, CombatSide.Player, [holder.Creature, teammate.Creature]);
+        b.EnterRealPlayPhase();
+        var power = holder.Creature.GetPower<AllMatters.Powers.RoseSaltPower>();
+        Check(power?.Amount == 6 && teammate.Creature.GetPower<AllMatters.Powers.RoseSaltPower>() == null,
+            "Only the second-slot holder receives the native power.");
+        var ended = new List<(Player, bool)>();
+        void OnEnded(Player player, bool canBackOut) => ended.Add((player, canBackOut));
+        CombatManager.Instance.PlayerEndedTurn += OnEnded;
+        try
+        {
+            await PowerCmd.Remove(power);
+            Check(ended.Count == 1, "Power removal during idle play must dispatch the end immediately.");
+            RoseSaltReplay.TryConsumeForcedEndIfIdle(holder);
+            Check(ended.SequenceEqual([(holder, false)]) && CombatManager.Instance.IsPlayerReadyToEndTurn(holder) &&
+                !CombatManager.Instance.IsPlayerReadyToEndTurn(teammate),
+                "Removing the buff during play must end the holder once and leave the teammate active.");
+        }
+        finally
+        {
+            CombatManager.Instance.PlayerEndedTurn -= OnEnded;
+        }
     }
 
     private static async Task TwoPlayerForcedEndEndsHolderOnly()

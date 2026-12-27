@@ -6,12 +6,17 @@ using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.Extensions;
 using MegaCrit.Sts2.Core.GameActions.Multiplayer;
 using MegaCrit.Sts2.Core.Hooks;
+using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -40,7 +45,11 @@ internal static class RoseSaltCombatTests
         ("Rose Salt selection follows native turn callbacks and clears on a new turn or removal", SelectionBoundary),
         ("Rose Salt combat Mayhem spends before one post-auto refill and never resets at end", AutoPhase),
         ("Rose Salt combat enemy and consecutive player turn callbacks, removal and combat end clear identities", Boundaries),
-        ("Rose Salt combat twelve starts use the increased budget", Twelve),
+        ("Rose Salt power is visible with six layers, textures and bilingual hover text at turn start", PowerPresentation),
+        ("Rose Salt power creates a native status icon and refreshes its label from six to five", PowerHud),
+        ("Rose Salt power follows actual plays, persists through the enemy turn and resets on the next player turn", PowerTurns),
+        ("Rose Salt power external reduction and removal exhaust the holder but relic loss releases them", PowerRemoval),
+        ("Rose Salt power doubled by PowerCmd pays for twelve starts and disappears at zero", Twelve),
     ];
 
     // Observe the native movement stream, including temporary moves that final pile snapshots miss.
@@ -482,13 +491,132 @@ internal static class RoseSaltCombatTests
         Check(!b.Salt.Active && !b.Salt.ForcedEndRequested && b.Salt.Remaining == 0, "Combat end drops the pending request.");
     }
 
+    private static PowerModel? VisibleSalt(Battle b) =>
+        b.Owner.Creature.Powers.OfType<AllMatters.Powers.RoseSaltPower>().SingleOrDefault();
+
+    private static PowerModel RequireSalt(Battle b, int amount)
+    {
+        var power = VisibleSalt(b);
+        Check(power != null && power.IsVisible && power.Owner == b.Owner.Creature &&
+            power.Amount == amount && power.DisplayAmount == amount,
+            $"Expected one visible Rose Salt power on the holder with {amount} layers, found {power?.DisplayAmount.ToString() ?? "none"}.");
+        return power!;
+    }
+
+    private static async Task PowerHud()
+    {
+        HeadlessUiHost.RegisterGameScripts();
+        using var b = new Battle();
+        var container = new NPowerContainer();
+        try
+        {
+            await HeadlessUiHost.Mount(container);
+            container.SetCreature(b.Owner.Creature);
+            await b.Begin();
+            var power = RequireSalt(b, 6);
+            var node = container.GetChildren().OfType<NPower>().Single(p => p.Model == power);
+            var icon = node.GetNode<Godot.TextureRect>("%Icon");
+            var label = node.GetNode<MegaLabel>("%AmountLabel");
+            Check(icon.IsVisibleInTree() && icon.Texture == power.Icon && label.IsVisibleInTree() && label.Text == "6",
+                "The native status row must show the Rose Salt icon with a six.");
+            b.Defends(1);
+            await b.Play(1);
+            Check(label.Text == "5", "The visible counter must refresh on a counted autoplay.");
+        }
+        finally
+        {
+            container.QueueFree();
+        }
+    }
+
+    private static async Task PowerPresentation()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var power = RequireSalt(b, 6);
+        Check(power.Type == PowerType.Buff && power.StackType == PowerStackType.Counter && !power.AllowNegative,
+            "Rose Salt is a non-negative, stackable buff.");
+        Check(power.Icon.GetWidth() > 0 && power.BigIcon.GetWidth() > 0, "Both native Rose Salt power textures must load.");
+        try
+        {
+            foreach (string language in new[] { "zhs", "eng" })
+            {
+                LocManager.Instance.SetLanguage(language);
+                var tip = power.HoverTips.OfType<HoverTip>().First();
+                string title = language == "zhs" ? "瑰盐" : "Rose Salt";
+                Check(tip.Title == title && power.Title.GetFormattedText() == title,
+                    $"The native power tooltip must be titled {title}, got {tip.Title}.");
+                string expected = language == "zhs"
+                    ? "每当你[gold]打出[/gold]一张由瑰盐选中的牌（及其副本）或直接从抽牌堆[gold]打出[/gold]一张牌时失去[blue]1[/blue]层。[red]层数归零时结束你的回合[/red]。选牌前若抽牌堆中的牌不足，则将弃牌堆[gold]洗入[/gold]抽牌堆。"
+                    : "Whenever you [gold]play[/gold] a card chosen with Rose Salt (or a copy of it) or [gold]play[/gold] a card directly from your Draw Pile, lose [blue]1[/blue] layer. [red]When you have no layers left, end your turn[/red]. Before choosing cards, if there are too few cards in your Draw Pile, [gold]shuffle[/gold] your Discard Pile into your Draw Pile.";
+                Check(tip.Description == expected && power.Description.GetFormattedText() == expected,
+                    $"Native Rose Salt {language} hover must include the formatted power rules, got {tip.Description}.");
+            }
+        }
+        finally
+        {
+            LocManager.Instance.SetLanguage("eng");
+        }
+    }
+
+    private static async Task PowerTurns()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var power = RequireSalt(b, 6);
+        var amounts = new List<int>();
+        power.DisplayAmountChanged += () => amounts.Add(power.DisplayAmount);
+        b.Defends(3);
+        await b.Play(2);
+        Check(amounts.SequenceEqual(new[] { 5, 4 }) && b.Salt.Remaining == 4,
+            "Two native starts must each notify the power display exactly once.");
+        await Hook.BeforeSideTurnStart(b.State, CombatSide.Enemy, b.State.HittableEnemies.ToArray());
+        RequireSalt(b, 4);
+        await b.Play(1);
+        RequireSalt(b, 4);
+        Check(!b.Salt.Active && b.Draw.Cards.Count == 0, "Enemy-turn autoplay spends no layers.");
+        await b.Begin();
+        RequireSalt(b, 6);
+        Check(b.Salt.Remaining == 6, "Four remaining layers must reset to six, never ten.");
+    }
+
+    private static async Task PowerRemoval()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var power = RequireSalt(b, 6);
+        var amounts = new List<int>();
+        power.DisplayAmountChanged += () => amounts.Add(power.Amount);
+        int removals = 0;
+        power.Removed += () => removals++;
+        await PowerCmd.ModifyAmount(b.Context, power, -20, null, null);
+        Check(removals == 1 && amounts.SequenceEqual(new[] { 0 }) && VisibleSalt(b) == null &&
+            b.Salt.Remaining == 0 && b.Salt.ForcedEndRequested, "Over-reduction must publish zero and request an end.");
+        await b.Begin();
+        RequireSalt(b, 6).SetAmount(-1);
+        Check(VisibleSalt(b) == null && b.Salt.ForcedEndRequested, "A direct negative write must also exhaust the power.");
+        await b.Begin();
+        await PowerCmd.Remove(RequireSalt(b, 6));
+        Check(VisibleSalt(b) == null && b.Salt.Remaining == 0 && b.Salt.ForcedEndRequested,
+            "Removing the power while holding the relic exhausts the current turn.");
+        await b.Begin();
+        RequireSalt(b, 6);
+        await RelicCmd.Remove(b.Owner.Relics.OfType<RoseSalt>().Single());
+        Check(VisibleSalt(b) == null && !b.Salt.Active && !b.Salt.ForcedEndRequested,
+            "Losing the relic removes the power without forcing an end.");
+        await b.Begin();
+        Check(VisibleSalt(b) == null, "The former holder must not receive Rose Salt next turn.");
+    }
+
     private static async Task Twelve()
     {
         using var b = new Battle();
-        b.Salt.BeginTurn(12);
+        await b.Begin();
+        await PowerCmd.ModifyAmount(b.Context, RequireSalt(b, 6), 6, null, null);
+        RequireSalt(b, 12);
         var cards = b.Defends(13);
         await b.Play(13);
-        Check(b.Owner.Creature.Block == 60 && b.Draw.Cards.Single() == cards[12] && b.Salt.Remaining == 0,
+        Check(b.Owner.Creature.Block == 60 && b.Draw.Cards.Single() == cards[12] && b.Salt.Remaining == 0 && VisibleSalt(b) == null,
             "An external budget increase permits twelve actual plays.");
     }
 }

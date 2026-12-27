@@ -14,7 +14,7 @@ public sealed class RoseSalt : ModRelicTemplate
 
     public override RelicRarity Rarity => RelicRarity.Shop;
     public override RelicAssetProfile AssetProfile => new(
-        IconPath: "res://AllMatters/images/relics/rose_salt.png",
+        IconPath: "res://AllMatters/images/relics/rose_salt.tres",
         IconOutlinePath: "res://AllMatters/images/relics/outlines/rose_salt.png",
         BigIconPath: "res://AllMatters/images/relics/big/rose_salt.png");
     public override int MerchantCost => 163;

@@ -60,15 +60,15 @@ internal static class RoseSaltShopTests
                 LocManager.Instance.SetLanguage(language);
                 string expectedTitle = language == "zhs" ? "瑰盐" : "Rose Salt";
                 string expectedDescription = language == "zhs"
-                    ? "每回合开始获得[blue]6[/blue]层瑰盐。你的起始手牌[red]无法打出[/red]。改为从[red]抽牌堆[/red]中选择至多等同于瑰盐层数的牌加入手牌。"
-                    : "At the start of each turn, gain [blue]6[/blue] layers of Rose Salt. Your starting hand [red]cannot be played[/red]. Instead, choose up to as many cards from your [red]Draw Pile[/red] as you have layers of Rose Salt to add to your hand.";
+                    ? "每回合开始获得[blue]6[/blue]层[gold]瑰盐[/gold]。你的起始手牌[red]无法打出[/red]。改为从[red]抽牌堆[/red]中选择至多等同于[gold]瑰盐[/gold]层数的牌加入手牌。"
+                    : "At the start of each turn, gain [blue]6[/blue] layers of [gold]Rose Salt[/gold]. Your starting hand [red]cannot be played[/red]. Instead, choose up to as many cards from your [red]Draw Pile[/red] as you have layers of [gold]Rose Salt[/gold] to add to your hand.";
                 string expectedFlavor = language == "zhs" ? "绝妙的长效药呀。" : "What a wonderful long-lasting medicine.";
                 Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.title").GetFormattedText() == expectedTitle,
-                    $"Rose Salt {language} title must match the fixed Q72 text.");
+                    $"Rose Salt {language} title must match the relic name.");
                 Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.description").GetFormattedText() == expectedDescription,
-                    $"Rose Salt {language} description must match the fixed Q72 text.");
+                    $"Rose Salt {language} description must preserve Q72 wording and highlight both power references in gold.");
                 Check(new LocString("relics", "ALL_MATTERS_ROSE_SALT.flavor").GetFormattedText() == expectedFlavor,
-                    $"Rose Salt {language} flavor must match the fixed Q72 text.");
+                    $"Rose Salt {language} flavor must match the relic quotation.");
             }
         }
         finally

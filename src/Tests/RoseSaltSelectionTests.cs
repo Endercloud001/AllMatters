@@ -906,7 +906,6 @@ internal static class RoseSaltSelectionTests
     private sealed class SelectionUiHost : IDisposable
     {
         private static SelectionUiHost? active;
-        private static bool scriptsRegistered;
         private readonly SceneTree tree = (SceneTree)Engine.GetMainLoop();
         private readonly Window viewport;
         private readonly Vector2I size;
@@ -1020,12 +1019,7 @@ internal static class RoseSaltSelectionTests
                 addedActions.Add(action);
             }
             atlases = HeadlessTestSetup.LoadAtlases("card_atlas", "relic_atlas", "ui_atlas", "compressed");
-            if (!scriptsRegistered)
-            {
-                AccessTools.Method(typeof(Node).Assembly.GetType("Godot.Bridge.ScriptManagerBridge")!,
-                    "LookupScriptsInAssembly")!.Invoke(null, [typeof(NCombatRoom).Assembly]);
-                scriptsRegistered = true;
-            }
+            HeadlessUiHost.RegisterGameScripts();
             foreach (var type in new[] { typeof(NRun), typeof(NGlobalUi), typeof(NCapstoneSubmenuStack) })
                 patches.Patch(AccessTools.Method(type, "_Ready"),
                     prefix: new HarmonyMethod(typeof(SelectionUiHost), nameof(SkipNativeLifecycle)));

@@ -1,0 +1,8 @@
+[gd_resource type="AtlasTexture" load_steps=2 format=3]
+
+[ext_resource type="Texture2D" path="res://AllMatters/images/relics/rose_salt.png" id="1_salt"]
+
+[resource]
+atlas = ExtResource("1_salt")
+region = Rect2(0, 0, 118, 118)
+margin = Rect2(5, 5, 10, 10)
