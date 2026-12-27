@@ -1,7 +1,9 @@
 using AllMatters.Encounters;
+using AllMatters.Cards;
 using AllMatters.Relics;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
@@ -16,6 +18,7 @@ using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Powers;
 using MegaCrit.Sts2.Core.Nodes.Combat;
+using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.addons.mega_text;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
@@ -48,6 +51,7 @@ internal static class RoseSaltCombatTests
         ("Rose Salt power is visible with six layers, textures and bilingual hover text at turn start", PowerPresentation),
         ("Rose Salt power creates a native status icon and refreshes its label from six to five", PowerHud),
         ("Rose Salt power follows actual plays, persists through the enemy turn and resets on the next player turn", PowerTurns),
+        ("Rose Salt Chrysalis keeps native generation history, draw growth and preview", ChrysalisGeneration),
         ("Rose Salt power removal blocks starts at notification, over-reduction clamps and relic loss releases the holder", PowerRemoval),
         ("Rose Salt power doubled by PowerCmd pays for twelve starts and disappears at zero", Twelve),
     ];
@@ -129,6 +133,34 @@ internal static class RoseSaltCombatTests
             "An already resolving potion must finish even at zero.");
     }
 
+    [HarmonyPatch(typeof(CardCmd), nameof(CardCmd.PreviewCardPileAdd), [typeof(IReadOnlyList<CardPileAddResult>), typeof(float), typeof(CardPreviewStyle)])]
+    private static class PreviewObserver
+    {
+        internal static List<IReadOnlyList<CardPileAddResult>>? Results;
+        private static void Prefix(IReadOnlyList<CardPileAddResult> results) => Results?.Add(results);
+    }
+
+    private static async Task ChrysalisGeneration()
+    {
+        using var b = new Battle();
+        await b.Begin();
+        var chrysalis = b.State.CreateCard<Chrysalis>(b.Owner);
+        int drawBefore = b.Draw.Cards.Count;
+        int generatedBefore = CombatManager.Instance.History.Entries.OfType<CardGeneratedEntry>().Count();
+        PreviewObserver.Results = [];
+        try
+        {
+            await chrysalis.OnPlayWrapper(new ThrowingPlayerChoiceContext(), null, true, default, skipCardPileVisuals: true);
+            var generated = b.Draw.Cards.Skip(drawBefore).ToArray();
+            Check(generated.Length == 3 && generated.All(card => card.Pile?.Type == PileType.Draw),
+                "Holding Rose Salt must leave all three Chrysalis cards in draw.");
+            Check(CombatManager.Instance.History.Entries.OfType<CardGeneratedEntry>().Count() == generatedBefore + 3,
+                "Chrysalis must use the native generated-card history entry for each card.");
+            Check(PreviewObserver.Results is [{ Count: 3 } results] && results.All(result => result.success),
+                "Chrysalis must send the native batch card preview for its generated cards.");
+        }
+        finally { PreviewObserver.Results = null; }
+    }
     private static async Task SixOfEight()
     {
         using var b = new Battle();
