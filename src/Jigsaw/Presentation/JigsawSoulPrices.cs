@@ -63,7 +63,7 @@ public partial class JigsawScreen
 
     internal void SyncSoulGateTags()
     {
-        if (!IsInsideTree() || !IsVisibleInTree())
+        if (!IsInsideTree() || !IsVisibleInTree() || !canvas.IsInsideTree())
         {
             ClearSoulGateTags();
             return;

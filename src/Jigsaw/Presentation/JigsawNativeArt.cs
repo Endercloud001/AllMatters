@@ -20,6 +20,13 @@ internal sealed class JigsawNativeArt(ActModel? act, JigsawRun? map = null)
 
     private static Texture2D Background(ActModel? model, string section)
     {
+        // The Shame can supply paper scenery without the vanilla three-part background.
+        if (model != null && JigsawShamePaperMap.IsShameAct(model))
+        {
+            var path = section switch { "top" => model.MapTopBgPath, "middle" => model.MapMidBgPath, _ => model.MapBotBgPath };
+            if (!ResourceLoader.Exists(path))
+                return Load($"packed/map/map_bgs/overgrowth/map_{section}_overgrowth.png");
+        }
         var texture = Journey(model)
             ? Mounted(model, $"res://images/packed/map/map_bgs/things_journey/map_{section}_things_journey.png")
             : section switch { "top" => model?.MapTopBg, "middle" => model?.MapMidBg, _ => model?.MapBotBg };

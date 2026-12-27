@@ -288,7 +288,6 @@ public partial class JigsawScreen : Control
         ApplyCanvasInset();
         overlay = new JigsawOverlay { OwnerScreen = this, ZIndex = 0, MouseFilter = MouseFilterEnum.Ignore };
         canvas.AddChild(overlay);
-        canvas.MoveChild(overlay, -1);
         overlay.SetAnchorsAndOffsetsPreset(LayoutPreset.FullRect);
         main.AddChild(bottom);
         bottom.AddChild(footer);
@@ -860,7 +859,7 @@ public partial class JigsawScreen : Control
             float maxCell = 64 * Math.Max(1, Size.Y / 720);
             float fitX = Math.Max(1, canvas.Size.X * .88f) / ContentBounds.Size.X;
             float fitY = Math.Max(1, canvas.Size.Y * .88f) / ContentBounds.Size.Y;
-            return Math.Clamp(Math.Min(fitX, fitY), 20f, maxCell) * zoom;
+            return Math.Clamp(Math.Min(fitX, fitY), 30f, maxCell) * zoom;
         }
     }
     private Vector2 MapOrigin => canvas.Size / 2 + (drawingCapture ? Vector2.Zero : pan) - ContentBounds.GetCenter() * Cell;
@@ -1296,6 +1295,13 @@ public partial class JigsawScreen : Control
         return (map.EffectiveRoom(node.Id), map.Visited.Contains(node.Id) ? map.ResolvedRoom(node.Id) : map.VaultPreviewRoom(node.Id));
     }
 
+    private void AddRoomVisual(JigsawCanvas target, Node visual)
+    {
+        // Room sprites are created lazily, after the marker overlay is already mounted.
+        target.AddChild(visual);
+        target.MoveChild(visual, overlay.GetIndex());
+    }
+
     private void DrawNode(JigsawCanvas target, JigsawNode n, Vector2 at, bool preview)
     {
         var (effectiveRoom, resolved) = IconRooms(map, n, preview);
@@ -1315,7 +1321,11 @@ public partial class JigsawScreen : Control
                     shamePaperMap!.Tex("plaza") ?? shamePaperMap.Tex("disc"),
                     shamePaperMap.Tex("shadow"));
             if (!bossVisuals.TryGetValue(n.Id, out var visual) && art.Boss(effectiveRoom, n.Id) is { } created)
-            { bossVisuals[n.Id] = visual = created; visual.Name = $"JigsawBoss{n.Id}"; target.AddChild(visual); }
+            {
+                bossVisuals[n.Id] = visual = created;
+                visual.Name = $"JigsawBoss{n.Id}";
+                AddRoomVisual(target, visual);
+            }
             if (visual != null)
             {
                 JigsawNativeArt.FitBoss(visual, at, size * pulse);
@@ -1339,7 +1349,7 @@ public partial class JigsawScreen : Control
                 icon = new JigsawRoomPulse { Name = $"Room{n.Id}" };
                 icon.AddChild(new Sprite2D { Name = "Visited", Texture = JigsawNativeArt.MapDecoration("map_circle_4"), ShowBehindParent = true, Modulate = Colors.Black });
                 roomVisuals[n.Id] = icon;
-                target.AddChild(icon);
+                AddRoomVisual(target, icon);
             }
             var ancientOutline = icon.GetNodeOrNull<Sprite2D>("AncientOutline");
             if ((shamePaperCutout || map.IsJourneyAct) && effectiveRoom == JigsawRoom.Ancient && art.AncientOutline() is { } outline)

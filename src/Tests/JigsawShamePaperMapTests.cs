@@ -489,6 +489,9 @@ internal static class JigsawShamePaperMapTests
             var shameAct = ModelDb.GetById<ActModel>(ModelDb.GetId(shameActType)).ToMutable();
             var bosses = bossTypes.Select(t => ModelDb.GetById<EncounterModel>(ModelDb.GetId(t))).ToArray();
             shameAct.SetBossEncounter(bosses[0]);
+#if !STS2_PUBLIC
+            shameAct.GetRoomsDebug().Ancient = ModelDb.AllAncients.First();
+#endif
             acts[0] = shameAct;
             run.Map = new MinimalMap();
             stateType.GetProperty("TvBossRun")!.SetValue(modifier, true);
